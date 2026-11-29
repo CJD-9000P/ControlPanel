@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import fcntl
 import hashlib
 import importlib
+from importlib.util import find_spec
 import inspect
 import json
 import math
@@ -61,6 +62,13 @@ def available_serial_ports():
     return [str(path) for path in stable + devices]
 
 
+def serial_dependencies_available():
+    if all(find_spec(module) is not None for module in ('pymodbus', 'serial')):
+        return True
+    folder = Path(__file__).resolve().parent.parent / '.serial-deps'
+    return all((folder / module / '__init__.py').is_file() for module in ('pymodbus', 'serial'))
+
+
 def serial_client(config):
     try:
         module = importlib.import_module('pymodbus.client')
@@ -101,6 +109,8 @@ class PhysicalRTU:
         self.next_attempt = 0.0
         self.ready_at = 0.0
         self.last_error = 'Esperando conexión Modbus.'
+        self.connection_issue = 'port_unavailable'
+        self.connection_attempt = 0
         self.epoch = 0
         self.dynamic_block_supported = None
 
@@ -109,20 +119,23 @@ class PhysicalRTU:
         return status.st_dev,status.st_ino,status.st_rdev
 
     def _close_port(self):
-        if self.client is not None:
-            try:
-                sock = getattr(self.client,'socket',None)
+        client, self.client = self.client, None
+        try:
+            if client is not None:
+                sock = getattr(client,'socket',None)
                 if sock is not None and getattr(sock,'is_open',False):
                     try:
                         fcntl.ioctl(sock.fileno(),termios.TIOCNXCL)
                     except OSError:
                         pass
-                self.client.close()
-            finally:
-                self.identity = None
-        if self.lock_fd is not None:
-            os.close(self.lock_fd)
-            self.lock_fd = None
+                client.close()
+        except OSError:
+            pass  # El USB puede haberse retirado antes de cerrar el descriptor.
+        finally:
+            self.identity = None
+            if self.lock_fd is not None:
+                lock_fd, self.lock_fd = self.lock_fd, None
+                os.close(lock_fd)
 
     def _connected(self):
         sock = getattr(self.client,'socket',None)
@@ -146,8 +159,10 @@ class PhysicalRTU:
             raise CommunicationError(self.last_error)
         self.next_attempt = now+self.config.reconnect_seconds
         try:
+            self.connection_issue = 'usb_missing'
             if not Path(self.port).exists():
                 raise CommunicationError(f'Puerto {self.port} ausente; esperando USB.')
+            self.connection_issue = 'port_unavailable'
             folder = Path('/tmp/cjd-control-panel-modbus')
             folder.mkdir(mode=0o700,exist_ok=True)
             key = hashlib.sha256(os.path.realpath(self.port).encode()).hexdigest()
@@ -163,10 +178,12 @@ class PhysicalRTU:
             self.epoch += 1
             self.ready_at = time.monotonic()+self.config.settle_seconds
         except Exception as exc:
+            self.connection_attempt += 1
             self.last_error = f'Puerto {self.port} ocupado por otro comunicador.' if isinstance(exc, BlockingIOError) else str(exc)
             self._close_port()
             raise CommunicationError(self.last_error) from None
         if self.config.settle_seconds:
+            self.connection_issue = 'settling'
             raise CommunicationError('Esperando estabilización del puerto USB; todavía sin sincronizar.')
 
     def _validate(self, response):
@@ -193,11 +210,16 @@ class PhysicalRTU:
     def _read(self, address, count=1):
         self._ensure()
         try:
+            self.connection_attempt += 1
+            self.connection_issue = 'no_response'
             response = self.client.read_holding_registers(address=address,count=count,
                 **{self.id_argument:self.config.device_id})
+            if response is not None:
+                self.connection_issue = 'invalid_response'
             self._validate(response)
             if not hasattr(response,'registers') or len(response.registers) != count:
                 raise CommunicationError('Número de registros Modbus incorrecto.')
+            self.connection_issue = None
             return [value-65536 if value & 0x8000 else value for value in response.registers]
         except Exception as exc:
             detail = str(exc)
@@ -207,6 +229,18 @@ class PhysicalRTU:
             self._close_port()
             self.next_attempt = time.monotonic()+self.config.reconnect_seconds
             raise CommunicationError(self.last_error) from None
+
+    def probe_response(self):
+        """Probar respuesta y valores CJD sin enviar ninguna escritura."""
+        try:
+            step, state = self._read(0xC9, 2)
+            memory = self._read(0xA0)[0]
+            scale = self._read(0xA3)[0]
+        except CommunicationError:
+            return self.connection_issue or 'invalid_response'
+        if not 1 <= step <= 20 or state not in (0, 1, 2) or not 1 <= memory <= 4 or scale != 0:
+            return 'invalid_response'
+        return None
 
     def write(self, address, values):
         # Nunca abrir/reconectar desde una escritura: primero debe sincronizar lectura.

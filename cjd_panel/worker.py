@@ -9,13 +9,18 @@ from pathlib import Path
 import queue
 import threading
 import time
+import uuid
 from .model import integer, profile, utcnow
 from .modbus import CommunicationError, MEMORIES
 
 
+PROBE_INTERVAL_SECONDS = 2
+USB_PROMPT_SECONDS = 60
+
+
 class Worker:
     def __init__(self, adapter, store, interval=1, *, adapter_factory=None, settings_path=None,
-                 serial_ports=None, selected_port=None, default_port=None):
+                 serial_ports=None, selected_port=None, default_port=None, probe_factory=None):
         self.adapter, self.store, self.interval = adapter, store, interval
         self.adapter_factory = adapter_factory
         self.serial_ports = serial_ports
@@ -44,8 +49,20 @@ class Worker:
         self.offline_reported = False
         self.freshness_limit = max(10, interval * 3 + getattr(adapter, 'timeout', .8) * 10 + 6)
         self.thread = threading.Thread(target=self._run, name="modbus-worker", daemon=True)
+        self._probe_factory = probe_factory
+        self._connection_probe = None
+        self._next_probe_at = 0
+        self._connection_prompt = None
+        self._pending_usb_switch = None
+        self._prompt_declined = False
+        self._physical_started_at = None
+        self._physical_confirmed = False
+        self._usb_removed = False
+        self._usb_was_present = False
 
     def start(self):
+        if self.mode == 'physical':
+            self._physical_started_at = time.monotonic()
         self.thread.start()
 
     def submit(self, operation, payload=None, *, origin="app", deadline=None, guard=None):
@@ -68,7 +85,9 @@ class Worker:
                                     "completed_memory": self.completed_memory})
             if not compact:
                 result.update(recent=copy.deepcopy(list(self.recent)),
-                              segment_run_seconds=copy.deepcopy(self.segment_run_seconds))
+                              segment_run_seconds=copy.deepcopy(self.segment_run_seconds),
+                              connection_prompt=copy.deepcopy(
+                                  self._connection_prompt if self._can_show_connection_prompt() else None))
             status = 'online' if result['online'] else 'offline' if self.offline_reported else 'connecting'
             if result['online'] and (not self.thread.is_alive() or age is None or age > self.freshness_limit):
                 result.update(online=False, error='Sin lecturas recientes confirmadas; control bloqueado.')
@@ -104,6 +123,7 @@ class Worker:
                 try:
                     operation, data, future, origin, deadline, guard, generation = self.queue.get(timeout=0.05)
                 except queue.Empty:
+                    self._check_connection_prompt()
                     continue
                 if not future.set_running_or_notify_cancel():
                     continue
@@ -129,6 +149,7 @@ class Worker:
                     self.command_adapter_epoch = None
                 next_poll = 0
         finally:
+            self._close_connection_probe()
             self.adapter.close()
             while not self.queue.empty():
                 _, _, future, _, _, _, _ = self.queue.get_nowait()
@@ -143,6 +164,136 @@ class Worker:
         if was_online or not self.offline_reported:
             self.store.event("offline", "observed", str(exc), self.active)
         self.offline_reported = True
+
+    def _can_show_connection_prompt(self):
+        if self.active or self.scheduled is not None or time.monotonic() < self.update_until:
+            return False
+        if self.mode == 'simulator':
+            return self.state.get('online') and self.state.get('state') == 0
+        return not self._physical_confirmed and self.state.get('state') not in (1, 2)
+
+    def _set_connection_prompt(self, kind=None, port=None, reason=None):
+        with self.lock:
+            if kind is None:
+                self._connection_prompt = None
+                return
+            previous = self._connection_prompt
+            ident = (previous['id'] if previous and (previous['kind'], previous['port']) == (kind, port)
+                     else uuid.uuid4().hex)
+            self._connection_prompt = {'id': ident, 'kind': kind, 'port': port, 'reason': reason}
+
+    def _usb_present(self, port):
+        if not port or not self.serial_ports:
+            return False
+        target = os.path.realpath(port)
+        return any(os.path.realpath(candidate) == target for candidate in self.serial_ports())
+
+    def _close_connection_probe(self):
+        if self._connection_probe is not None:
+            probe, self._connection_probe = self._connection_probe, None
+            probe.close()
+
+    def _physical_probe_response(self, port):
+        if not self._usb_present(port):
+            self._close_connection_probe()
+            return 'usb_missing'
+        if self._connection_probe is None:
+            self._connection_probe = self._probe_factory(port)
+        return self._connection_probe.probe_response()
+
+    def _check_connection_prompt(self):
+        now = time.monotonic()
+        if self._probe_factory is None or now < self._next_probe_at:
+            return
+        self._next_probe_at = now + PROBE_INTERVAL_SECONDS
+        if not self._can_show_connection_prompt():
+            self._close_connection_probe()
+            self._pending_usb_switch = None
+            self._set_connection_prompt()
+            return
+        if self.mode == 'simulator':
+            port = self.selected_port or self.default_port
+            try:
+                reason = self._physical_probe_response(port)
+            except (CommunicationError, OSError):
+                reason = 'port_unavailable'
+                self._close_connection_probe()
+            if reason not in (None, 'settling'):
+                self._prompt_declined = False
+            if reason is None and not self._prompt_declined:
+                self._set_connection_prompt('physical_available', port)
+            else:
+                self._set_connection_prompt()
+            return
+
+        port = getattr(self.adapter, 'port', None) or self.selected_port or self.default_port
+        present = self._usb_present(port)
+        if self._usb_was_present and not present:
+            self._usb_removed = True
+            self._pending_usb_switch = None
+            self._set_connection_prompt()
+        elif present:
+            self._usb_removed = False
+        self._usb_was_present = present
+        if self._pending_usb_switch is not None and present:
+            if self.adapter.connection_attempt != self._pending_usb_switch:
+                self._pending_usb_switch = None
+                try:
+                    self._execute('set_mode', {'mode': 'simulator'})
+                except (ValueError, OSError, CommunicationError) as exc:
+                    self.store.event('command_error', 'app', f'No se pudo cambiar a simulador: {exc}', self.active)
+            return
+        if self._physical_started_at is None or now - self._physical_started_at < USB_PROMPT_SECONDS:
+            return
+        if not self._prompt_declined and not self._usb_removed:
+            issue = getattr(self.adapter, 'connection_issue', None)
+            reason = issue if issue in ('port_unavailable', 'no_response', 'invalid_response') else 'invalid_response'
+            self._set_connection_prompt('physical_unavailable', port, reason if present else 'usb_missing')
+
+    def _respond_connection_prompt(self, data):
+        action = data.get('action')
+        if action not in ('keep', 'switch'):
+            raise ValueError('Respuesta de conexión no válida.')
+        prompt = self._connection_prompt
+        if not prompt or prompt['id'] != data.get('prompt_id') or not self._can_show_connection_prompt():
+            raise ValueError('El estado de la conexión ha cambiado. Este aviso ya no está disponible.')
+        if action == 'keep':
+            self._prompt_declined = True
+            self._pending_usb_switch = None
+            self._set_connection_prompt()
+            message = ('Se mantiene el simulador.' if self.mode == 'simulator'
+                       else 'El panel sigue esperando respuesta del programador.')
+            return {'message': message, 'state': self.snapshot()}
+        if prompt['kind'] == 'physical_available':
+            try:
+                reason = self._physical_probe_response(prompt['port'])
+            except (CommunicationError, OSError):
+                reason = 'port_unavailable'
+                self._close_connection_probe()
+            if reason is not None:
+                self._set_connection_prompt()
+                raise ValueError('El programador ya no confirma la comunicación. Se mantiene el simulador.')
+            return self._execute('set_mode', {'mode': 'physical', 'port': prompt['port']})
+        if self._usb_present(prompt['port']):
+            attempt = getattr(self.adapter, 'connection_attempt', None)
+            if self._pending_usb_switch is not None:
+                return {'message': 'Esperando una nueva comprobación del programador.', 'state': self.snapshot()}
+            try:
+                self._poll(refresh_memories=False)
+            except (CommunicationError, OSError) as exc:
+                self._offline(exc)
+                if attempt is not None and self.adapter.connection_attempt == attempt:
+                    with self.lock:
+                        self._pending_usb_switch = attempt
+                        self._connection_prompt = {**prompt, 'checking': True}
+                    return {'message': 'Esperando una nueva comprobación del programador.', 'state': self.snapshot()}
+            else:
+                raise ValueError('El programador vuelve a responder. Se mantiene el modo USB.')
+        elif self._usb_was_present:
+            self._usb_removed = True
+            self._set_connection_prompt()
+            raise ValueError('Se ha retirado el adaptador. Se mantiene el modo USB.')
+        return self._execute('set_mode', {'mode': 'simulator'})
 
     def _memory(self, memory):
         values = self.adapter.read(MEMORIES[memory], 40)
@@ -213,6 +364,10 @@ class Worker:
                     self.active = None
             self.previous = s["state"]
             self.state, self.memories = s, memories
+            if self.mode == 'physical':
+                self._physical_confirmed = True
+                self._connection_prompt = None
+                self._pending_usb_switch = None
             self.last_success = now
             self.offline_reported = False
             self.recent.append(s)
@@ -353,6 +508,7 @@ class Worker:
             os.replace(temporary,self.settings_path)
         with self.lock:
             self.state = {**self.state,'online':False,'error':'Cambiando el origen de comunicación…'}
+        self._close_connection_probe()
         self.adapter.close()
         adapter = (self.adapter_factory(mode, selected_port)
                    if mode == 'physical' and selected_port else self.adapter_factory(mode))
@@ -368,6 +524,12 @@ class Worker:
             self.completed_memory = None
             self.previous = self.last_success = None
             self.offline_reported = False
+            self._connection_prompt = None
+            self._pending_usb_switch = None
+            self._prompt_declined = self._physical_confirmed = False
+            self._usb_was_present = self._usb_removed = False
+            self._next_probe_at = 0
+            self._physical_started_at = time.monotonic() if mode == 'physical' else None
             self.freshness_limit = max(10,self.interval*3+getattr(adapter,'timeout',.8)*10+6)
         self.store.event('mode_changed','app',f'Origen de comunicación: {mode}. No se enviaron órdenes de cocción.')
         try:
@@ -421,6 +583,8 @@ class Worker:
             return {"message": "Cocción programada.", "state": self.snapshot()}
         if operation == 'run' and self.scheduled is not None:
             raise ValueError("Cancela primero la cocción programada.")
+        if operation == 'respond_connection_prompt':
+            return self._respond_connection_prompt(data)
         if operation == 'set_mode':
             previous_generation = self.generation
             result = self._switch_mode(data.get('mode'), data.get('port'))

@@ -11,7 +11,7 @@ from . import __version__
 from .config import PanelConfig
 from .auth import read_record
 from .modbus import SimulatedRTU
-from .serial_adapter import PhysicalRTU, SerialConfig, available_serial_ports
+from .serial_adapter import PhysicalRTU, SerialConfig, available_serial_ports, serial_dependencies_available
 from .store import Store
 from .worker import Worker
 from .server import Application, serve
@@ -84,10 +84,14 @@ def main():
                 return SimulatedRTU(segment_seconds=args.segment_seconds)
             return PhysicalRTU(replace(serial_config, port=port) if port else serial_config)
 
+        def probe_factory(port):
+            return PhysicalRTU(replace(serial_config, port=port, timeout=min(serial_config.timeout, 1)))
+
         worker = Worker(adapter_factory(mode, selected_port), store,
                         adapter_factory=adapter_factory, settings_path=settings_path,
                         serial_ports=available_serial_ports, selected_port=selected_port,
-                        default_port=serial_config.port)
+                        default_port=serial_config.port,
+                        probe_factory=probe_factory if serial_dependencies_available() else None)
         updater = ProgramUpdater.for_service(base, args.data_dir.resolve(), args.port, worker)
         bridge = None
         try:

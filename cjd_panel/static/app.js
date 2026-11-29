@@ -16,6 +16,13 @@ window.addEventListener('pointercancel',()=>{pointerDown=false;},{passive:true})
 let toastTimer,lastControlMemoryKey='',lastMemoryKey='',lastTableKey='',lastProfileKey='',historyListKey='';
 let segmentClock=null;
 let journey={memory:null,step:0,fraction:0,active:null},lastState=null,lastModeGeneration=null;
+let answeredConnectionPrompt=null;
+const connectionPromptReasons={
+ usb_missing:'No se detecta el adaptador RS485‑USB. Comprueba que esté conectado al equipo Linux.',
+ port_unavailable:'Se detecta el adaptador USB, pero no se puede abrir su puerto. Comprueba si está ocupado o si faltan permisos.',
+ no_response:'El adaptador USB está disponible, pero el CJD‑9000P no responde por RS485. Comprueba que el programador esté encendido y revisa la conexión RS485.',
+ invalid_response:'Todavía no se ha podido confirmar una lectura válida del CJD‑9000P.'
+};
 function toast(message,error=false){clearTimeout(toastTimer);$('toast').textContent=message;$('toast').className=error?'error':'';$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,error?10000:5000);}
 function safe(fn){return async(...args)=>{try{await fn(...args);}catch(e){toast(e.message,true);}};}
 async function api(path,options={}){
@@ -23,7 +30,12 @@ async function api(path,options={}){
  if(options.body&&typeof options.body!=='string'){options.body=JSON.stringify(options.body);headers['Content-Type']='application/json';}
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),options.method&&options.method!=='GET'?20000:12000);
  try{const response=await fetch('/api/'+path,{...options,headers,cache:'no-store',signal:controller.signal});
- if(response.status===401){if(!$('auth-dialog').open)$('auth-dialog').showModal();throw Error('Se necesita la clave de acceso.');}
+ if(response.status===401){
+  const connectionDialog=$('connection-prompt-dialog');
+  if(connectionDialog.open)connectionDialog.close();
+  if(!$('auth-dialog').open)$('auth-dialog').showModal();
+  throw Error('Se necesita la clave de acceso.');
+ }
  if(!response.ok){const data=await response.json();throw Error(data.error||'No se pudo completar la operación.');}
  return await (options.download?response.blob():response.json());
  }catch(e){if(e.name==='AbortError')throw Error('El servidor local no responde a tiempo; consulta el estado antes de repetir una orden.');throw e;}finally{clearTimeout(timeout);}
@@ -73,6 +85,52 @@ function memoryMarkup(control=false){return Object.entries(state.memories||{}).m
  return control?`<button type="button" class="memory-tile memory-choice ${chosen?'active':''}" data-preview-memory="${id}" aria-pressed="${chosen}" ${disabled?'disabled':''}><strong>${title}</strong><span>${escapeHTML(matchLabel(s))}</span><small>${metrics(s)}</small></button>`:`<button type="button" class="memory-tile memory-choice" data-copy-memory="${id}" ${disabled?'disabled':''}><strong>${title}</strong><small>${metrics(s)}</small><span>${matches(s).length?'Pulsa para ver perfil coincidente':'Pulsa para crear un perfil desde esta memoria'}</span></button>`;
  }).join('')||'<p class="helper">Esperando lectura de memorias.</p>';}
 function renderMemories(){const key=JSON.stringify([state.online,state.memory,state.memories,busy,profiles.map(p=>[p.id,p.name,p.updated_at])]);if(key!==lastMemoryKey&&!pointerDown){$('memories').innerHTML=memoryMarkup();lastMemoryKey=key;}const controlKey=key+'|'+state.state+'|'+$('run-memory').value+'|'+busy;if(controlKey!==lastControlMemoryKey&&!pointerDown){$('control-memories').innerHTML=memoryMarkup(true);lastControlMemoryKey=controlKey;}}
+function renderConnectionPrompt(){
+ const dialog=$('connection-prompt-dialog'),prompt=state.connection_prompt;
+ const available=prompt?.kind==='physical_available';
+ const unavailable=prompt?.kind==='physical_unavailable';
+ const simulatedFiring=state.mode==='simulator'&&(state.active_firing||[1,2].includes(state.state));
+ const otherDialog=[...document.querySelectorAll('dialog[open]')].some(open=>open!==dialog);
+ if(!prompt?.id||(!available&&!unavailable)||prompt.id===answeredConnectionPrompt||
+    state.server_unavailable||simulatedFiring||otherDialog){
+  if(dialog.open)dialog.close();
+  return;
+ }
+ if(dialog.open&&dialog.dataset.promptId!==prompt.id)dialog.close();
+ if(!dialog.open&&(busy||document.hidden))return;
+ const message=available
+  ? 'El CJD‑9000P está respondiendo. ¿Quieres pasar al modo físico o continuar en el simulador?'
+  : prompt.checking
+   ? 'El panel está esperando una nueva comprobación antes de pasar al simulador. Puedes elegir Seguir esperando para mantener el modo USB.'
+   : `${connectionPromptReasons[prompt.reason]||'No se ha podido confirmar la conexión con el programador.'} ¿Quieres seguir esperando o pasar al simulador?`;
+ const description=$('connection-prompt-message'),keep=$('connection-prompt-keep'),change=$('connection-prompt-switch');
+ if(description.textContent!==message)description.textContent=message;
+ keep.textContent=available?'Mantener el simulador':'Seguir esperando';
+ change.textContent=available?'Pasar al modo físico':'Pasar al simulador';
+ keep.disabled=busy;
+ change.disabled=busy||!!prompt.checking;
+ if(!dialog.open){
+  dialog.dataset.promptId=prompt.id;
+  $('connection-prompt-error').hidden=true;
+  dialog.showModal();
+ }
+}
+async function respondConnectionPrompt(action){
+ const dialog=$('connection-prompt-dialog'),promptId=dialog.dataset.promptId;
+ if(!dialog.open||busy||state.connection_prompt?.id!==promptId)return;
+ const error=$('connection-prompt-error');
+ error.hidden=true;
+ try{
+  await command('respond_connection_prompt',{prompt_id:promptId,action});
+  if(state.connection_prompt?.id!==promptId)answeredConnectionPrompt=promptId;
+  renderConnectionPrompt();
+ }catch(e){
+  await refresh({events:false});
+  if(!dialog.open||dialog.dataset.promptId!==promptId)throw e;
+  error.textContent=e.message;
+  error.hidden=false;
+ }
+}
 function renderState(){
  const online=!!state.online;
  const mqtt=state.mqtt||{},mqttLabel=$('mqtt-connection');
@@ -160,6 +218,7 @@ function renderState(){
  if(!$('editor-view').hidden)refreshEditorPV();
  document.querySelectorAll('[data-profile-action="load"]').forEach(b=>b.disabled=busy||!online||state.state!==0);
  updatePhysicalBadges();
+ renderConnectionPrompt();
 }
 function renderSegmentTime(){
  const {online,state:runState,active_firing,memory,step,minutes,mode_generation}=state;
@@ -435,6 +494,9 @@ $('update-program').onclick=safe(async()=>{
  }finally{await refresh();}
 });
 $('connection-mode').onchange=safe(async()=>{const choice=$('connection-mode').value;const selection=choice==='simulator'?{mode:'simulator'}:{mode:'physical',port:choice};try{await command('set_mode',selection);}finally{await refresh();}});
+$('connection-prompt-dialog').addEventListener('cancel',event=>event.preventDefault());
+$('connection-prompt-keep').onclick=safe(()=>respondConnectionPrompt('keep'));
+$('connection-prompt-switch').onclick=safe(()=>respondConnectionPrompt('switch'));
 $('run-memory').onchange=()=>{renderState();};
 $('control-memories').onclick=safe(async e=>{const b=e.target.closest('[data-preview-memory]');if(b&&!b.disabled){$('run-memory').value=b.dataset.previewMemory;lastControlMemoryKey='';$('control-memories').innerHTML=memoryMarkup(true);renderState();}});
 for(const [id,limit] of [['start-hour',24],['start-minute',60]]){

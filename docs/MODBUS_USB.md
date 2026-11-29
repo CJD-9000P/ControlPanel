@@ -15,6 +15,16 @@ El cambio se ejecuta en el worker existente, cierra el adaptador anterior antes 
 
 Se rechaza el cambio mientras se observa una cocción funcionando o pausada, sin enviar STOP automáticamente. Las herramientas ficticias se ocultan y la API las rechaza en modo físico. La primera conexión a un CJD que ya funciona solo lee y registra el estado observado; no adapta C01 ni envía RUN. La hora de inicio anterior desconocida no se reconstruye.
 
+## Avisos al conectar el programador
+
+Con las dependencias serie instaladas y el simulador en reposo, el panel puede preguntar si quieres pasar a USB cuando el CJD‑9000P responde a una sonda de solo lectura. Usa el último puerto físico seleccionado o el puerto de la configuración Modbus. Para usar otro puerto, selecciónalo explícitamente en la cabecera web. La presencia del adaptador en Linux no confirma la respuesta del programador. El aviso se retira cuando se pierde la respuesta o se retira el adaptador. Si eliges **Mantener el simulador**, se espera a una pérdida y recuperación antes de volver a ofrecer el cambio.
+
+Si el panel empieza en USB o se acaba de seleccionar ese modo y no se confirma la comunicación en un minuto, pregunta si prefieres **Seguir esperando** o **Pasar al simulador**. El mensaje distingue adaptador ausente, puerto inaccesible y CJD sin una lectura confirmada. Si el programador empieza a responder, el aviso se cierra. Al elegir **Seguir esperando** no vuelve a aparecer durante ese intento de conexión inicial. Una desconexión posterior a una lectura confirmada se sigue indicando como pérdida de comunicación en modo físico.
+
+Si se elige **Pasar al simulador** durante la espera de reconexión o de estabilización del USB, el panel espera una comprobación nueva. Si la comunicación se recupera, conserva el modo USB. Puedes cancelar el cambio pendiente eligiendo **Seguir esperando**.
+
+Los avisos aparecen en la web principal y en `/movil`. Durante una cocción, con una cocción programada o durante una actualización se aplaza el aviso de cambio. Las respuestas del diálogo únicamente seleccionan el origen de comunicación.
+
 ## Parámetros y configuración
 
 Los valores proceden del comunicador recuperado: 9600 baudios, 8 bits, paridad N, 2 bits de parada, dirección Modbus 1, timeout de 2 s y estabilización/reconexión de 5 s. El cambio de puerto a `/dev/ttyUSB1` procede de la petición actual del usuario. No se interpreta literalmente `usbttty1`, que no es el nombre estándar Linux solicitado en contexto.

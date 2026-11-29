@@ -231,3 +231,4 @@ footer > a {
 .control-segment-table th:first-child {width: 13%}
 .control-segment-table td {font-variant-numeric: tabular-nums}
 #more-events {margin-top: 12px}
+#connection-prompt-dialog .button {white-space: normal}

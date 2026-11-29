@@ -5,7 +5,10 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
+import cjd_panel.serial_adapter as serial_module
+import cjd_panel.worker as worker_module
 from cjd_panel.modbus import SimulatedRTU, CommunicationError
 from cjd_panel.serial_adapter import PhysicalRTU, SerialConfig, serial_client
 from cjd_panel.store import Store
@@ -75,6 +78,88 @@ class SerialPTYTest(unittest.TestCase):
         self.assertNotIn('retries', str(result.exception))
         self.sim.simulate('online')
         self.assertEqual(self.physical.read(0xCA), [0])
+        self.assertEqual(self.sim.furnace.write_log, [])
+
+    def test_physical_probe_validates_response_without_writes(self):
+        self.assertIsNone(self.physical.probe_response())
+        self.sim.simulate('offline')
+        self.assertEqual(self.physical.probe_response(), 'no_response')
+        self.sim.simulate('online')
+        self.assertIsNone(self.physical.probe_response())
+        self.assertEqual(self.sim.furnace.write_log, [])
+
+    def wait_for_state(self, worker, condition):
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            state = worker.snapshot()
+            if condition(state):
+                return state
+            time.sleep(.01)
+        self.fail(f"Expected state not observed: {worker.snapshot()}")
+
+    def start_worker_with_usb_in_backoff(self):
+        # Move the reconnect and prompt clocks together while PyModbus still sees real PTY timeouts.
+        now = [1_000.0]
+        for module in (serial_module, worker_module):
+            clock = self.enterContext(patch.object(module, 'time', wraps=time))
+            clock.monotonic.side_effect = lambda: now[0]
+        self.physical.config = replace(self.config, reconnect_seconds=5)
+        self.sim.simulate('offline')
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        store = Store(Path(directory) / 'test.sqlite3')
+        self.addCleanup(store.close)
+
+        def simulator_factory(mode):
+            self.assertEqual(mode, 'simulator')
+            return SimulatedRTU()
+
+        worker = Worker(self.physical, store, interval=.05, adapter_factory=simulator_factory,
+                        default_port=self.config.port, serial_ports=lambda: [self.config.port],
+                        probe_factory=lambda port: PhysicalRTU(replace(self.physical.config, port=port)))
+        worker.start()
+        self.addCleanup(worker.close)
+        self.wait_for_state(worker, lambda state: state['communication_status'] == 'offline')
+        now[0] += worker_module.USB_PROMPT_SECONDS + 1
+        with self.assertRaises(CommunicationError):
+            worker.submit('read').result(3)
+        state = self.wait_for_state(worker, lambda state: state['connection_prompt'] is not None)
+        self.assertGreater(self.physical.next_attempt, now[0])
+        self.assertEqual(state['connection_prompt']['reason'], 'no_response')
+        return worker, state['connection_prompt'], now
+
+    def test_negative_usb_prompt_waits_for_recovery_during_real_backoff(self):
+        worker, prompt, now = self.start_worker_with_usb_in_backoff()
+        self.sim.simulate('online')
+        self.sim.simulate('run')
+        writes = list(self.sim.furnace.write_log)
+        response = worker.submit('respond_connection_prompt', {
+            'action': 'switch', 'prompt_id': prompt['id'],
+        }).result(3)
+        self.assertEqual(response['state']['mode'], 'physical')
+        self.assertTrue(response['state']['connection_prompt']['checking'])
+        self.assertFalse(worker.snapshot()['online'])
+
+        now[0] = self.physical.next_attempt + 1
+        recovered = self.wait_for_state(worker, lambda state: state['online'])
+        self.assertEqual(recovered['mode'], 'physical')
+        self.assertEqual(recovered['state'], 1)
+        self.assertIsNone(recovered['connection_prompt'])
+        self.assertEqual(self.sim.furnace.write_log, writes)
+
+    def test_negative_usb_prompt_switches_after_fresh_timeout(self):
+        worker, prompt, now = self.start_worker_with_usb_in_backoff()
+        response = worker.submit('respond_connection_prompt', {
+            'action': 'switch', 'prompt_id': prompt['id'],
+        }).result(3)
+        self.assertEqual(response['state']['mode'], 'physical')
+        self.assertTrue(response['state']['connection_prompt']['checking'])
+
+        attempt = self.physical.connection_attempt
+        now[0] = self.physical.next_attempt + 1
+        self.wait_for_state(worker, lambda state: self.physical.connection_attempt > attempt)
+        now[0] += worker_module.PROBE_INTERVAL_SECONDS
+        switched = self.wait_for_state(worker, lambda state: state['mode'] == 'simulator')
+        self.assertIsNone(switched['connection_prompt'])
         self.assertEqual(self.sim.furnace.write_log, [])
 
     def test_settle_delay_does_not_claim_valid_reading(self):

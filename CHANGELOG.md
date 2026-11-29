@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.19
+## 0.7.20
+
+- Aviso para pasar del simulador al modo físico tras confirmar una respuesta Modbus del programador. La detección es de solo lectura y requiere confirmación para cambiar de modo.
+- Aviso tras un minuto sin conexión inicial en USB, con diagnóstico del adaptador, del puerto y de la respuesta del CJD‑9000P. El modo USB se conserva si una lectura nueva confirma la reconexión antes del cambio. Disponible también en la vista `/movil`.
+
+## 0.7.19 — referencia histórica, sustituida
 
 - Mensaje en español cuando el programador no responde a una lectura por RS485.
 
