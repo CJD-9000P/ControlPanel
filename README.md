@@ -13,7 +13,7 @@ Gestiona curvas, controla y supervisa cocciones y consulta el historial del **pr
 
 1. [Instala el servidor Python en Linux](INSTALLACION.md). Activa **Modbus USB** si vas a usar el programador físico. Activa el acceso por red y configura una contraseña si vas a usar el móvil.
 2. Abre el panel en un navegador. Una instalación nueva arranca en **Simulador** y permite practicar con curvas y cocciones sin conectar el horno. Para pasar al equipo real, consulta la [guía Modbus USB](docs/MODBUS_USB.md).
-3. En el móvil puedes usar el navegador o [instalar el APK de Android](docs/ANDROID.md). En la app recomendamos la ruta **`/movil`**, por ejemplo `http://192.168.1.50:8080/movil`. La dirección y el puerto dependen de tu instalación.
+3. En el móvil puedes usar el navegador o [instalar el APK de Android](docs/ANDROID.md). En **Ajustes** de la app, introduce la IP y el puerto, por ejemplo `192.168.1.50:8080`. La app añade `/movil` automáticamente. Si usas el navegador del móvil, recomendamos `http://192.168.1.50:8080/movil` para abrir la vista compacta. La dirección y el puerto dependen de tu instalación.
 
 [Guía de uso del panel Python](docs/USO_PYTHON.md) · [Android y notificaciones](docs/ANDROID.md) · [Integración MQTT opcional](docs/MQTT.md)
 
