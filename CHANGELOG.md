@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.22
+## 0.7.23
+
+- Botones de acción más bajos en el panel web, con el tamaño de los botones de Mis curvas.
+- Tarjetas de memoria con número en verde y chevrón. Mis curvas separa temperatura máxima y duración programada en dos indicadores y destaca en verde las coincidencias con las memorias.
+
+## 0.7.22 — referencia histórica, sustituida
 
 - Las memorias modificadas del simulador se guardan en SQLite y se recuperan al reiniciar o al volver del modo USB.
 - El selector de destino en Mis curvas muestra el programa actual de cada memoria, igual que al iniciar una cocción.

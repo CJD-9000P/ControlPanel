@@ -75,14 +75,31 @@ function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[
 }
 function previewSegments(segments){const copy=segments.map(s=>({...s}));copy[0].temperature=state.online?state.pv:NaN;return copy;}
 function curvePoints(segments){if(!segments?.length)return[];let last=0;for(let i=0;i<19;i++)if(segments[i].minutes>0)last=i+1;if(!last)return[];let t=0;return segments.slice(0,last+1).map(s=>{const p=[t,s.temperature];t+=s.minutes;return p;});}
-function metrics(segments){const temperatures=curvePoints(segments).map(p=>p[1]).filter(Number.isFinite);return`${temperatures.length?fmt(Math.max(...temperatures),0):'—'} °C máx. · ${fmt(segments.slice(0,19).reduce((v,s)=>v+s.minutes,0),0)} min`;}
+function curveMetrics(segments){
+ const temperatures=curvePoints(segments).map(p=>p[1]).filter(Number.isFinite);
+ return {
+  maximum:temperatures.length?Math.max(...temperatures):null,
+  minutes:segments.slice(0,19).reduce((total,segment)=>total+segment.minutes,0)
+ };
+}
+function metrics(segments){
+ const {maximum,minutes}=curveMetrics(segments);
+ return `${fmt(maximum,0)} °C máx. · ${fmt(minutes,0)} min`;
+}
+function metricPills(segments){
+ const {maximum,minutes}=curveMetrics(segments);
+ const hours=Math.floor(minutes/60),remaining=minutes%60;
+ const programmed=hours?`${fmt(hours,0)} h ${remaining} min`:`${remaining} min`;
+ return `<span class="metric-pill"><span aria-hidden="true">♨︎</span>${fmt(maximum,0)} °C máx.</span>
+ <span class="metric-pill"><span aria-hidden="true">◷</span>${programmed} programados</span>`;
+}
 function matches(segments){return profiles.filter(p=>p.segments.every((s,i)=>s.minutes===segments[i].minutes&&(i===0||s.temperature===segments[i].temperature)));}
-function matchLabel(segments){if(!state.online)return'Coincidencia sin confirmar · desconectado';const m=matches(segments);return m.length?m.map(p=>p.name).join(' / '):'Sin perfil coincidente';}
+function matchLabel(matching){return matching.length?matching.map(p=>p.name).join(' / '):'Sin perfil coincidente';}
 function memoryOptions(ids, field){
  return ids.map(id=>{
   const segments=state.memories?.[id];
   const confirmed=state.online&&segments?.length===20;
-  const name=confirmed?matchLabel(segments):'Contenido sin confirmar';
+  const name=confirmed?matchLabel(matches(segments)):'Contenido sin confirmar';
   const summary=confirmed?` · ${metrics(segments)}`:'';
   return `<label class="radio-memory">
    <input type="radio" name="${field}" value="${id}" required>
@@ -93,12 +110,29 @@ function memoryOptions(ids, field){
   </label>`;
  }).join('');
 }
-function memoryMarkup(control=false){return Object.entries(state.memories||{}).map(([id,s])=>{
- const chosen=control&&$('run-memory').value===id;
- const disabled=busy||!state.online||control&&state.state!==0;
- const title=`<span class="memory-number">${id}</span>${control?'Memoria '+id:escapeHTML(matchLabel(s))}${control&&Number(id)===state.memory?' · SPC':''}`;
- return control?`<button type="button" class="memory-tile memory-choice ${chosen?'active':''}" data-preview-memory="${id}" aria-pressed="${chosen}" ${disabled?'disabled':''}><strong>${title}</strong><span>${escapeHTML(matchLabel(s))}</span><small>${metrics(s)}</small></button>`:`<button type="button" class="memory-tile memory-choice" data-copy-memory="${id}" ${disabled?'disabled':''}><strong>${title}</strong><small>${metrics(s)}</small><span>${matches(s).length?'Pulsa para ver perfil coincidente':'Pulsa para crear un perfil desde esta memoria'}</span></button>`;
- }).join('')||'<p class="helper">Esperando lectura de memorias.</p>';}
+function memoryMarkup(control=false){
+ return Object.entries(state.memories||{}).map(([id,segments])=>{
+  const chosen=control&&$('run-memory').value===id;
+  const disabled=busy||!state.online||control&&state.state!==0;
+  const matching=state.online?matches(segments):[];
+  const name=state.online?matchLabel(matching):'Sin lectura confirmada';
+  const summary=state.online?metrics(segments):'';
+  const hint=control?(state.online&&Number(id)===state.memory?'Activa en el programador':'')
+   :!state.online?'':matching.length?'Ir al perfil':'Crear perfil desde esta memoria';
+  const label=escapeHTML([`Memoria ${id}`,name,summary,hint].filter(Boolean).join('. '));
+  const attributes=control?`data-preview-memory="${id}" aria-pressed="${chosen}"`:`data-copy-memory="${id}"`;
+  return `<button type="button" class="memory-tile${chosen?' active':''}${matching.length?' known':''}"
+   ${attributes} aria-label="${label}" ${disabled?'disabled':''}>
+   <span class="memory-number" aria-hidden="true">${id}</span>
+   <span class="memory-tile-summary">
+    <strong>${escapeHTML(name)}</strong>
+    ${hint?`<small>${hint}</small>`:''}
+    ${summary?`<small>${summary}</small>`:''}
+   </span>
+   <span class="memory-chevron" aria-hidden="true">›</span>
+  </button>`;
+ }).join('')||'<p class="helper">Esperando lectura de memorias.</p>';
+}
 function renderMemories(){const key=JSON.stringify([state.online,state.memory,state.memories,busy,profiles.map(p=>[p.id,p.name,p.updated_at])]);if(key!==lastMemoryKey&&!pointerDown){$('memories').innerHTML=memoryMarkup();lastMemoryKey=key;}const controlKey=key+'|'+state.state+'|'+$('run-memory').value+'|'+busy;if(controlKey!==lastControlMemoryKey&&!pointerDown){$('control-memories').innerHTML=memoryMarkup(true);lastControlMemoryKey=controlKey;}}
 function renderConnectionPrompt(){
  const dialog=$('connection-prompt-dialog'),prompt=state.connection_prompt;
@@ -326,7 +360,25 @@ function renderProgram(){
  $('segment-target').textContent=active&&rawStep<=19?`Objetivo: ${source[rawStep].temperature} °C`:'Sin tramo activo';
  $('progress-method').textContent=!state.online?'Sin comunicación: el avance no está confirmado.':active?'Avance visual calculado con SV en rampas y CCH en mesetas; no mide la temperatura de la pieza.':'';
 }
-function updatePhysicalBadges(){document.querySelectorAll('[data-match-profile]').forEach(el=>{const p=profiles.find(p=>p.id===el.dataset.matchProfile);if(!p)return;const ids=state.online?Object.entries(state.memories||{}).filter(([,s])=>matches(s).some(m=>m.id===p.id)).map(([id])=>id):[];el.textContent=!state.online?'Memorias sin confirmar':ids.length?'Coincide con '+(ids.length===1?'memoria ':'memorias ')+ids.join(', ')+' del programador':'Solo en biblioteca';});}
+function updatePhysicalBadges(){
+ const idsByProfile=new Map();
+ const device=state.mode==='simulator'?'simulador':'horno';
+ if(state.online){
+  for(const [id,segments] of Object.entries(state.memories||{})){
+   for(const profile of matches(segments)){
+    const ids=idsByProfile.get(profile.id)||[];
+    ids.push(id);
+    idsByProfile.set(profile.id,ids);
+   }
+  }
+ }
+ for(const badge of document.querySelectorAll('[data-match-profile]')){
+  const ids=idsByProfile.get(badge.dataset.matchProfile)||[];
+  badge.classList.toggle('is-match',ids.length>0);
+  badge.textContent=!state.online?'Memorias sin confirmar':ids.length
+   ?`Coincide con ${ids.length===1?'memoria':'memorias'} ${ids.join(', ')} del ${device}`:'Solo en biblioteca';
+ }
+}
 function eventMessage(event) {
  if(event.kind!=='scheduled_start')return event.message;
  return event.message.replace(/\((\d{4}-\d{2}-\d{2}T[^)]+)\)\.$/, (original, stamp)=>
@@ -398,9 +450,33 @@ async function navigate(next){if(next===page)return;if(dirty&&!await confirmActi
  if(helpPages.includes(page))$('help-pages').scrollIntoView({block:'start'});
  if(page==='curves'){await loadProfiles();renderMemories();}if(page==='history')await loadHistory();}
 async function loadProfiles(){profiles=await api('profiles');renderProfileList();lastMemoryKey='';lastControlMemoryKey='';renderMemories();}
-function renderProfileList(){const search=$('profile-search').value.toLocaleLowerCase(),filtered=profiles.filter(p=>(p.name+' '+p.notes).toLocaleLowerCase().includes(search));$('profile-count').textContent=`${profiles.length} curvas guardadas`;
- $('profile-list').innerHTML=filtered.length?filtered.map(p=>`<article id="profile-${escapeHTML(p.id)}" class="profile-card" tabindex="-1"><div><h2>${escapeHTML(p.name)}</h2><div class="profile-metrics"><span class="pill">${metrics(p.segments)}</span><span class="pill" data-match-profile="${p.id}"></span></div><p class="profile-description">${escapeHTML(p.notes||'Sin descripción')}</p><p class="profile-meta">Modificada: ${date(p.updated_at)}</p></div><div id="mini-${p.id}" class="chart chart-mini"></div><div class="profile-actions"><button class="button outline" data-profile-action="load" data-id="${p.id}">↑ Cargar</button><button class="button secondary" data-profile-action="edit" data-id="${p.id}">✎ Editar</button><button class="button secondary" data-profile-action="duplicate" data-id="${p.id}">⧉ Duplicar</button><button class="button secondary" data-profile-action="delete" data-id="${p.id}">Eliminar</button></div></article>`).join(''):'<div class="empty"><h2>'+ (profiles.length?'No hay coincidencias':'Todavía no tienes curvas guardadas')+'</h2><p>Crea una curva o copia una memoria del programador.</p></div>';
- drawProfileCharts();updatePhysicalBadges();renderState();}
+function renderProfileList(){
+ const search=$('profile-search').value.toLocaleLowerCase();
+ const filtered=profiles.filter(p=>(p.name+' '+p.notes).toLocaleLowerCase().includes(search));
+ $('profile-count').textContent=`${profiles.length} curvas guardadas`;
+ $('profile-list').innerHTML=filtered.length?filtered.map(p=>`<article id="profile-${escapeHTML(p.id)}" class="profile-card" tabindex="-1">
+  <div>
+   <div class="profile-heading">
+    <div class="profile-title">
+     <h2>${escapeHTML(p.name)}</h2>
+     <span class="profile-match" data-match-profile="${escapeHTML(p.id)}"></span>
+    </div>
+    <div class="profile-metrics">${metricPills(p.segments)}</div>
+   </div>
+   <p class="profile-description">${escapeHTML(p.notes||'Sin descripción')}</p>
+   <p class="profile-meta">Modificada: ${date(p.updated_at)}</p>
+  </div>
+  <div id="mini-${p.id}" class="chart chart-mini"></div>
+  <div class="profile-actions">
+   <button class="button outline" data-profile-action="load" data-id="${p.id}">↑ Cargar</button>
+   <button class="button secondary" data-profile-action="edit" data-id="${p.id}">✎ Editar</button>
+   <button class="button secondary" data-profile-action="duplicate" data-id="${p.id}">⧉ Duplicar</button>
+   <button class="button secondary" data-profile-action="delete" data-id="${p.id}">Eliminar</button>
+  </div>
+ </article>`).join(''):'<div class="empty"><h2>'+ (profiles.length?'No hay coincidencias':'Todavía no tienes curvas guardadas')+'</h2><p>Crea una curva o copia una memoria del programador.</p></div>';
+ drawProfileCharts();
+ renderState();
+}
 function chartContentWidth(chart){
  if(!chart?.clientWidth)return 0;
  const style=getComputedStyle(chart);
