@@ -9,6 +9,7 @@ import android.util.Base64;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.util.Locale;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -17,13 +18,13 @@ import javax.crypto.spec.GCMParameterSpec;
 
 final class PanelSettings {
     private static final String KEY = "cjd-panel-password";
-    static final String DEFAULT_URL = "http://127.0.0.1:8081/";
+    static final String DEFAULT_URL = "http://127.0.0.1:8081";
     enum Alert {
         MODBUS("Modbus desconectado o recuperado"),
         PANEL("Panel inaccesible durante dos minutos de cocción"),
         MQTT("MQTT desconectado o recuperado (si está activo en el panel)"),
         HIGH("Temperatura alta"),
-        DEVIATION("Desviación PV/SV en subidas y mesetas"),
+        DEVIATION("Desviación entre temperatura leída/objetivo"),
         SCHEDULED("Inicio efectivo de una cocción programada"),
         FINISH("Final del último tramo de una cocción");
 
@@ -41,8 +42,9 @@ final class PanelSettings {
 
     boolean configured() { return prefs.contains("url"); }
 
-    String url() { return prefs.getString("url", DEFAULT_URL); }
-    String serverUrl() { return serverUrl(url()); }
+    String address() { return origin(URI.create(prefs.getString("url", DEFAULT_URL))); }
+    String url() { return address() + "/movil"; }
+    String serverUrl() { return address() + "/"; }
 
     static String serverUrl(String address) {
         return URI.create(address).resolve("/").toString();
@@ -52,7 +54,8 @@ final class PanelSettings {
     double deviation() { return Double.parseDouble(prefs.getString("deviation", "50")); }
 
     static String normalize(String raw) throws Exception {
-        URI uri = new URI(raw.trim());
+        String input = raw.trim();
+        URI uri = new URI(input.contains("://") ? input : "http://" + input);
         String path = uri.getPath();
         boolean compact = "/movil".equals(path) || "/movil/".equals(path)
                 || "/móvil".equals(path) || "/móvil/".equals(path);
@@ -61,9 +64,13 @@ final class PanelSettings {
                 || uri.getRawQuery() != null || uri.getRawFragment() != null
                 || !(compact || "".equals(path) || "/".equals(path))
                 || uri.getPort() == 0 || uri.getPort() > 65535) {
-            throw new IllegalArgumentException("Introduce la dirección del panel, con http:// o https:// y /movil si quieres la vista compacta.");
+            throw new IllegalArgumentException("Introduce la IP y el puerto del panel. Ejemplo: 192.168.1.10:8081.");
         }
-        return uri.getScheme().toLowerCase(java.util.Locale.ROOT) + "://" + uri.getRawAuthority() + (compact ? "/movil" : "/");
+        return origin(uri);
+    }
+
+    private static String origin(URI uri) {
+        return uri.getScheme().toLowerCase(Locale.ROOT) + "://" + uri.getRawAuthority();
     }
 
     private static SecretKey key() throws Exception {

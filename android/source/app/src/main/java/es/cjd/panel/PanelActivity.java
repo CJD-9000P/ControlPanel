@@ -16,7 +16,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Html;
 import android.text.InputType;
+import android.text.method.LinkMovementMethod;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
@@ -165,14 +167,22 @@ public final class PanelActivity extends Activity {
     }
 
     private void showHelp() {
-        new AlertDialog.Builder(this).setTitle("Ayuda")
-                .setMessage("Requisitos\nCJD-9000P, convertidor RS485–USB y un equipo Linux junto al programador con CJD Control Panel.\n\n"
-                        + "Conexión\nUsa la misma Wi‑Fi o una conexión privada al equipo Linux. En Ajustes, "
-                        + "escribe la dirección del panel y su contraseña. La ruta /movil deja solo las tres pestañas en la cabecera.\n\n"
-                        + "Avisos y archivos\nElige los avisos que quieras recibir y concede el permiso de notificaciones. "
-                        + "La app necesita llegar al panel. Puedes importar y exportar CSV con el selector de archivos de Android.\n\n"
-                        + "Actualización\nAbre el menú ⋮ y pulsa Buscar actualización.")
+        String help = "<b>Requisitos</b><br>"
+                + "Termostato programable con función RS485, convertidor RS485-USB y un equipo Linux "
+                + "con la aplicación CJD Control Panel instalada.<br><br>"
+                + "<b>Conexión</b><br>"
+                + "Para acceder a tu panel web, conecta tu dispositivo Android a la misma red Wi-Fi que el equipo Linux. "
+                + "En «Ajustes», introduce la IP del equipo Linux y el puerto que hayas configurado.<br><br>"
+                + "<b>Avisos</b><br>"
+                + "En «Ajustes» puedes elegir los eventos para los que quieres recibir avisos. "
+                + "Durante una cocción activa, estos avisos tendrán sonido y vibración.<br><br>"
+                + "Toda la información disponible la podrás encontrar pulsando "
+                + "<a href=\"https://github.com/CJD-9000P/ControlPanel\">aquí</a>.";
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Ayuda")
+                .setMessage(Html.fromHtml(help, Html.FROM_HTML_MODE_COMPACT))
                 .setPositiveButton("Cerrar", null).show();
+        TextView message = dialog.findViewById(android.R.id.message);
+        message.setMovementMethod(LinkMovementMethod.getInstance());
     }
 
     private void showUseNotice(boolean firstOpen) {
@@ -352,8 +362,6 @@ public final class PanelActivity extends Activity {
         if (atPanel) rememberTab(url);
         if (panelUnavailable) {
             showPanelMessage("Conectando con el panel…");
-        } else if (hasRestoredTab()) {
-            showPanelMessage("Actualizando el panel…");
         }
         beginPanelLoad();
         if (atPanel) {
@@ -463,11 +471,11 @@ public final class PanelActivity extends Activity {
             page.destroy();
         }
         final String address = settings.url();
-        if (!address.equals(panelAddress)) panelTab = null;
+        final String root = PanelSettings.serverUrl(address);
+        if (panelAddress == null || !root.equals(PanelSettings.serverUrl(panelAddress))) panelTab = null;
         panelAddress = address;
         beginPanelLoad();
         panelMessage.setVisibility(View.GONE);
-        final String root = PanelSettings.serverUrl(address);
         String savedPassword;
         try {
             savedPassword = settings.password();
@@ -695,7 +703,8 @@ public final class PanelActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         int padding = Math.round(20 * getResources().getDisplayMetrics().density);
         form.setPadding(padding, 0, padding, padding);
-        EditText url = field(form, "Dirección del panel", settings.url(), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        EditText url = field(form, "Dirección del panel", settings.address(), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        url.setHint("192.168.1.10:8081");
         EditText password = field(form, "Contraseña del panel", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         try {
             password.setText(settings.password());
@@ -707,7 +716,7 @@ public final class PanelActivity extends Activity {
         EditText max = field(form, "Temperatura máxima (°C)", formatTemperature(settings.max()), signed);
         EditText deviation = field(form, "Diferencia máxima PV/SV (°C)", formatTemperature(settings.deviation()), signed);
         TextView note = new TextView(this);
-        note.setText("La desviación se comprueba durante tres lecturas en subidas o mesetas.");
+        note.setText("El aviso de desviación entre la temperatura leída y la temperatura objetivo se dará solo en las mesetas y en las subidas, nunca en las bajadas.");
         form.addView(note);
         TextView alertTitle = new TextView(this);
         alertTitle.setText("Avisos con sonido y vibración");
@@ -742,7 +751,7 @@ public final class PanelActivity extends Activity {
                 } catch (Exception ignored) {
                     previousPassword = null;
                 }
-                boolean reconnect = !address.equals(settings.url()) || !password.getText().toString().equals(previousPassword);
+                boolean reconnect = !address.equals(settings.address()) || !password.getText().toString().equals(previousPassword);
                 EnumMap<PanelSettings.Alert, Boolean> alerts = new EnumMap<>(PanelSettings.Alert.class);
                 checkboxes.forEach((alert, checkbox) -> alerts.put(alert, checkbox.isChecked()));
                 settings.save(address, password.getText().toString(), maximum, difference, alerts);
