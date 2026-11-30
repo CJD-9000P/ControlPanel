@@ -74,7 +74,8 @@ public final class PanelActivity extends Activity {
     private FrameLayout panelContent;
     private TextView panelMessage;
     private WebView page;
-    private String panelAddress, panelTab;
+    private String panelAddress;
+    private volatile String panelTab;
     private int panelLoad;
     private boolean resumed, panelUnavailable, panelProbeRunning;
     private final Handler panelHandler = new Handler(Looper.getMainLooper());
@@ -358,26 +359,24 @@ public final class PanelActivity extends Activity {
             return;
         }
         String url = page.getUrl();
-        boolean atPanel = url != null && isPanelPage(Uri.parse(url));
-        if (atPanel) rememberTab(url);
-        if (panelUnavailable) {
-            showPanelMessage("Conectando con el panel…");
-        }
+        Uri current = url == null ? null : Uri.parse(url);
+        boolean atPanel = current != null && isPanelPage(current);
+        String currentTab = atPanel ? knownTab(current.getFragment()) : null;
+        boolean restoreTab = panelUnavailable && panelTab != null && !panelTab.equals(currentTab);
+        if (atPanel && !restoreTab) panelTab = currentTab;
         beginPanelLoad();
-        if (atPanel) {
-            page.reload();
-        } else {
+        if (!atPanel) {
             // Some WebView errors replace the current URL with a local error page.
             page.loadUrl(panelUrl());
+        } else if (restoreTab) {
+            page.loadUrl(current.buildUpon().fragment(panelTab).build().toString());
+        } else {
+            page.reload();
         }
     }
 
     private String panelUrl() {
         return panelTab == null ? panelAddress : panelAddress + "#" + panelTab;
-    }
-
-    private boolean hasRestoredTab() {
-        return panelTab != null && !"control".equals(panelTab);
     }
 
     static String knownTab(String fragment) {
@@ -392,8 +391,10 @@ public final class PanelActivity extends Activity {
     }
 
     private boolean isPanelPage(Uri current) {
-        if (panelAddress == null) return false;
-        Uri configured = Uri.parse(panelAddress);
+        return panelAddress != null && isPanelPage(Uri.parse(panelAddress), current);
+    }
+
+    private static boolean isPanelPage(Uri configured, Uri current) {
         String path = configured.getPath();
         return sameOrigin(configured, current) && (path.equals(current.getPath())
                 || ("/movil".equals(path) && "/movil/".equals(current.getPath())));
@@ -472,6 +473,7 @@ public final class PanelActivity extends Activity {
         }
         final String address = settings.url();
         final String root = PanelSettings.serverUrl(address);
+        final Uri panelUri = Uri.parse(address);
         if (panelAddress == null || !root.equals(PanelSettings.serverUrl(panelAddress))) panelTab = null;
         panelAddress = address;
         beginPanelLoad();
@@ -544,8 +546,13 @@ public final class PanelActivity extends Activity {
 
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
-                if (sameOrigin(Uri.parse(root), url) && "/app.js".equals(url.getPath())
-                        && "GET".equals(request.getMethod())) {
+                if (!"GET".equals(request.getMethod())) return null;
+                if (request.isForMainFrame() && isPanelPage(panelUri, url)) {
+                    // The WebView's network request may omit the page fragment.
+                    String requestedTab = knownTab(url.getFragment());
+                    return PanelDocument.load(request, requestedTab == null ? panelTab : requestedTab);
+                }
+                if (sameOrigin(panelUri, url) && "/app.js".equals(url.getPath())) {
                     return loadPanelScript(root, password);
                 }
                 return null;
@@ -578,7 +585,6 @@ public final class PanelActivity extends Activity {
         });
         panelContent.addView(page, 0, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (hasRestoredTab()) showPanelMessage("Cargando el panel…");
         page.loadUrl(panelUrl());
     }
 
@@ -605,8 +611,9 @@ public final class PanelActivity extends Activity {
                     + encoded + "'),c=>c.charCodeAt(0))));\n"
                     + new String(PanelHttp.read(connection, 2_000_000), StandardCharsets.UTF_8)
                     + "\nif (typeof download === 'function') download = path => { location.assign('/api/' + path); };\n"
-                    // Apply the saved tab while the web panel is still waiting for its initial API responses.
-                    + "if (location.hash) window.dispatchEvent(new Event('hashchange'));\n";
+                    + "if (typeof navigate === 'function' && typeof pages !== 'undefined') {\n"
+                    + "    const initialTab = location.hash.slice(1);\n"
+                    + "    if (pages.includes(initialTab)) safe(navigate)(initialTab);\n}\n";
             return new WebResourceResponse("application/javascript", "UTF-8", 200, "OK",
                     Collections.singletonMap("Cache-Control", "no-store"),
                     new ByteArrayInputStream(script.getBytes(StandardCharsets.UTF_8)));
