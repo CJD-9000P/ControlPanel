@@ -2,6 +2,9 @@ package es.cjd.panel;
 
 import android.util.Base64;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,6 +28,21 @@ final class PanelHttp {
         if (!password.isEmpty()) {
             String credentials = Base64.encodeToString((":" + password).getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
             connection.setRequestProperty("Authorization", "Basic " + credentials);
+        }
+    }
+
+    static boolean panelReady(String root) {
+        HttpURLConnection connection = null;
+        try {
+            connection = open(root + "healthz");
+            if (connection.getResponseCode() != 200) return false;
+            JSONObject health = new JSONObject(new String(read(connection, 8192), StandardCharsets.UTF_8));
+            return "ok".equals(health.optString("status"))
+                    && health.optString("version").matches("[0-9]+\\.[0-9]+\\.[0-9]+");
+        } catch (IOException | JSONException error) {
+            return false;
+        } finally {
+            if (connection != null) connection.disconnect();
         }
     }
 

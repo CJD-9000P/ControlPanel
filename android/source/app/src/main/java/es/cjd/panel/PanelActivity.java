@@ -7,14 +7,19 @@ import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.util.Base64;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -25,6 +30,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -40,12 +46,15 @@ import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class PanelActivity extends Activity {
     private static final int NOTIFICATIONS_REQUEST = 11;
     private static final int EXPORT_REQUEST = 12;
     private static final int UPDATE_PERMISSION_REQUEST = 13;
     private static final int CSV_PICK_REQUEST = 14;
+    private static final long PANEL_RETRY_DELAY_MS = 3000;
     private ValueCallback<Uri[]> pendingCsv;
     private boolean updateBusy;
     private static final java.util.regex.Pattern CSV_EXPORT =
@@ -60,7 +69,15 @@ public final class PanelActivity extends Activity {
             + "derivados de su instalación o uso.";
     private PanelSettings settings;
     private LinearLayout layout;
+    private FrameLayout panelContent;
+    private TextView panelMessage;
     private WebView page;
+    private String panelAddress, panelTab;
+    private int panelLoad;
+    private boolean resumed, panelUnavailable, panelProbeRunning;
+    private final Handler panelHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService panelProbe = Executors.newSingleThreadExecutor();
+    private final Runnable retryPanel = this::checkPanelConnection;
     private ImageButton modbusIndicator, panelIndicator;
     private MonitorService.Connections lastConnections;
     private final Runnable indicators = new Runnable() {
@@ -73,7 +90,11 @@ public final class PanelActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         settings = new PanelSettings(this);
-        if (state != null) pendingExport = state.getString("pendingExport");
+        if (state != null) {
+            pendingExport = state.getString("pendingExport");
+            panelAddress = state.getString("panelAddress");
+            panelTab = knownTab(state.getString("panelTab"));
+        }
         MonitorService.channels(getSystemService(NotificationManager.class));
 
         layout = new LinearLayout(this);
@@ -82,7 +103,7 @@ public final class PanelActivity extends Activity {
         getWindow().setNavigationBarColor(0xff101213);
         LinearLayout bar = new LinearLayout(this);
         bar.setBackgroundColor(0xff151718);
-        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(4), 0, dp(4), 0);
         ImageView brand = new ImageView(this);
         brand.setImageResource(R.drawable.cjd_wordmark);
@@ -97,11 +118,24 @@ public final class PanelActivity extends Activity {
                 () -> showStatus(panelIndicator.getContentDescription()));
         bar.addView(modbusIndicator, new LinearLayout.LayoutParams(dp(42), dp(48)));
         bar.addView(panelIndicator, new LinearLayout.LayoutParams(dp(42), dp(48)));
-        bar.addView(icon(R.drawable.ic_refresh, "Recargar panel", this::loadPanel),
+        bar.addView(icon(R.drawable.ic_refresh, "Recargar panel", this::refreshPanel),
                 new LinearLayout.LayoutParams(dp(48), dp(48)));
         bar.addView(icon(R.drawable.ic_more, "Menú del panel", this::showMenu),
                 new LinearLayout.LayoutParams(dp(48), dp(48)));
         layout.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        panelContent = new FrameLayout(this);
+        panelMessage = new TextView(this);
+        panelMessage.setGravity(Gravity.CENTER);
+        panelMessage.setTextSize(16);
+        panelMessage.setTextColor(0xffe8ecea);
+        panelMessage.setBackgroundColor(0xff101213);
+        panelMessage.setClickable(true);
+        panelMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        panelMessage.setPadding(dp(24), dp(24), dp(24), dp(24));
+        panelMessage.setVisibility(View.GONE);
+        panelContent.addView(panelMessage, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        layout.addView(panelContent, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(layout);
         refreshIndicators();
         if (!settings.prefs.getBoolean(NOTICE_SEEN, false)) {
@@ -121,10 +155,11 @@ public final class PanelActivity extends Activity {
     }
 
     private void showMenu() {
-        String[] items = {"Ajustes de notificaciones", "Ayuda", "Acerca de"};
+        String[] items = {"Ajustes", "Ayuda", "Buscar actualización", "Acerca de"};
         new AlertDialog.Builder(this).setItems(items, (dialog, selected) -> {
             if (selected == 0) editSettings();
             else if (selected == 1) showHelp();
+            else if (selected == 2) checkForUpdate();
             else showUseNotice(false);
         }).show();
     }
@@ -132,11 +167,11 @@ public final class PanelActivity extends Activity {
     private void showHelp() {
         new AlertDialog.Builder(this).setTitle("Ayuda")
                 .setMessage("Requisitos\nCJD-9000P, convertidor RS485–USB y un equipo Linux junto al programador con CJD Control Panel.\n\n"
-                        + "Conexión\nUsa la misma Wi‑Fi o una conexión privada al equipo Linux. En Ajustes de notificaciones, "
+                        + "Conexión\nUsa la misma Wi‑Fi o una conexión privada al equipo Linux. En Ajustes, "
                         + "escribe la dirección del panel y su contraseña. La ruta /movil deja solo las tres pestañas en la cabecera.\n\n"
                         + "Avisos y archivos\nElige los avisos que quieras recibir y concede el permiso de notificaciones. "
                         + "La app necesita llegar al panel. Puedes importar y exportar CSV con el selector de archivos de Android.\n\n"
-                        + "Actualización\nAbre Acerca de y pulsa Buscar actualización.")
+                        + "Actualización\nAbre el menú ⋮ y pulsa Buscar actualización.")
                 .setPositiveButton("Cerrar", null).show();
     }
 
@@ -151,7 +186,6 @@ public final class PanelActivity extends Activity {
                         openConfiguredPanel(true);
                     }
                 });
-        if (!firstOpen) dialog.setNeutralButton("Buscar actualización", (window, button) -> checkForUpdate());
         dialog.show();
     }
 
@@ -231,10 +265,14 @@ public final class PanelActivity extends Activity {
 
     @Override public void onResume() {
         super.onResume();
+        resumed = true;
         layout.post(indicators);
+        schedulePanelCheck(0);
     }
 
     @Override public void onPause() {
+        resumed = false;
+        panelHandler.removeCallbacks(retryPanel);
         layout.removeCallbacks(indicators);
         super.onPause();
     }
@@ -304,6 +342,112 @@ public final class PanelActivity extends Activity {
         }
     }
 
+    private void refreshPanel() {
+        if (page == null) {
+            loadPanel();
+            return;
+        }
+        String url = page.getUrl();
+        boolean atPanel = url != null && isPanelPage(Uri.parse(url));
+        if (atPanel) rememberTab(url);
+        if (panelUnavailable) {
+            showPanelMessage("Conectando con el panel…");
+        } else if (hasRestoredTab()) {
+            showPanelMessage("Actualizando el panel…");
+        }
+        beginPanelLoad();
+        if (atPanel) {
+            page.reload();
+        } else {
+            // Some WebView errors replace the current URL with a local error page.
+            page.loadUrl(panelUrl());
+        }
+    }
+
+    private String panelUrl() {
+        return panelTab == null ? panelAddress : panelAddress + "#" + panelTab;
+    }
+
+    private boolean hasRestoredTab() {
+        return panelTab != null && !"control".equals(panelTab);
+    }
+
+    static String knownTab(String fragment) {
+        if (fragment == null) return null;
+        switch (fragment) {
+            case "curves": case "control": case "history":
+            case "ayuda-curvas": case "ayuda-control": case "ayuda-cocciones":
+                return fragment;
+            default:
+                return null;
+        }
+    }
+
+    private boolean isPanelPage(Uri current) {
+        if (panelAddress == null) return false;
+        Uri configured = Uri.parse(panelAddress);
+        String path = configured.getPath();
+        return sameOrigin(configured, current) && (path.equals(current.getPath())
+                || ("/movil".equals(path) && "/movil/".equals(current.getPath())));
+    }
+
+    private void rememberTab(String url) {
+        if (url == null) return;
+        Uri loaded = Uri.parse(url);
+        String fragment = knownTab(loaded.getFragment());
+        if (fragment != null && isPanelPage(loaded)) panelTab = fragment;
+    }
+
+    private void beginPanelLoad() {
+        panelLoad++;
+        panelUnavailable = false;
+        panelHandler.removeCallbacks(retryPanel);
+    }
+
+    private void showPanelUnavailable() {
+        if (panelUnavailable) return;
+        panelUnavailable = true;
+        showPanelMessage("No se puede conectar con el panel.\nLa app volverá a intentarlo automáticamente.");
+        schedulePanelCheck(PANEL_RETRY_DELAY_MS);
+    }
+
+    private void showPanelMessage(String message) {
+        page.setVisibility(View.INVISIBLE);
+        panelMessage.setText(message);
+        panelMessage.setVisibility(View.VISIBLE);
+    }
+
+    private void showPanelContent() {
+        page.setVisibility(View.VISIBLE);
+        panelMessage.setVisibility(View.GONE);
+    }
+
+    private void schedulePanelCheck(long delay) {
+        panelHandler.removeCallbacks(retryPanel);
+        if (resumed && panelUnavailable && !panelProbeRunning) {
+            panelHandler.postDelayed(retryPanel, delay);
+        }
+    }
+
+    private void checkPanelConnection() {
+        if (!resumed || !panelUnavailable || panelProbeRunning) return;
+        final int load = panelLoad;
+        final String root = PanelSettings.serverUrl(panelAddress);
+        panelProbeRunning = true;
+        panelProbe.execute(() -> {
+            boolean ready = PanelHttp.panelReady(root);
+            panelHandler.post(() -> {
+                panelProbeRunning = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (resumed && panelUnavailable && load == panelLoad && ready) {
+                    refreshPanel();
+                } else {
+                    schedulePanelCheck(PANEL_RETRY_DELAY_MS);
+                }
+            });
+        });
+    }
+
     private void loadPanel() {
         if (!settings.configured()) {
             editSettings();
@@ -314,20 +458,26 @@ public final class PanelActivity extends Activity {
             pendingCsv = null;
         }
         if (page != null) {
-            layout.removeView(page);
+            rememberTab(page.getUrl());
+            panelContent.removeView(page);
             page.destroy();
         }
         final String address = settings.url();
+        if (!address.equals(panelAddress)) panelTab = null;
+        panelAddress = address;
+        beginPanelLoad();
+        panelMessage.setVisibility(View.GONE);
         final String root = PanelSettings.serverUrl(address);
         String savedPassword;
         try {
             savedPassword = settings.password();
         } catch (Exception error) {
             savedPassword = "";
-            Toast.makeText(this, "Vuelve a guardar la contraseña en Ajustes de notificaciones.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Vuelve a guardar la contraseña en Ajustes.", Toast.LENGTH_LONG).show();
         }
         final String password = savedPassword;
         page = new WebView(this);
+        page.setBackgroundColor(0xff101213);
         page.getSettings().setJavaScriptEnabled(true);
         page.getSettings().setDomStorageEnabled(true);
         page.getSettings().setAllowFileAccess(false);
@@ -353,6 +503,24 @@ public final class PanelActivity extends Activity {
             }
         });
         page.setWebViewClient(new WebViewClient() {
+            @Override public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                if (view == page) rememberTab(url);
+            }
+
+            @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
+                if (view == page) rememberTab(url);
+            }
+
+            @Override public void onPageFinished(WebView view, String url) {
+                if (view != page || panelUnavailable || panelMessage.getVisibility() != View.VISIBLE
+                        || !isPanelPage(Uri.parse(url))) return;
+                view.postVisualStateCallback(panelLoad, new WebView.VisualStateCallback() {
+                    @Override public void onComplete(long load) {
+                        if (view == page && load == panelLoad && !panelUnavailable) showPanelContent();
+                    }
+                });
+            }
+
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
                 if (!sameOrigin(Uri.parse(root), url)) return true;
@@ -376,13 +544,34 @@ public final class PanelActivity extends Activity {
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) {
-                    Toast.makeText(PanelActivity.this, "Panel inaccesible. Revisa la URL y la conexión.", Toast.LENGTH_LONG).show();
+                if (view != page || !isPanelResource(request)) return;
+                switch (error.getErrorCode()) {
+                    case ERROR_UNKNOWN: case ERROR_HOST_LOOKUP: case ERROR_CONNECT: case ERROR_IO: case ERROR_TIMEOUT:
+                        showPanelUnavailable();
+                        break;
+                    default:
+                        if (request.isForMainFrame() && !panelUnavailable) showPanelContent();
                 }
             }
+
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request,
+                                                      WebResourceResponse error) {
+                if (view == page && isPanelResource(request) && error.getStatusCode() >= 500) {
+                    showPanelUnavailable();
+                }
+            }
+
+            private boolean isPanelResource(WebResourceRequest request) {
+                Uri url = request.getUrl();
+                if (request.isForMainFrame()) return isPanelPage(url);
+                return sameOrigin(Uri.parse(root), url)
+                        && ("/app.js".equals(url.getPath()) || "/style.css".equals(url.getPath()));
+            }
         });
-        layout.addView(page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        page.loadUrl(address);
+        panelContent.addView(page, 0, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (hasRestoredTab()) showPanelMessage("Cargando el panel…");
+        page.loadUrl(panelUrl());
     }
 
     private static boolean sameOrigin(Uri first, Uri second) {
@@ -402,11 +591,14 @@ public final class PanelActivity extends Activity {
             connection = PanelHttp.open(root + "app.js");
             if (connection.getResponseCode() != 200) throw new IllegalStateException("No se pudo cargar app.js");
             String encoded = Base64.encodeToString(password.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-            // Seed the same session entry that the panel's login form uses, before app.js reads it.
-            String script = "'use strict';\nsessionStorage.setItem('cjd-token',new TextDecoder().decode(Uint8Array.from(atob('"
+            // Seed the login session before app.js reads it, keeping it on manual refresh.
+            String script = "'use strict';\nif(sessionStorage.getItem('cjd-token')===null) "
+                    + "sessionStorage.setItem('cjd-token',new TextDecoder().decode(Uint8Array.from(atob('"
                     + encoded + "'),c=>c.charCodeAt(0))));\n"
                     + new String(PanelHttp.read(connection, 2_000_000), StandardCharsets.UTF_8)
-                    + "\nif (typeof download === 'function') download = path => { location.assign('/api/' + path); };\n";
+                    + "\nif (typeof download === 'function') download = path => { location.assign('/api/' + path); };\n"
+                    // Apply the saved tab while the web panel is still waiting for its initial API responses.
+                    + "if (location.hash) window.dispatchEvent(new Event('hashchange'));\n";
             return new WebResourceResponse("application/javascript", "UTF-8", 200, "OK",
                     Collections.singletonMap("Cache-Control", "no-store"),
                     new ByteArrayInputStream(script.getBytes(StandardCharsets.UTF_8)));
@@ -443,6 +635,9 @@ public final class PanelActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putString("pendingExport", pendingExport);
+        if (page != null) rememberTab(page.getUrl());
+        state.putString("panelAddress", panelAddress);
+        state.putString("panelTab", panelTab);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -533,7 +728,7 @@ public final class PanelActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(form);
 
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Ajustes de notificaciones").setView(scroll)
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Ajustes").setView(scroll)
                 .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
@@ -595,13 +790,16 @@ public final class PanelActivity extends Activity {
     }
 
     @Override public void onDestroy() {
+        panelHandler.removeCallbacks(retryPanel);
+        panelProbe.shutdownNow();
         if (pendingCsv != null) {
             pendingCsv.onReceiveValue(null);
             pendingCsv = null;
         }
         if (page != null) {
-            layout.removeView(page);
+            panelContent.removeView(page);
             page.destroy();
+            page = null;
         }
         super.onDestroy();
     }
