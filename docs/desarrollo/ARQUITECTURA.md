@@ -37,10 +37,11 @@ El futuro adaptador físico deberá conservar la misma separación y copiar/vali
 - `firings`: inicio/fin UTC, nombre editable, observaciones, nombre original de curva, memoria, estado, origen y snapshot de la curva realmente utilizada.
 - `readings`: PV, SV, estado, segmento, minutos del tramo y memoria; índice por cocción e instante.
 - `events`: cambios de estado, conexión, órdenes verificadas, fallos e importaciones.
+- `simulator_memories`: puntos de cada memoria modificada del simulador. La tabla amplía de forma compatible el esquema 4 y permite volver a una versión anterior que use el mismo esquema. El simulador restaura estas memorias antes de iniciar RTU y guarda los cambios antes de confirmar cada escritura, incluida C01. Si aún no se ha guardado una memoria, usa su curva de demostración.
 
 SQLite usa WAL, sincronización FULL, claves foráneas y transacciones. Las gráficas del historial reciben unas 2000 muestras más los extremos de huecos que deban conservarse; las marcas de tramos y pausas proceden de todas las lecturas; la base y exportación conservan todas. CSV propio para curvas e históricos; formatos antiguos requieren muestras y adaptadores. Los CSV de cocción no contienen eventos ni snapshot.
 
-Copias manuales consistentes descargables, sin política de eliminación automática. La migración histórica al esquema 2 añadió observaciones y nombre original de curva; al partir del esquema 1 crea una copia consistente previa sin sobrescribir una copia anterior. Restauración en directorio nuevo con servicio detenido. Tras reinicio, las sesiones simuladas abiertas se marcan interrumpidas y no se manda RUN automáticamente. El simulador reinicia sus cuatro memorias; la biblioteca y el historial persisten.
+Copias manuales consistentes descargables, sin política de eliminación automática. La migración histórica al esquema 2 añadió observaciones y nombre original de curva; al partir del esquema 1 crea una copia consistente previa sin sobrescribir una copia anterior. Restauración en directorio nuevo con servicio detenido. Tras reinicio, las sesiones simuladas abiertas se marcan interrumpidas y no se manda RUN automáticamente. Las copias de la base incluyen la biblioteca, el historial y las memorias del simulador guardadas.
 
 ## Operación
 

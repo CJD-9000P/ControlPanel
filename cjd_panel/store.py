@@ -36,6 +36,9 @@ class Store:
         CREATE TABLE IF NOT EXISTS profiles (
           id TEXT PRIMARY KEY, name TEXT NOT NULL, notes TEXT NOT NULL,
           segments TEXT NOT NULL, updated_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS simulator_memories (
+          memory INTEGER PRIMARY KEY CHECK(memory BETWEEN 1 AND 4),
+          segments TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS firings (
           id TEXT PRIMARY KEY, name TEXT NOT NULL, started_at TEXT NOT NULL,
           ended_at TEXT, status TEXT NOT NULL, memory INTEGER NOT NULL,
@@ -77,6 +80,17 @@ class Store:
             self.db.execute("UPDATE firings SET ended_at=?, status='interrupted' WHERE ended_at IS NULL", (stamp,))
             for row in active:
                 self._queue_firing_end(row['id'], stamp, confirmed=False, reason='servicio_reiniciado')
+
+    def simulator_memories(self):
+        with self.lock:
+            rows = self.db.execute('SELECT memory, segments FROM simulator_memories')
+            return {row['memory']: json.loads(row['segments']) for row in rows}
+
+    def save_simulator_memory(self, memory, segments):
+        with self.lock, self.db:
+            self.db.execute('''INSERT INTO simulator_memories (memory, segments) VALUES (?, ?)
+              ON CONFLICT(memory) DO UPDATE SET segments=excluded.segments''',
+                            (memory, json.dumps(segments)))
 
     def profiles(self):
         with self.lock:

@@ -1,9 +1,11 @@
 """Transporte RTU del simulador incluido; el adaptador físico está separado."""
 import importlib.util
+import logging
 import os
 from pathlib import Path
 import queue
 import select
+import sqlite3
 import struct
 import sys
 import threading
@@ -15,17 +17,48 @@ simulator = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = simulator
 spec.loader.exec_module(simulator)
 MEMORIES = {1: 0x00, 2: 0x28, 3: 0x50, 4: 0x78}
+logger = logging.getLogger(__name__)
 
 
 class CommunicationError(RuntimeError):
     pass
 
 
+class _PersistentFurnace(simulator.Furnace):
+    def __init__(self, store, *, segment_seconds):
+        super().__init__(segment_seconds=segment_seconds)
+        self.store = store
+        for memory, segments in store.simulator_memories().items():
+            self.set_memory(memory, segments)
+
+    def write(self, address, values):
+        memory = next((memory for memory, base in MEMORIES.items() if base == address), None)
+        if memory is None:
+            return super().write(address, values)
+
+        previous = self.segments(memory)
+        code = super().write(address, values)
+        if code:
+            return code
+        current = self.segments(memory)
+        if current != previous:
+            try:
+                self.store.save_simulator_memory(memory, current)
+            except sqlite3.Error:
+                # The RTU server has not replied yet. Readback must still show the old curve.
+                self.set_memory(memory, previous)
+                self.write_log.pop()
+                logger.exception('No se pudo guardar la memoria %d del simulador.', memory)
+                return 4  # Fallo del dispositivo Modbus.
+        return 0
+
+
 class SimulatedRTU:
     """Servidor PTY y cliente FC03/FC16; un único worker es dueño del cliente."""
     mode = 'simulator'
-    def __init__(self, segment_seconds=10, timeout=0.8):
-        self.furnace = simulator.Furnace(segment_seconds=segment_seconds)
+    def __init__(self, segment_seconds=10, timeout=0.8, *, store=None):
+        self.furnace = (simulator.Furnace(segment_seconds=segment_seconds) if store is None
+                        else _PersistentFurnace(store, segment_seconds=segment_seconds))
         self.server = simulator.RTUServer(self.furnace)
         self.fd = os.open(self.server.port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         self.timeout = timeout

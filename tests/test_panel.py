@@ -12,7 +12,7 @@ import unittest
 
 from cjd_panel import __version__
 from cjd_panel.model import profile
-from cjd_panel.modbus import CommunicationError, SimulatedRTU
+from cjd_panel.modbus import CommunicationError, MEMORIES, SimulatedRTU
 from cjd_panel.server import Application, CSV_FIELDS, csv_bytes
 from cjd_panel.store import Store, SCHEMA_VERSION
 from cjd_panel.worker import Worker
@@ -318,6 +318,61 @@ class RecoveryTest(unittest.TestCase):
                 self.assertIsNotNone(f['ended_at'])
                 self.assertEqual(f['events'][0]['kind'],'interrupted')
             finally:s.close()
+
+    def test_restart_restores_simulator_memories_and_their_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'test.sqlite3'
+            backup = Path(directory) / 'backup.sqlite3'
+            with closing(Store(path)) as store:
+                adapter = SimulatedRTU(store=store)
+                with closing(Worker(adapter, store, interval=.05)) as worker:
+                    worker.start()
+                    worker.submit('read').result(3)
+                    default_memories = worker.snapshot()['memories']
+                    curve = store.save_profile(sample())
+                    adapter.simulate('lost_ack')
+                    worker.submit('load', {'profile_id': curve['id'], 'memory': 2}).result(5)
+                    custom_segments = sample()['segments']
+                    custom_segments[1] = {'temperature': 555, 'minutes': 23}
+                    worker.submit('load_segments', {'segments': custom_segments, 'memory': 4}).result(5)
+                    # A later C01-only write must also be included in the saved registers.
+                    self.assertEqual(worker.snapshot()['memories'][2], curve['segments'])
+                with closing(SimulatedRTU(store=store)) as adapter:
+                    adapter.write(MEMORIES[2], [178])
+                    self.assertEqual(adapter.read(MEMORIES[2]), [178])
+                store.backup(backup)
+
+            expected = {**default_memories,
+                        2: [{'temperature': 178, 'minutes': curve['segments'][0]['minutes']}, *curve['segments'][1:]],
+                        4: custom_segments}
+            for database in (path, backup):
+                with self.subTest(database=database.name), closing(Store(database)) as store:
+                    with closing(Worker(SimulatedRTU(store=store), store, interval=.05)) as worker:
+                        worker.start()
+                        worker.submit('read').result(3)
+                        state = worker.snapshot()
+                        self.assertEqual(state['memories'], expected)
+                        self.assertEqual(state['state'], 0)
+                        self.assertEqual(store.get_profile(curve['id']), curve)
+
+    def test_simulator_rejects_memory_write_when_persistence_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with closing(Store(Path(directory) / 'test.sqlite3')) as store:
+                with closing(SimulatedRTU(store=store)) as adapter:
+                    address = MEMORIES[1]
+                    previous = adapter.read(address, 40)
+                    with store.db:
+                        store.db.execute('''CREATE TRIGGER fail_write BEFORE INSERT ON simulator_memories
+                                          BEGIN SELECT RAISE(ABORT, 'Simulated storage error'); END''')
+                    with self.assertLogs('cjd_panel.modbus', level='ERROR'):
+                        with self.assertRaisesRegex(CommunicationError, 'Excepción Modbus 4'):
+                            adapter.write(address, [178])
+                    self.assertEqual(adapter.read(address, 40), previous)
+                    self.assertEqual(store.simulator_memories(), {})
+                    with store.db:
+                        store.db.execute('DROP TRIGGER fail_write')
+                    adapter.write(address, [178])
+                    self.assertEqual(adapter.read(address, 40), [178, *previous[1:]])
 
 
 class AnalysisTest(unittest.TestCase):

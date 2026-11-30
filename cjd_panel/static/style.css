@@ -137,24 +137,24 @@ main {padding-top:10px}
   }
 }
 
-.start-memory-summary {
+.memory-option-summary {
   display: grid;
   min-width: 0;
   gap: 3px;
   overflow-wrap: anywhere;
 }
-.start-memory-summary small {
+.memory-option-summary small {
   color: var(--muted);
 }
 
 #start-memory-choices {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-#start-memory-choices input {
+.radio-memory input {
   flex-shrink: 0;
 }
 @media (max-width: 480px) {
-  #start-memory-choices .radio-memory {
+  .radio-memory {
     gap: 8px;
     padding: 10px;
   }

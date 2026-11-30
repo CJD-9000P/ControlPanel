@@ -81,7 +81,7 @@ def main():
                 parser.error('No se pudo leer el modo de conexión guardado.')
         def adapter_factory(selected, port=None):
             if selected == 'simulator':
-                return SimulatedRTU(segment_seconds=args.segment_seconds)
+                return SimulatedRTU(segment_seconds=args.segment_seconds, store=store)
             return PhysicalRTU(replace(serial_config, port=port) if port else serial_config)
 
         def probe_factory(port):

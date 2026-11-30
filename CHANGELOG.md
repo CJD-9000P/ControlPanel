@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.21
+## 0.7.22
+
+- Las memorias modificadas del simulador se guardan en SQLite y se recuperan al reiniciar o al volver del modo USB.
+- El selector de destino en Mis curvas muestra el programa actual de cada memoria, igual que al iniciar una cocción.
+
+## 0.7.21 — referencia histórica, sustituida
 
 - El aviso de conexión USB mantiene el último diagnóstico mientras el puerto se estabiliza entre intentos.
 

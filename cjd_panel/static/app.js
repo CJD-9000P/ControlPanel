@@ -78,6 +78,21 @@ function curvePoints(segments){if(!segments?.length)return[];let last=0;for(let 
 function metrics(segments){const temperatures=curvePoints(segments).map(p=>p[1]).filter(Number.isFinite);return`${temperatures.length?fmt(Math.max(...temperatures),0):'—'} °C máx. · ${fmt(segments.slice(0,19).reduce((v,s)=>v+s.minutes,0),0)} min`;}
 function matches(segments){return profiles.filter(p=>p.segments.every((s,i)=>s.minutes===segments[i].minutes&&(i===0||s.temperature===segments[i].temperature)));}
 function matchLabel(segments){if(!state.online)return'Coincidencia sin confirmar · desconectado';const m=matches(segments);return m.length?m.map(p=>p.name).join(' / '):'Sin perfil coincidente';}
+function memoryOptions(ids, field){
+ return ids.map(id=>{
+  const segments=state.memories?.[id];
+  const confirmed=state.online&&segments?.length===20;
+  const name=confirmed?matchLabel(segments):'Contenido sin confirmar';
+  const summary=confirmed?` · ${metrics(segments)}`:'';
+  return `<label class="radio-memory">
+   <input type="radio" name="${field}" value="${id}" required>
+   <span class="memory-option-summary">
+    <strong>${escapeHTML(name)}</strong>
+    <small>Memoria ${id}${summary}</small>
+   </span>
+  </label>`;
+ }).join('');
+}
 function memoryMarkup(control=false){return Object.entries(state.memories||{}).map(([id,s])=>{
  const chosen=control&&$('run-memory').value===id;
  const disabled=busy||!state.online||control&&state.state!==0;
@@ -415,7 +430,12 @@ function formProfile(){const fallback=draft?.segments?.[0]?.temperature??0;retur
 function refreshEditorPV(){if($('editor-view').hidden)return;const value=state.online?`${fmt(state.pv,0)} °C`:'sin lectura confirmada';$('editor-pv').textContent=value;$('initial-pv').textContent='PV · '+value;previewCurve();}
 function previewCurve(){const p=formProfile();for(let i=1;i<19;i++){const el=document.querySelector(`[data-start="${i}"]`);if(el)el.textContent=fmt(p.segments[i].temperature,0);}const preview=previewSegments(p.segments);drawChart($('profile-chart'),[{color:colors[0],points:curvePoints(preview)}],{axis:'minutos programados · C01 = PV'});}
 async function leaveEditor(){if(dirty&&!await confirmAction('¿Descartar cambios?','La curva guardada no se modificará.'))return;dirty=false;selected=null;draft=null;$('editor-view').hidden=true;$('curves-list-view').hidden=false;await loadProfiles();}
-function openLoad(p){loadProfileID=p.id;$('load-summary').innerHTML=`<span>${escapeHTML(p.name)}</span><span>${metrics(p.segments)}</span>`;$('load-choices').innerHTML=[1,2,3,4].map(i=>`<label class="radio-memory"><input type="radio" name="load-memory" value="${i}" required>Memoria ${i}</label>`).join('');$('load-dialog').showModal();}
+function openLoad(p){
+ loadProfileID=p.id;
+ $('load-summary').innerHTML=`<span>${escapeHTML(p.name)}</span><span>${metrics(p.segments)}</span>`;
+ $('load-choices').innerHTML=memoryOptions([1,2,3,4],'load-memory');
+ $('load-dialog').showModal();
+}
 function filteredHistory(){const search=$('history-search').value.toLocaleLowerCase(),status=$('history-state').value,from=$('history-from').value,to=$('history-to').value;return firings.filter(f=>{const d=new Date(f.started_at),day=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;return(!search||(f.name+' '+f.id+' '+f.curve_name).toLocaleLowerCase().includes(search))&&(!status||f.status===status)&&(!from||day>=from)&&(!to||day<=to);});}
 function historyRow(f){const elapsed=f.first_reading&&f.last_reading?(new Date(f.last_reading)-new Date(f.first_reading))/1000:null;return`<div class="history-item ${selectedFirings.has(f.id)?'selected':''}" data-select-firing="${f.id}"><input type="checkbox" data-compare="${f.id}" ${selectedFirings.has(f.id)?'checked':''} aria-label="Seleccionar ${escapeHTML(f.name)}"><div class="history-main"><strong>${escapeHTML(f.name)}${f.notes?' <span title="Observaciones guardadas" aria-label="Con observaciones">📝</span>':''}</strong><small>#${f.id.slice(0,10)} · ${date(f.started_at)} · ${states[f.status]||escapeHTML(f.status)} · ${f.samples} lecturas · memoria ${f.memory||'desconocida'}${f.status==='imported'?'':f.mode==='physical'?' · Horno físico':' · Simulación'}</small></div><div class="history-item-metric"><small>Máxima PV</small><strong>${fmt(f.pv_max)} °C</strong></div><div class="history-item-metric"><small>Duración entre lecturas</small><strong>${duration(elapsed)}</strong></div><button class="button secondary" data-firing="${f.id}">Ver detalle</button></div>`;}
 function renderHistory(){const rows=filteredHistory();$('history-count').textContent=`Mostrando ${rows.length} de ${firings.length} cocciones. La selección se conserva al filtrar.`;let html='';if($('history-group').checked){const groups=new Map();for(const f of rows){const key=f.curve_key||'unknown';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(f);}html=[...groups].map(([key,items])=>`<section class="history-group"><h3>${key==='unknown'?'Sin snapshot de curva':escapeHTML(items[0].curve_name||'Programa registrado')} · ${items.length}</h3>${items.map(historyRow).join('')}</section>`).join('');}else html=rows.map(historyRow).join('');$('firings').innerHTML=html||'<div class="empty">No hay cocciones para estos filtros.</div>';$('selection-count').textContent=selectedFirings.size+' seleccionadas';$('compare').textContent=selectedFirings.size>1?'Comparar gráficas':'Ver gráfica';$('compare').disabled=!selectedFirings.size;$('delete-selected').disabled=!selectedFirings.size||[...selectedFirings].some(id=>!firings.find(f=>f.id===id)?.ended_at);}
@@ -519,14 +539,7 @@ async function prepareFiring(){
  let memory=Number($('run-memory').value);
  if(![1,2,3,4].includes(memory)){
   const form=startMemoryDialog.querySelector('form');
-  $('start-memory-choices').innerHTML=Object.entries(state.memories||{}).map(([id,segments])=>`
-   <label class="radio-memory">
-    <input type="radio" name="start-memory" value="${id}" required>
-    <span class="start-memory-summary">
-     <strong>${escapeHTML(matchLabel(segments))}</strong>
-     <small>Memoria ${id} · ${metrics(segments)}</small>
-    </span>
-   </label>`).join('');
+  $('start-memory-choices').innerHTML=memoryOptions(Object.keys(state.memories||{}),'start-memory');
   startMemoryDialog.returnValue='cancel';
   startMemoryDialog.showModal();
   await new Promise(resolve=>startMemoryDialog.addEventListener('close',resolve,{once:true}));
