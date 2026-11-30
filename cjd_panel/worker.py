@@ -57,6 +57,7 @@ class Worker:
         self._prompt_declined = False
         self._physical_started_at = None
         self._physical_confirmed = False
+        self._last_usb_diagnosis = None
         self._usb_removed = False
         self._usb_was_present = False
 
@@ -161,6 +162,11 @@ class Worker:
         with self.lock:
             was_online = self.state.get("online")
             self.state = {**self.state, "online": False, "error": str(exc)}
+            if self.mode == 'physical' and not self._physical_confirmed:
+                issue = getattr(self.adapter, 'connection_issue', None)
+                # Reopening the USB port does not change the outcome of the last read.
+                if issue != 'settling':
+                    self._last_usb_diagnosis = issue or 'invalid_response'
         if was_online or not self.offline_reported:
             self.store.event("offline", "observed", str(exc), self.active)
         self.offline_reported = True
@@ -230,6 +236,7 @@ class Worker:
         present = self._usb_present(port)
         if self._usb_was_present and not present:
             self._usb_removed = True
+            self._last_usb_diagnosis = None
             self._pending_usb_switch = None
             self._set_connection_prompt()
         elif present:
@@ -246,9 +253,12 @@ class Worker:
         if self._physical_started_at is None or now - self._physical_started_at < USB_PROMPT_SECONDS:
             return
         if not self._prompt_declined and not self._usb_removed:
-            issue = getattr(self.adapter, 'connection_issue', None)
-            reason = issue if issue in ('port_unavailable', 'no_response', 'invalid_response') else 'invalid_response'
-            self._set_connection_prompt('physical_unavailable', port, reason if present else 'usb_missing')
+            if not present:
+                self._set_connection_prompt('physical_unavailable', port, 'usb_missing')
+            elif self._last_usb_diagnosis not in (None, 'usb_missing'):
+                self._set_connection_prompt('physical_unavailable', port, self._last_usb_diagnosis)
+            else:
+                self._set_connection_prompt()
 
     def _respond_connection_prompt(self, data):
         action = data.get('action')
@@ -527,6 +537,7 @@ class Worker:
             self._connection_prompt = None
             self._pending_usb_switch = None
             self._prompt_declined = self._physical_confirmed = False
+            self._last_usb_diagnosis = None
             self._usb_was_present = self._usb_removed = False
             self._next_probe_at = 0
             self._physical_started_at = time.monotonic() if mode == 'physical' else None

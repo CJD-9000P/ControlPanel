@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.20
+## 0.7.21
+
+- El aviso de conexión USB mantiene el último diagnóstico mientras el puerto se estabiliza entre intentos.
+
+## 0.7.20 — referencia histórica, sustituida
 
 - Aviso para pasar del simulador al modo físico tras confirmar una respuesta Modbus del programador. La detección es de solo lectura y requiere confirmación para cambiar de modo.
 - Aviso tras un minuto sin conexión inicial en USB, con diagnóstico del adaptador, del puerto y de la respuesta del CJD‑9000P. El modo USB se conserva si una lectura nueva confirma la reconexión antes del cambio. Disponible también en la vista `/movil`.

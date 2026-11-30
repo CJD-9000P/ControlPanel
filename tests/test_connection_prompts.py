@@ -254,6 +254,34 @@ class ConnectionPromptTest(unittest.TestCase):
         self.assertEqual(result['state']['mode'], 'simulator')
         self.assertTrue(all(not adapter.writes for adapter in self.adapters))
 
+    def test_initial_usb_prompt_keeps_last_diagnosis_during_stabilization(self):
+        adapter = self.make_adapter('physical')
+        worker = Worker(adapter, self.store, serial_ports=lambda: self.ports,
+                        probe_factory=self.make_probe)
+        worker._physical_started_at = self.now
+        prompt_id = None
+        for elapsed, issue, expected_reason in (
+            (59, 'no_response', None),
+            (1, 'settling', 'no_response'),
+            (2, 'no_response', 'no_response'),
+            (2, 'settling', 'no_response'),
+            (2, 'port_unavailable', 'port_unavailable'),
+            (2, 'settling', 'port_unavailable'),
+        ):
+            with self.subTest(issue=issue, expected_reason=expected_reason):
+                self.advance(elapsed)
+                adapter.connection_issue = issue
+                with self.assertRaises(CommunicationError) as failure:
+                    worker._poll(refresh_memories=False)
+                worker._offline(failure.exception)
+                worker._check_connection_prompt()
+                prompt = worker.snapshot()['connection_prompt']
+                self.assertEqual(prompt and prompt['reason'], expected_reason)
+                if prompt:
+                    prompt_id = prompt_id or prompt['id']
+                    self.assertEqual(prompt['id'], prompt_id)
+        self.assertEqual(adapter.writes, [])
+
     def test_initial_failure_prompt_is_dismissed_on_unplug_until_replug(self):
         self.physical_issue = 'no_response'
         self.start_worker('physical')
