@@ -10,13 +10,14 @@ let state={},profiles=[],selected=null,draft=null,dirty=false,firingDirty=false,
 let savingProfile=false,profileCreationId=null;
 let firings=[],selectedFirings=new Set(),details=[],detailID=null,loadProfileID=null,importType=null,token=sessionStorage.getItem('cjd-token')||'';
 let requestedUpdate=null,lastUpdateError=null;
+let stateRequest=0;
 let pointerDown=false;
 window.addEventListener('pointerdown',()=>{pointerDown=true;},{passive:true});
 window.addEventListener('pointerup',()=>{setTimeout(()=>{pointerDown=false;},0);},{passive:true});
 window.addEventListener('pointercancel',()=>{pointerDown=false;},{passive:true});
 let toastTimer,lastControlMemoryKey='',lastMemoryKey='',lastTableKey='',lastProfileKey='',historyListKey='';
 let segmentClock=null;
-let journey={memory:null,step:0,fraction:0,active:null},lastState=null,lastModeGeneration=null;
+let journey={memory:null,step:0,fraction:0,active:null},lastState=null,lastModeKey=null;
 let answeredConnectionPrompt=null;
 const connectionPromptReasons={
  usb_missing:'No se detecta el adaptador RS485‑USB. Comprueba que esté conectado al equipo Linux.',
@@ -235,8 +236,20 @@ function renderState(){
  $('mode-label').textContent=physical?'':'SIMULADOR AISLADO';$('mode-label').hidden=physical;
  $('mode-description').parentElement.hidden=physical;
  document.querySelectorAll('[data-sim]').forEach(b=>b.disabled=busy||physical);
- if(lastModeGeneration!==null&&lastModeGeneration!==state.mode_generation){$('run-memory').value='';journey={memory:null,step:0,fraction:0,active:null};lastControlMemoryKey=lastMemoryKey=lastTableKey='';}
- lastModeGeneration=state.mode_generation;
+ const modeKey=JSON.stringify([state.mode,state.port,state.mode_generation]);
+ if(lastModeKey!==null&&lastModeKey!==modeKey){
+  // The native USB selector may consume pointerup. Refresh even if that tap was left pending.
+  pointerDown=false;
+  $('run-memory').value='';
+  journey={memory:null,step:0,fraction:0,active:null};
+  lastControlMemoryKey=lastMemoryKey=lastTableKey='';
+  for(const id of ['load-dialog','start-memory-dialog','schedule-firing-dialog']){
+   const dialog=$(id);
+   if(dialog.open)dialog.close('cancel');
+  }
+ }
+ lastModeKey=modeKey;
+ $('memory-inventory-title').textContent=physical?'Memorias en el programador':'Memorias del simulador';
  $('version').textContent=state.version?'v'+state.version:'';
  for(const id of ['pv','sv'])$(id).textContent=online?state[id]:'—';
  const scheduled=state.scheduled_start;
@@ -265,6 +278,7 @@ function renderState(){
  $('run').disabled=scheduleLocked;$('pause').disabled=busy||!online||state.state!==1;$('resume').disabled=busy||!online||state.state!==2;$('stop').disabled=busy||!online||state.state===0;
  $('control-memories').hidden=[1,2].includes(state.state);$('memory-choice-help').hidden=[1,2].includes(state.state);
  renderMemories();renderProgram();renderSegmentTime();
+ if(page==='curves'&&!$('curves-list-view').hidden)drawProfileCharts();
  const readings=state.recent||[],first=readings.length?new Date(readings[0].timestamp).getTime():0;
  drawChart($('live-chart'),[{color:colors[0],points:readings.map(r=>[(new Date(r.timestamp)-first)/60000,r.pv])},{color:colors[1],dashed:true,points:readings.map(r=>[(new Date(r.timestamp)-first)/60000,r.sv])}],{axis:'tiempo real'});
  if(!$('editor-view').hidden)refreshEditorPV();
@@ -313,7 +327,17 @@ function renderProgram(){
  cancelAnimationFrame(programFrame);
  const previous = journey;
  const active=state.online&&[1,2].includes(state.state);const memory=active?state.memory:Number($('run-memory').value)||state.memory;
- const source=state.memories?.[memory];if(!source){$('program-chart').innerHTML='<div class="empty">Esperando el programa de las memorias.</div>';$('control-segments').innerHTML='';return;}
+ const source=state.memories?.[memory];
+ if(!source){
+  $('program-title').textContent='Programa de la memoria';
+  $('program-summary').textContent='Esperando lectura de memorias.';
+  $('program-chart').innerHTML='<div class="empty">Esperando el programa de las memorias.</div>';
+  $('control-segments').innerHTML='';
+  $('segment-target').textContent='Sin programa';
+  $('progress-method').textContent='';
+  lastTableKey='';
+  return;
+ }
  const sameJourney=journey.memory===memory;
  const completed=state.online&&!active&&state.completed_memory===memory;
  const segments=active||completed||sameJourney?source:previewSegments(source);
@@ -415,7 +439,18 @@ $('more-events').onclick=safe(async()=>{
   renderActivity();
  }finally{button.disabled=false;}
 });
-async function refresh({events=true}={}){try{state=await api('state');renderState();}catch(e){state={...state,online:false,server_unavailable:true,error:'Sin comunicación con el servidor local: '+e.message};renderState();return;}
+async function refresh({events=true}={}){
+ const request=++stateRequest;
+ let next;
+ try{next=await api('state');}catch(e){
+  if(request!==stateRequest)return;
+  state={...state,online:false,server_unavailable:true,error:'Sin comunicación con el servidor local: '+e.message};
+  renderState();
+  return;
+ }
+ if(request!==stateRequest)return;
+ state=next;
+ renderState();
  if(events&&page==='control'){try{
   const latest=await api('events');
   if(!activity.length)moreActivity=latest.length===eventBatchSize;
@@ -436,7 +471,23 @@ function commandNotification(operation,extra,result){
   default:return result.message;
  }
 }
-async function command(operation,extra={}){if(busy)throw Error('Espera a que termine la orden anterior.');busy=true;renderState();try{const result=await api('commands',{method:'POST',body:{operation,...extra}});if(result.state)state={...result.state,version:state.version};toast(commandNotification(operation,extra,result));await refresh();return result;}finally{busy=false;renderState();}}
+async function command(operation,extra={}){
+ if(busy)throw Error('Espera a que termine la orden anterior.');
+ busy=true;
+ stateRequest++;
+ renderState();
+ try{
+  const result=await api('commands',{method:'POST',body:{operation,...extra}});
+  if(result.state){
+   stateRequest++;
+   state={...result.state,version:state.version};
+   renderState();
+  }
+  toast(commandNotification(operation,extra,result));
+  await refresh();
+  return result;
+ }finally{busy=false;renderState();}
+}
 const helpPages=['ayuda-curvas','ayuda-control','ayuda-cocciones'];
 const pages=['control','curves','history',...helpPages];
 async function navigate(next){if(next===page||savingProfile)return;if(dirty&&!await confirmAction('¿Salir del editor?','Los cambios de la curva sin guardar se perderán.'))return;if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
@@ -477,7 +528,7 @@ function renderProfileList(){
    <button class="button secondary" data-profile-action="delete" data-id="${p.id}">Eliminar</button>
   </div>
  </article>`).join(''):'<div class="empty"><h2>'+ (profiles.length?'No hay coincidencias':'Todavía no tienes curvas guardadas')+'</h2><p>Crea una curva o copia una memoria del programador.</p></div>';
- drawProfileCharts();
+ lastProfileKey='';
  renderState();
 }
 function chartContentWidth(chart){
@@ -488,6 +539,9 @@ function chartContentWidth(chart){
 function drawProfileCharts(){
  const plotWidth=chartContentWidth($('profile-list').querySelector('.chart-mini'));
  if(!plotWidth)return;
+ const key=JSON.stringify([plotWidth,lastModeKey,state.online]);
+ if(key===lastProfileKey)return;
+ lastProfileKey=key;
  for(const p of profiles){
   const chart=$('mini-'+p.id);
   if(chart)drawChart(chart,[{color:colors[0],points:curvePoints(previewSegments(p.segments)),nodes:true}],
@@ -633,7 +687,12 @@ $('update-program').onclick=safe(async()=>{
   throw error;
  }finally{await refresh();}
 });
-$('connection-mode').onchange=safe(async()=>{const choice=$('connection-mode').value;const selection=choice==='simulator'?{mode:'simulator'}:{mode:'physical',port:choice};try{await command('set_mode',selection);}finally{await refresh();}});
+$('connection-mode').onchange=safe(async()=>{
+ const choice=$('connection-mode').value;
+ const selection=choice==='simulator'?{mode:'simulator'}:{mode:'physical',port:choice};
+ pointerDown=false;
+ try{await command('set_mode',selection);}catch(error){await refresh();throw error;}
+});
 $('connection-prompt-dialog').addEventListener('cancel',event=>event.preventDefault());
 $('connection-prompt-keep').onclick=safe(()=>respondConnectionPrompt('keep'));
 $('connection-prompt-switch').onclick=safe(()=>respondConnectionPrompt('switch'));
@@ -653,8 +712,8 @@ const scheduleFiringDialog=$('schedule-firing-dialog');
 $('cancel-schedule-firing').onclick=()=>scheduleFiringDialog.close('cancel');
 async function prepareFiring(){
 
- const generation=state.mode_generation;
- const isAvailable=()=>!$('run').disabled&&state.mode_generation===generation;
+ const modeKey=lastModeKey;
+ const isAvailable=()=>!$('run').disabled&&lastModeKey===modeKey;
  if(!isAvailable()||startMemoryDialog.open)return;
  let memory=Number($('run-memory').value);
  if(![1,2,3,4].includes(memory)){
@@ -748,7 +807,7 @@ async function init(){await refresh();try{await loadProfiles();const initial=loc
  }
  async function tick(){
   try{
-   if(document.hidden)return;
+   if(document.hidden||busy)return;
    const now=performance.now(), events=now>=nextEvents;
    if(events)nextEvents=now+2000;
    await refresh({events});

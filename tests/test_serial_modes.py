@@ -209,6 +209,10 @@ class ModeSwitchTest(unittest.TestCase):
             adapter=SimulatedRTU(segment_seconds=60,timeout=.1)
             adapter.mode=mode
             adapter.port=(port or '/dev/pts/test-only') if mode=='physical' else None
+            if mode=='physical':
+                segments=adapter.furnace.segments(4)
+                segments[1]=(321,17)
+                adapter.furnace.set_memory(4,segments)
             self.adapters.append(adapter)
             return adapter
         self.factory=factory
@@ -223,17 +227,21 @@ class ModeSwitchTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_switch_closes_before_open_clears_cached_program_and_writes_nothing(self):
+        simulated_memories=self.worker.snapshot()['memories']
         self.worker.submit('set_mode',{'mode':'physical'}).result(4)
         state=self.worker.snapshot()
         self.assertEqual(state['mode'],'physical')
         self.assertFalse(state['simulator_enabled'])
         self.assertTrue(state['physical_usb_supported'])
         self.assertTrue(state['online'])
+        self.assertNotEqual(state['memories'],simulated_memories)
+        self.assertEqual(state['memories'][4][1],{'temperature':321,'minutes':17})
         self.assertTrue(all(a.furnace.write_log==[] for a in self.adapters))
         import json
         self.assertEqual(json.loads((Path(self.tmp.name)/'connection.json').read_text())['mode'],'physical')
         self.worker.submit('set_mode',{'mode':'simulator'}).result(4)
         self.assertEqual(self.worker.snapshot()['mode'],'simulator')
+        self.assertEqual(self.worker.snapshot()['memories'],simulated_memories)
         self.assertEqual(len(self.adapters),3)
 
     def test_selected_usb_port_is_validated_and_saved_across_mode_changes(self):

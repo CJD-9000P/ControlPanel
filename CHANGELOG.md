@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.25
+## 0.7.26
+
+- Al alternar entre USB y simulador, Control del horno y Mis curvas actualizan las memorias y las gráficas con las lecturas del origen seleccionado.
+
+## 0.7.25 — referencia histórica, sustituida
 
 - Un corte temporal de Modbus conserva el inicio programado. El panel verifica el programador y la memoria al recuperar la comunicación y cancela el inicio si llega la hora sin una lectura confirmada.
 
