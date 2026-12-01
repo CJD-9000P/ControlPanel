@@ -9,6 +9,8 @@ Abre la dirección que indique el instalador. En el equipo Linux suele ser `http
 3. En **Control del horno**, selecciona la memoria, revisa el programa y elige el inicio inmediato o programado. Comprueba la temperatura real (PV), la consigna (SV), el tramo y los avisos de comunicación. El panel comprueba las órdenes por relectura del programador.
 4. En **Mis cocciones**, consulta las gráficas, eventos y observaciones. Puedes comparar cocciones y exportar sus lecturas. Las ayudas de cada pantalla explican sus controles.
 
+En las gráficas de vista previa, C01 empieza en **25 °C de referencia** mientras la temperatura real está sin confirmar. En cuanto el programador confirma la PV, la vista previa usa esa lectura como inicio del primer tramo.
+
 Si se pierde Modbus antes de un inicio programado, el panel conserva la hora y la memoria elegidas. Cuando vuelve la comunicación, comprueba que el programador sigue parado y que el programa coincide. Si llega la hora sin comunicación confirmada, cancela el inicio y registra el motivo en **Actividad reciente**.
 
 ## Lecturas, tiempos y CSV

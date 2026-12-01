@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.26
+## 0.7.27
+
+- Las gráficas de vista previa de Mis curvas y Control del horno empiezan en 25 °C de referencia hasta confirmar la lectura de PV.
+
+## 0.7.26 — referencia histórica, sustituida
 
 - Al alternar entre USB y simulador, Control del horno y Mis curvas actualizan las memorias y las gráficas con las lecturas del origen seleccionado.
 

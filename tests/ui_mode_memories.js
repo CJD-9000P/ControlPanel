@@ -43,7 +43,7 @@ async function runModeMemoryUITests(source) {
  const simCurve=curve(25,130,18), physicalCurve=curve(88,780,42);
  const simProfile={id:'sim',name:'Curva del simulador',notes:'',segments:simCurve};
  const physicalProfile={id:'physical',name:'Curva del programador',notes:'',segments:physicalCurve};
- const simulator={mode:'simulator',mode_generation:0,port:null,online:true,memory:4,state:0,step:1,pv:25,sv:25,
+ const simulator={mode:'simulator',mode_generation:0,port:null,online:true,memory:4,state:0,step:1,pv:34,sv:34,
   physical_usb_supported:true,serial_ports:['/dev/ttyUSB0'],memories:{4:simCurve},version:'test'};
  const physical={...simulator,mode:'physical',mode_generation:1,port:'/dev/ttyUSB0',pv:88,sv:88,memories:{4:physicalCurve}};
  const awaitingUSB={...physical,online:false,memory:null,state:null,step:null,pv:null,sv:null,memories:{}};
@@ -54,12 +54,19 @@ async function runModeMemoryUITests(source) {
    check(html.includes(present)&&!html.includes(absent),'Origen incorrecto en '+id);
   }
  }
+ function startsAt(id,temperature){
+  return new RegExp('Inicio C01[^<]* · 0 min · '+temperature+' °C').test($(id).innerHTML);
+ }
+ async function receiveState(snapshot){
+  request('/api/state').resolve(snapshot);
+  await refresh({events:false});
+ }
 
  page='curves';
  profiles=[simProfile,physicalProfile];state=simulator;renderProfileList();
  checkGrids('Curva del simulador','Curva del programador');
  check($('program-chart').innerHTML.includes('130 °C')&&$('control-segments').innerHTML.includes('130 °C'),'Programa inicial del simulador');
- check($('mini-sim').innerHTML.includes('Inicio C01 · 0 min · 25 °C'),'PV inicial de la biblioteca');
+ check(startsAt('mini-sim',34),'PV inicial confirmada en la biblioteca');
  const savedLibrary=$('profile-list').innerHTML;
 
  $('run-memory').value='4';
@@ -79,16 +86,31 @@ async function runModeMemoryUITests(source) {
  check(!$('program-title').textContent.includes('Curva del simulador'),'Se retira el título anterior mientras se lee USB');
  check(!$('program-summary').textContent.includes('130 °C'),'Se retira el resumen anterior mientras se lee USB');
  check(!$('program-chart').innerHTML.includes('130 °C')&&!$('control-segments').innerHTML,'Se retiran la gráfica y la tabla anteriores');
- check(!$('mini-sim').innerHTML.includes('Inicio C01 · 0 min · 25 °C'),'La miniatura retira la PV no confirmada');
+ check(startsAt('mini-sim',25)&&!startsAt('mini-sim',34),'La miniatura vuelve a una referencia de 25 °C mientras espera USB');
+ check(/referencia/i.test($('mini-sim').innerHTML),'La miniatura identifica el inicio de 25 °C como referencia');
 
- request('/api/state').resolve(physical);
- await refresh({events:false});
+ await receiveState(physical);
  checkGrids('Curva del programador','Curva del simulador');
  check($('program-title').textContent.includes('Curva del programador'),'Nuevo título a partir de las memorias físicas');
  check($('program-chart').innerHTML.includes('780 °C')&&!$('program-chart').innerHTML.includes('130 °C'),'La gráfica contiene el programa físico');
  check($('control-segments').innerHTML.includes('42 min')&&!$('control-segments').innerHTML.includes('18 min'),'Se muestran los tramos del programa físico');
- check($('mini-sim').innerHTML.includes('Inicio C01 · 0 min · 88 °C'),'La miniatura recalcula C01 con la PV del programador');
+ check(startsAt('mini-sim',88),'La miniatura recalcula C01 con la PV del programador');
  check($('profile-list').innerHTML===savedLibrary,'La biblioteca común conserva sus curvas');
+
+ await receiveState({...physical,online:false});
+ check(startsAt('program-chart',25)&&!startsAt('program-chart',88),'Con memoria conocida y sin conexión, Control parte de 25 °C');
+ check(/referencia/i.test($('program-summary').textContent+' '+$('program-chart').innerHTML),'Control distingue la referencia de una medición');
+ check($('pv').textContent==='—','La referencia no se muestra como lectura de PV');
+ await receiveState({...physical,pv:0,sv:0});
+ check(startsAt('program-chart',0)&&startsAt('mini-sim',0),'Una lectura confirmada de 0 °C sustituye la referencia');
+ await receiveState({...physical,pv:73,sv:73});
+ check(startsAt('program-chart',73)&&startsAt('mini-sim',73),'Una nueva PV actualiza ambas vistas en la misma conexión');
+ const running={...physical,state:1,active_firing:'ensayo',pv:89,sv:130};
+ await receiveState(running);
+ check(startsAt('program-chart',88)&&!startsAt('program-chart',89),'La cocción activa mantiene la C01 registrada');
+ await receiveState({...running,online:false});
+ check(startsAt('program-chart',88)&&!startsAt('program-chart',25),'Un corte durante la cocción conserva la C01 observada');
+ await receiveState(physical);
 
  const staleUSB=request('/api/state');
  const usbPoll=refresh({events:false});
@@ -104,9 +126,9 @@ async function runModeMemoryUITests(source) {
  checkGrids('Curva del simulador','Curva del programador');
  check(!$('start-memory-dialog').open,'Se cierra la selección de arranque del origen anterior');
  check($('program-chart').innerHTML.includes('130 °C')&&!$('program-chart').innerHTML.includes('780 °C'),'La gráfica vuelve al programa del simulador');
- check($('mini-sim').innerHTML.includes('Inicio C01 · 0 min · 31 °C'),'Se recupera C01 con la PV del simulador');
+ check(startsAt('mini-sim',31),'Se recupera C01 con la PV del simulador');
  check(calls.filter(path=>path==='/api/commands').length===2,'No se enviaron otras órdenes al cambiar de modo');
- return 'Cambios de modo verificados en Control y Mis curvas';`;
+ return 'Cambios de modo y referencia de C01 verificados en Control y Mis curvas';`;
  const stubs={
   document,window,sessionStorage,fetch,request,calls,
   windowPointer:(type,target)=>listeners.get(type)?.({target}),
