@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from cjd_panel.analysis import chart_data, summarize
+from cjd_panel.analysis import CHART_MARKS, CHART_POINTS, chart_data, summarize
 from cjd_panel.modbus import CommunicationError, SimulatedRTU
 from cjd_panel.store import Store
 from cjd_panel.worker import Worker
@@ -47,6 +47,20 @@ class HistoryTimelineTest(unittest.TestCase):
         pauses = chart_data(rows)[1]['pauses']
         self.assertEqual(pauses, [dict(start=rows[1]['timestamp'], end=rows[3]['timestamp'], open=False),
                                  dict(start=rows[-1]['timestamp'], end=rows[-1]['timestamp'], open=True)])
+
+    def test_long_history_with_many_gaps_keeps_graph_bounded(self):
+        rows = self.rows(6001)
+        base = datetime.fromisoformat(rows[0]['timestamp'])
+        for i, row in enumerate(rows):
+            row['timestamp'] = (base + timedelta(seconds=i * 6)).isoformat()
+            row['step'] = 1 + i % 2
+            row['state'] = 1 + i % 2
+        points, timeline = chart_data(rows, reduced=True)
+        self.assertLessEqual(len(points), CHART_POINTS + 2 * CHART_MARKS + 1)
+        self.assertEqual([points[0]['id'], points[-1]['id']], [0, len(rows) - 1])
+        self.assertEqual(len({point['plot_group'] for point in points}), len(points))
+        self.assertTrue(all(len(items) <= CHART_MARKS for items in timeline.values()))
+        self.assertEqual(summarize(rows)['gaps'], len(rows) - 1)
 
     def test_signed_deviation_retains_sign_and_all_samples(self):
         rows = self.rows(3)

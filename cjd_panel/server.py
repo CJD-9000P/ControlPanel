@@ -2,6 +2,7 @@
 from concurrent.futures import TimeoutError
 import csv
 from datetime import datetime, timezone
+import gzip
 import hmac
 import io
 from ipaddress import ip_address
@@ -32,6 +33,18 @@ def csv_bytes(fields, rows):
     writer.writeheader()
     writer.writerows(rows)
     return out.getvalue().encode("utf-8-sig")
+
+
+def accepts_gzip(header):
+    for encoding in header.lower().split(","):
+        name, _, parameters = encoding.partition(";")
+        if name.strip() == "gzip":
+            quality = parameters.partition("=")[2].strip()
+            try:
+                return 0 < float(quality) <= 1 if parameters else True
+            except ValueError:
+                return False
+    return False
 
 
 class Application:
@@ -213,7 +226,12 @@ class Application:
                 raise KeyError("Recurso no encontrado.")
             if exporting:
                 return self.export_firing_csv(ident)
-            return self.json(self.store.firing(ident, chart=True))
+            status, headers, body = self.json(self.store.firing(ident, chart=True))
+            headers.append(("Vary", "Accept-Encoding"))
+            if len(body) >= 4096 and accepts_gzip(env.get("HTTP_ACCEPT_ENCODING", "")):
+                body = gzip.compress(body, compresslevel=3, mtime=0)
+                headers.append(("Content-Encoding", "gzip"))
+            return status, headers, body
         if path == "/api/backup" and method == "GET":
             with tempfile.TemporaryDirectory() as directory:
                 dest = Path(directory) / "cjd.sqlite3"

@@ -1,6 +1,7 @@
 import csv
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+import gzip
 import io
 import json
 from pathlib import Path
@@ -62,7 +63,10 @@ class PanelTest(unittest.TestCase):
             if hasattr(response, 'close'):
                 response.close()
         if 'application/json' in result['headers'].get('Content-Type',''):
-            result['json']=json.loads(result['body'])
+            body = result['body']
+            if result['headers'].get('Content-Encoding') == 'gzip':
+                body = gzip.decompress(body)
+            result['json']=json.loads(body)
         return result
 
     def test_monitor_state_excludes_history_and_keeps_alert_inputs(self):
@@ -319,6 +323,14 @@ class PanelTest(unittest.TestCase):
         self.assertAlmostEqual(data['statistics']['mean_abs_deviation'],1175/4001)
         self.assertEqual(data['statistics']['duration_seconds'],4000)
         self.assertEqual(data['statistics']['continuity_percent'],100)
+        compressed = self.request('firings/'+ident, headers={'HTTP_ACCEPT_ENCODING':'br, gzip;q=0.8'})
+        self.assertEqual(compressed['headers']['Content-Encoding'], 'gzip')
+        self.assertEqual(compressed['headers']['Vary'], 'Accept-Encoding')
+        self.assertEqual(compressed['json'], data)
+        identity = self.request('firings/'+ident, headers={'HTTP_ACCEPT_ENCODING':'gzip;q=0'})
+        self.assertNotIn('Content-Encoding', identity['headers'])
+        self.assertEqual(identity['json'], data)
+        self.assertLess(len(compressed['body']), len(identity['body']))
 
     def test_unknown_command_writes_nothing(self):
         before=len(self.adapter.furnace.write_log)

@@ -241,18 +241,18 @@ class Store:
             return self.db.execute('SELECT count(*) FROM mqtt_history_outbox').fetchone()[0]
 
     def firings(self):
-        with self.lock:
-            rows = self.db.execute('''SELECT f.*, coalesce(r.samples,0) AS samples,
+        with self._read_snapshot() as db:
+            rows = db.execute('''SELECT f.*, coalesce(r.samples,0) AS samples,
               r.pv_max,r.first_reading,r.last_reading FROM firings f LEFT JOIN
               (SELECT firing_id,count(*) AS samples,max(pv) AS pv_max,
               min(timestamp) AS first_reading,max(timestamp) AS last_reading
               FROM readings GROUP BY firing_id) r ON r.firing_id=f.id ORDER BY f.started_at DESC''').fetchall()
-            data = []
-            for row in rows:
-                item = dict(row)
-                item['curve_key'] = curve_key(json.loads(item.pop('snapshot')))
-                data.append(item)
-            return data
+        data = []
+        for row in rows:
+            item = dict(row)
+            item['curve_key'] = curve_key(json.loads(item.pop('snapshot')))
+            data.append(item)
+        return data
 
     def update_firing(self, ident, data):
         if not isinstance(data, dict):
@@ -280,26 +280,32 @@ class Store:
             self.db.execute('DELETE FROM firings WHERE id=?', (ident,))
 
     @contextmanager
-    def firing_csv_rows(self, ident):
-        # A separate read transaction gives one consistent CSV snapshot without blocking the worker lock.
+    def _read_snapshot(self):
+        # WAL lets the history read one consistent snapshot while the worker keeps recording.
         with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             db.row_factory = sqlite3.Row
             db.execute("BEGIN")
+            yield db
+
+    @contextmanager
+    def firing_csv_rows(self, ident):
+        with self._read_snapshot() as db:
             if db.execute("SELECT 1 FROM firings WHERE id=?", (ident,)).fetchone() is None:
                 raise KeyError("Cocción no encontrada.")
             yield (dict(row) for row in db.execute(
                 "SELECT timestamp,pv,sv,state,step,minutes,memory FROM readings WHERE firing_id=? ORDER BY id", (ident,)))
 
     def firing(self, ident, chart=False):
-        with self.lock:
-            row = self.db.execute("SELECT * FROM firings WHERE id=?", (ident,)).fetchone()
+        with self._read_snapshot() as db:
+            row = db.execute("SELECT * FROM firings WHERE id=?", (ident,)).fetchone()
             if row is None:
                 raise KeyError("Cocción no encontrada.")
-            data = dict(row)
-            data["snapshot"] = json.loads(data["snapshot"])
-            data['curve_key'] = curve_key(data['snapshot'])
-            all_rows = [dict(r) for r in self.db.execute('SELECT * FROM readings WHERE firing_id=? ORDER BY id', (ident,))]
-            data["events"] = self.events(ident)
+            all_rows = db.execute('SELECT * FROM readings WHERE firing_id=? ORDER BY id', (ident,)).fetchall()
+            events = db.execute('SELECT * FROM events WHERE firing_id=? ORDER BY id DESC', (ident,)).fetchall()
+        data = dict(row)
+        data["snapshot"] = json.loads(data["snapshot"])
+        data['curve_key'] = curve_key(data['snapshot'])
+        data["events"] = [dict(event) for event in events]
         data["statistics"] = summarize(all_rows)
         data["readings"], data["timeline"] = chart_data(all_rows, reduced=chart)
         data["samples"] = len(all_rows)

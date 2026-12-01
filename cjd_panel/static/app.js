@@ -30,7 +30,17 @@ function safe(fn){return async(...args)=>{try{await fn(...args);}catch(e){toast(
 async function api(path,options={}){
  const headers={'X-CJD-Request':'1',...options.headers};if(token)headers.Authorization='Basic '+btoa(String.fromCharCode(...new TextEncoder().encode(':'+token)));
  if(options.body&&typeof options.body!=='string'){options.body=JSON.stringify(options.body);headers['Content-Type']='application/json';}
- const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),options.method&&options.method!=='GET'?20000:12000);
+ const method=options.method||'GET';
+ let timeoutMs=method==='GET'?12000:20000;
+ let timeoutMessage='El servidor local no responde a tiempo; consulta el estado antes de repetir una orden.';
+ if(method==='GET'&&path==='firings'){
+  timeoutMs=30000;
+  timeoutMessage='El historial de cocciones está tardando demasiado en cargar. Vuelve a intentarlo.';
+ }else if(method==='GET'&&/^firings\/[^/]+$/.test(path)){
+  timeoutMs=45000;
+  timeoutMessage='El detalle de la cocción está tardando demasiado en cargar. Vuelve a intentarlo.';
+ }
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);
  try{const response=await fetch('/api/'+path,{...options,headers,cache:'no-store',signal:controller.signal});
  if(response.status===401){
   const connectionDialog=$('connection-prompt-dialog');
@@ -40,7 +50,7 @@ async function api(path,options={}){
  }
  if(!response.ok){const data=await response.json();throw Error(data.error||'No se pudo completar la operación.');}
  return await (options.download?response.blob():response.json());
- }catch(e){if(e.name==='AbortError')throw Error('El servidor local no responde a tiempo; consulta el estado antes de repetir una orden.');throw e;}finally{clearTimeout(timeout);}
+ }catch(e){if(e.name==='AbortError')throw Error(timeoutMessage);throw e;}finally{clearTimeout(timeout);}
 }
 async function download(path,name){const blob=await api(path,{download:true});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function confirmAction(title,message,{allowSchedule=false}={}){const dialog=$('confirm-dialog');if(dialog.open)return false;$('confirm-title').textContent=title;$('confirm-message').textContent=message;$('confirm-schedule').hidden=!allowSchedule;$('confirm-submit').textContent=allowSchedule?'Iniciar ahora':'Confirmar';dialog.returnValue='cancel';dialog.showModal();return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(allowSchedule&&dialog.returnValue==='schedule'?'schedule':dialog.returnValue==='confirm'),{once:true}));}
@@ -55,12 +65,17 @@ function timeScale(maximum){
  return {max,ticks,format};
 }
 function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[],bands=[],axis='minutos',scale=null,deviation=false,plotWidth=0,plotHeight=340}={}){
- const values=series.flatMap(s=>s.points).filter(p=>p.every(Number.isFinite));
- if(!values.length){target.innerHTML=`<div class="empty">${escapeHTML(empty)}</div>`;return;}
+ let maxTime=-Infinity,maxRaw=-Infinity,minRaw=Infinity;
+ for(const {points} of series)for(const point of points){
+  if(!point.every(Number.isFinite))continue;
+  maxTime=Math.max(maxTime,point[0]);
+  maxRaw=Math.max(maxRaw,point[1]);
+  minRaw=Math.min(minRaw,point[1]);
+ }
+ if(maxRaw===-Infinity){target.innerHTML=`<div class="empty">${escapeHTML(empty)}</div>`;return;}
  const W=plotWidth||860,H=plotHeight;
  const L=plotWidth?42:60,R=plotWidth?28:20,T=plotWidth?25:70,B=42;
- const domain=scale||timeScale(Math.max(...values.map(p=>p[0]))),maxX=domain.max;
- const maxRaw=Math.max(...values.map(p=>p[1])),minRaw=Math.min(...values.map(p=>p[1]));
+ const domain=scale||timeScale(maxTime),maxX=domain.max;
  const step=maxRaw<=50?10:maxRaw<=150?25:maxRaw<=400?50:100;
  const extent=Math.max(5,Math.ceil(Math.max(Math.abs(maxRaw),Math.abs(minRaw))/5)*5);
  const maxY=deviation?extent:Math.max(step,Math.ceil(maxRaw/step)*step),minY=deviation?-extent:Math.min(0,Math.floor(minRaw/step)*step);
@@ -505,6 +520,7 @@ const helpPages=['ayuda-curvas','ayuda-control','ayuda-cocciones'];
 const pages=['control','curves','history',...helpPages];
 async function navigate(next){if(next===page||savingProfile)return;if(dirty&&!await confirmAction('¿Salir del editor?','Los cambios de la curva sin guardar se perderán.'))return;if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
  dirty=false;firingDirty=false;if(!$('editor-view').hidden){$('editor-view').hidden=true;$('curves-list-view').hidden=false;}
+ if(page==='history')detailRequest++;
  page=next;
  for(const name of pages)$('page-'+name).hidden=name!==page;
  $('help-pages').hidden=!helpPages.includes(page);
@@ -679,12 +695,26 @@ function renderFiringDetail(updateForms=true){
  $('detail-update-status').textContent=details.some(f=>!f.ended_at)?'Cocción abierta · actualización automática de lecturas y eventos':'Cocción cerrada';
 }
 let detailRequest=0;
+const pendingFiringDetails=new Map();
+function fetchFiringDetail(id){
+ const pending=pendingFiringDetails.get(id);
+ if(pending)return pending;
+ const request=api('firings/'+id).finally(()=>{
+  if(pendingFiringDetails.get(id)===request)pendingFiringDetails.delete(id);
+ });
+ pendingFiringDetails.set(id,request);
+ return request;
+}
 async function showFiring(ids){if(firingDirty&&!await confirmAction('¿Cambiar de cocción?','Las observaciones sin guardar se perderán.'))return;
- const request=++detailRequest,loaded=await Promise.all(ids.map(id=>api('firings/'+id)));if(request!==detailRequest)return;
+ const request=++detailRequest;
+ let loaded;
+ try{loaded=await Promise.all(ids.map(fetchFiringDetail));}
+ catch(e){if(request===detailRequest&&page==='history')throw e;return;}
+ if(request!==detailRequest||page!=='history')return;
  details=loaded;firingDirty=false;detailID=ids.length===1?ids[0]:null;renderFiringDetail();$('history-detail').scrollIntoView({behavior:'smooth',block:'start'});
 }
 async function refreshOpenFiring(){if($('history-detail').hidden||!details.some(f=>!f.ended_at))return;const current=details,request=detailRequest;
- try{const loaded=await Promise.all(current.map(f=>api('firings/'+f.id)));if(request!==detailRequest||current!==details||page!=='history')return;details=loaded;renderFiringDetail(!firingDirty);}catch(e){if(request===detailRequest)$('detail-update-status').textContent='No se pudo actualizar el detalle: '+e.message;}
+ try{const loaded=await Promise.all(current.map(f=>fetchFiringDetail(f.id)));if(request!==detailRequest||current!==details||page!=='history')return;details=loaded;renderFiringDetail(!firingDirty);}catch(e){if(request===detailRequest&&current===details&&page==='history')$('detail-update-status').textContent='No se pudo actualizar el detalle: '+e.message;}
 }
 for(const link of document.querySelectorAll('[data-page]'))link.onclick=safe(async event=>{
  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
@@ -812,7 +842,7 @@ $('clear-selection').onclick=()=>{selectedFirings.clear();renderHistory();};
 for(const id of ['show-sv','show-deviation','show-program','show-segments','show-events'])$(id).onchange=renderHistoryChart;
 $('export-firing').onclick=safe(()=>download('firings/'+detailID+'/csv','coccion-'+detailID+'.csv'));
 $('firing-form').oninput=()=>{firingDirty=true;};
-$('firing-form').onsubmit=safe(async e=>{e.preventDefault();await api('firings/'+detailID,{method:'PUT',body:{name:$('firing-name').value,notes:$('firing-notes').value}});firingDirty=false;await loadHistory();await showFiring([detailID]);toast('Nombre y observaciones guardados.');});
+$('firing-form').onsubmit=safe(async e=>{e.preventDefault();const id=detailID;await api('firings/'+id,{method:'PUT',body:{name:$('firing-name').value,notes:$('firing-notes').value}});pendingFiringDetails.delete(id);if(detailID===id)firingDirty=false;await loadHistory();if(detailID===id)await showFiring([id]);toast('Nombre y observaciones guardados.');});
 $('delete-firing').onclick=safe(async()=>{if(await confirmAction('Eliminar esta cocción','Se eliminarán sus lecturas, eventos y observaciones. Los perfiles y las memorias no se modifican.')){await api('firings/'+detailID,{method:'DELETE'});selectedFirings.delete(detailID);detailID=null;details=[];firingDirty=false;$('history-detail').hidden=true;await loadHistory();toast('Cocción eliminada.');}});
 $('backup').onclick=safe(()=>download('backup','cjd-backup.sqlite3'));
 for(const[id,type]of[['import-profile','profiles'],['import-firing','firings']])$(id).onclick=()=>{importType=type;$('csv-file').value='';$('csv-file').click();};
@@ -820,7 +850,7 @@ $('csv-file').onchange=safe(async()=>{const file=$('csv-file').files[0];if(!file
 $('auth-form').onsubmit=safe(async e=>{e.preventDefault();token=$('access-token').value;await api('state');sessionStorage.setItem('cjd-token',token);$('access-token').value='';$('auth-dialog').close();await loadProfiles();await refresh();});
 window.addEventListener('beforeunload',e=>{if(dirty||firingDirty||savingProfile){e.preventDefault();e.returnValue='';}});
 window.addEventListener('hashchange',safe(async()=>{const next=location.hash.slice(1);if(pages.includes(next)&&next!==page)await navigate(next);}));
-async function init(){await refresh();try{await loadProfiles();const initial=location.hash.slice(1);if(pages.includes(initial))await navigate(initial);}catch(e){if(!$('auth-dialog').open)toast(e.message,true);}let nextEvents=performance.now()+2000,nextHistory=0;
+async function init(){await refresh();try{await loadProfiles();const initial=location.hash.slice(1);if(pages.includes(initial))await navigate(initial);}catch(e){if(!$('auth-dialog').open)toast(e.message,true);}let nextEvents=performance.now()+2000,nextHistory=0,refreshingHistory=false;
  function refreshDelay(){
   return page==='control'&&state.mode==='simulator'&&state.online&&state.state===1?500:2000;
  }
@@ -830,7 +860,11 @@ async function init(){await refresh();try{await loadProfiles();const initial=loc
    const now=performance.now(), events=now>=nextEvents;
    if(events)nextEvents=now+2000;
    await refresh({events});
-   if(page==='history'&&now>=nextHistory){nextHistory=now+10000;try{await loadHistory();await refreshOpenFiring();}catch{}}
+   if(page==='history'&&now>=nextHistory&&!refreshingHistory){
+    nextHistory=now+10000;
+    refreshingHistory=true;
+    loadHistory().then(()=>page==='history'&&refreshOpenFiring()).catch(()=>{}).finally(()=>{refreshingHistory=false;});
+   }
   }finally{setTimeout(tick,document.hidden?10000:refreshDelay());}
  }
  setTimeout(tick,refreshDelay());}

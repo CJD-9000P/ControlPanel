@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.27
+## 0.7.28
+
+- El detalle y la comparación de cocciones largas limitan los puntos enviados y comprimen la respuesta cuando el navegador admite gzip. Las estadísticas y la exportación siguen usando todas las lecturas.
+- Las consultas del historial se ejecutan sin bloquear el registro de temperaturas. El navegador comparte las peticiones repetidas al mismo detalle y mantiene la actualización de estado durante la carga.
+
+## 0.7.27 — referencia histórica, sustituida
 
 - Las gráficas de vista previa de Mis curvas y Control del horno empiezan en 25 °C de referencia hasta confirmar la lectura de PV.
 

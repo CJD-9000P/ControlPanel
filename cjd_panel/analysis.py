@@ -4,6 +4,10 @@ import hashlib
 import json
 
 
+CHART_POINTS = 2000
+CHART_MARKS = 500
+
+
 def curve_key(segments):
     if len(segments) != 20:
         return None
@@ -26,25 +30,29 @@ def summarize(rows):
     coverage = 0
     previous = None
     for r in rows:
+        stamp = datetime.fromisoformat(r['timestamp'])
         key = (r['memory'], r['step'])
-        group = groups.setdefault(key, {'memory': r['memory'], 'step': r['step'], 'samples': 0,
-            'observed_seconds': 0, 'pv_min': r['pv'], 'pv_max': r['pv'], 'mean_abs_deviation': 0, 'mean_deviation': 0})
+        group = groups.get(key)
+        if group is None:
+            group = groups[key] = {'memory': r['memory'], 'step': r['step'], 'samples': 0,
+                'observed_seconds': 0, 'pv_min': r['pv'], 'pv_max': r['pv'], 'mean_abs_deviation': 0, 'mean_deviation': 0}
         group['samples'] += 1
         group['pv_min'] = min(group['pv_min'], r['pv'])
         group['pv_max'] = max(group['pv_max'], r['pv'])
         group['mean_abs_deviation'] += abs(r['pv'] - r['sv'])
         group['mean_deviation'] += r['pv'] - r['sv']
         if previous is not None:
-            dt = (datetime.fromisoformat(r['timestamp']) - datetime.fromisoformat(previous['timestamp'])).total_seconds()
+            previous_stamp, previous_key = previous
+            dt = (stamp - previous_stamp).total_seconds()
             if 0 < dt <= 5:
                 coverage += dt
-                if (previous['memory'], previous['step']) == key:
+                if previous_key == key:
                     group['observed_seconds'] += dt
             elif dt > 5:
                 result['gaps'] += 1
             else:
                 result['duplicate_or_reversed'] += 1
-        previous = r
+        previous = stamp, key
     for key in sorted(groups):
         g = groups[key]
         g['mean_abs_deviation'] /= g['samples']
@@ -54,22 +62,29 @@ def summarize(rows):
     return result
 
 
+def chart_items(items, reduced):
+    if not reduced or len(items) <= CHART_MARKS:
+        return items
+    last = len(items) - 1
+    return [items[i * last // (CHART_MARKS - 1)] for i in range(CHART_MARKS)]
+
+
 def chart_data(rows, reduced=False):
     """Metadatos de todas las lecturas; reducir trazado sin ocultar huecos o tramos."""
     marks, gaps, pauses, groups = [], [], [], []
-    boundaries = set()
     previous = None
     group = 0
     paused_at = None
     for i, row in enumerate(rows):
-        if previous is None or (row['memory'], row['step']) != (previous['memory'], previous['step']):
-            marks.append({k: row[k] for k in ('timestamp', 'memory', 'step')})
+        stamp = datetime.fromisoformat(row['timestamp'])
+        key = (row['memory'], row['step'])
+        if previous is None or key != previous[1]:
+            marks.append(i)
         if previous is not None:
-            dt = (datetime.fromisoformat(row['timestamp']) - datetime.fromisoformat(previous['timestamp'])).total_seconds()
+            dt = (stamp - previous[0]).total_seconds()
             if dt <= 0 or dt > 5:
                 group += 1
-                boundaries.update((i-1, i))
-                gaps.append({'start': previous['timestamp'], 'end': row['timestamp'], 'seconds': dt})
+                gaps.append((i, dt))
         groups.append(group)
         # PAUSA explícita en el estado registrado; nunca deducida de SV estable.
         if row['state'] == 2 and paused_at is None:
@@ -77,12 +92,24 @@ def chart_data(rows, reduced=False):
         elif row['state'] != 2 and paused_at is not None:
             pauses.append({'start': paused_at, 'end': row['timestamp'], 'open': False})
             paused_at = None
-        previous = row
+        previous = stamp, key
     if paused_at is not None:
         pauses.append({'start': paused_at, 'end': rows[-1]['timestamp'], 'open': True})
-    stride = max(1, (len(rows) + 1999)//2000) if reduced else 1
-    indices = set(range(0, len(rows), stride)) | boundaries
+    # Keep both ends of visible gaps. Group numbers still break paths at omitted gaps.
+    if reduced and len(gaps) > CHART_MARKS:
+        communication_gaps = [gap for gap in gaps if gap[1] > 5]
+        gaps = chart_items(communication_gaps or gaps, reduced)
+    stride = max(1, (len(rows) + CHART_POINTS - 1) // CHART_POINTS) if reduced else 1
+    indices = set(range(0, len(rows), stride))
+    for i, _ in gaps:
+        indices.update((i-1, i))
     if rows:
         indices.add(len(rows)-1)
     readings = [{**rows[i], 'plot_group': groups[i]} for i in sorted(indices)]
-    return readings, {'segments': marks, 'gaps': gaps, 'pauses': pauses}
+    return readings, {
+        'segments': [{k: rows[i][k] for k in ('timestamp', 'memory', 'step')}
+                     for i in chart_items(marks, reduced)],
+        'gaps': [{'start': rows[i-1]['timestamp'], 'end': rows[i]['timestamp'], 'seconds': dt}
+                 for i, dt in gaps],
+        'pauses': chart_items(pauses, reduced),
+    }
