@@ -1,6 +1,8 @@
 """Persistencia transaccional SQLite; timestamps UTC y snapshots inmutables."""
 import json
+from collections import OrderedDict
 from contextlib import closing, contextmanager
+from datetime import datetime
 from pathlib import Path
 import re
 import sqlite3
@@ -11,6 +13,7 @@ from .analysis import summarize, curve_key, chart_data
 
 
 SCHEMA_VERSION = 4
+MAX_CLOSED_CHARTS = 12
 
 
 class Store:
@@ -18,6 +21,9 @@ class Store:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        # Cache only the derived series and statistics; read mutable metadata from SQLite.
+        self._closed_charts = OrderedDict()
+        self._closed_charts_lock = threading.Lock()
         self.mqtt_history_enabled = False
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
@@ -278,6 +284,8 @@ class Store:
             self.db.execute('DELETE FROM readings WHERE firing_id=?', (ident,))
             self.db.execute('DELETE FROM events WHERE firing_id=?', (ident,))
             self.db.execute('DELETE FROM firings WHERE id=?', (ident,))
+        with self._closed_charts_lock:
+            self._closed_charts.pop(ident, None)
 
     @contextmanager
     def _read_snapshot(self):
@@ -295,20 +303,37 @@ class Store:
             yield (dict(row) for row in db.execute(
                 "SELECT timestamp,pv,sv,state,step,minutes,memory FROM readings WHERE firing_id=? ORDER BY id", (ident,)))
 
-    def firing(self, ident, chart=False):
+    def firing(self, ident, chart=False, *, compact=False):
         with self._read_snapshot() as db:
             row = db.execute("SELECT * FROM firings WHERE id=?", (ident,)).fetchone()
             if row is None:
                 raise KeyError("Cocción no encontrada.")
-            all_rows = db.execute('SELECT * FROM readings WHERE firing_id=? ORDER BY id', (ident,)).fetchall()
+            cacheable = compact and row['ended_at'] is not None and row['status'] in ('ended', 'interrupted', 'imported')
+            cached = None
+            if cacheable:
+                with self._closed_charts_lock:
+                    cached = self._closed_charts.get(ident)
+                    if cached is not None:
+                        self._closed_charts.move_to_end(ident)
+            if cached is None:
+                all_rows = db.execute('SELECT * FROM readings WHERE firing_id=? ORDER BY id', (ident,)).fetchall()
             events = db.execute('SELECT * FROM events WHERE firing_id=? ORDER BY id DESC', (ident,)).fetchall()
         data = dict(row)
         data["snapshot"] = json.loads(data["snapshot"])
         data['curve_key'] = curve_key(data['snapshot'])
         data["events"] = [dict(event) for event in events]
-        data["statistics"] = summarize(all_rows)
-        data["readings"], data["timeline"] = chart_data(all_rows, reduced=chart)
-        data["samples"] = len(all_rows)
+        if cached is None:
+            origin = datetime.fromisoformat(data['started_at']) if compact else None
+            readings, timeline = chart_data(all_rows, reduced=chart or compact, origin=origin)
+            cached = {('points' if compact else 'readings'): readings, 'timeline': timeline,
+                      'statistics': summarize(all_rows), 'samples': len(all_rows)}
+            if cacheable:
+                with self._closed_charts_lock:
+                    self._closed_charts[ident] = cached
+                    self._closed_charts.move_to_end(ident)
+                    if len(self._closed_charts) > MAX_CLOSED_CHARTS:
+                        self._closed_charts.popitem(last=False)
+        data.update(cached)
         return data
 
     def backup(self, destination):

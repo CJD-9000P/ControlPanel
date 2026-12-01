@@ -10,8 +10,10 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from cjd_panel import __version__
+from cjd_panel.analysis import summarize
 from cjd_panel.model import profile
 from cjd_panel.modbus import CommunicationError, MEMORIES, SimulatedRTU
 from cjd_panel.server import Application, CSV_FIELDS, csv_bytes
@@ -331,6 +333,43 @@ class PanelTest(unittest.TestCase):
         self.assertNotIn('Content-Encoding', identity['headers'])
         self.assertEqual(identity['json'], data)
         self.assertLess(len(compressed['body']), len(identity['body']))
+
+    def test_compact_chart_caches_closed_data_and_keeps_metadata_current(self):
+        header = ','.join(CSV_FIELDS)
+        source = f'{header}\n2026-11-15T00:00:00+00:00,25,30,1,1,0,1\n2026-11-15T00:00:01+00:00,27,32,1,1,0,1\n'
+        ident = self.request('firings/import', 'POST', source)['json']['id']
+        path = 'firings/' + ident
+        query = {'QUERY_STRING': 'view=chart'}
+        with patch('cjd_panel.store.summarize', wraps=summarize) as calculate:
+            first = self.request(path, headers=query)['json']
+            self.assertEqual(first['points'], [[0, 25, 30, 0], [1, 27, 32, 0]])
+            self.assertNotIn('readings', first)
+            self.assertEqual(first['statistics']['samples'], 2)
+            self.request(path, 'PUT', {'name': 'Curva recuperada', 'notes': 'Observaciones'})
+            self.store.event('review', 'app', 'Revisada', ident)
+            reopened = self.request(path, headers=query)['json']
+            self.assertEqual(reopened['name'], 'Curva recuperada')
+            self.assertEqual(reopened['events'][0]['message'], 'Revisada')
+            self.assertEqual(reopened['points'], first['points'])
+            calculate.assert_called_once()
+        self.assertEqual(len(self.request(path)['json']['readings']), 2)
+        self.assertEqual(len(list(csv.DictReader(io.StringIO(self.request(path+'/csv')['body'].decode('utf-8-sig'))))), 2)
+        self.request(path, 'DELETE')
+        self.assertEqual(self.request(path, headers=query)['status'], 404)
+
+    def test_compact_chart_updates_a_firing_still_in_progress(self):
+        ident = self.store.start('En curso', 1, sample()['segments'], 'app')
+        path = 'firings/' + ident
+        query = {'QUERY_STRING': 'view=chart'}
+        stamp = self.request(path, headers=query)['json']['started_at']
+        state = {'timestamp': stamp, 'pv': 25, 'sv': 30, 'state': 1, 'step': 1, 'minutes': 0, 'memory': 1}
+        self.store.record(ident, state)
+        self.assertEqual(self.request(path, headers=query)['json']['points'], [[0, 25, 30, 0]])
+        next_stamp = (datetime.fromisoformat(stamp) + timedelta(seconds=1)).isoformat()
+        self.store.record(ident, {**state, 'timestamp': next_stamp, 'pv': 26})
+        updated = self.request(path, headers=query)['json']
+        self.assertEqual(updated['points'], [[0, 25, 30, 0], [1, 26, 30, 0]])
+        self.assertEqual(updated['statistics']['samples'], 2)
 
     def test_unknown_command_writes_nothing(self):
         before=len(self.adapter.furnace.write_log)

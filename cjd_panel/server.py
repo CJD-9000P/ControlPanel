@@ -226,7 +226,8 @@ class Application:
                 raise KeyError("Recurso no encontrado.")
             if exporting:
                 return self.export_firing_csv(ident)
-            status, headers, body = self.json(self.store.firing(ident, chart=True))
+            compact = parse_qs(env.get("QUERY_STRING", "")).get("view") == ["chart"]
+            status, headers, body = self.json(self.store.firing(ident, chart=True, compact=compact))
             headers.append(("Vary", "Accept-Encoding"))
             if len(body) >= 4096 and accepts_gzip(env.get("HTTP_ACCEPT_ENCODING", "")):
                 body = gzip.compress(body, compresslevel=3, mtime=0)

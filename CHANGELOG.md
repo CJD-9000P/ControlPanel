@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.28
+## 0.7.29
+
+- Mis cocciones recibe puntos agrupados por tiempo con los extremos originales de PV, SV y PV−SV. Las zonas sin lecturas conservan sus cortes.
+- El servidor reutiliza la gráfica y las estadísticas de las últimas cocciones cerradas que se han consultado. El nombre, las observaciones y los eventos se leen de SQLite en cada petición.
+
+## 0.7.28 — referencia histórica, sustituida
 
 - El detalle y la comparación de cocciones largas limitan los puntos enviados y comprimen la respuesta cuando el navegador admite gzip. Las estadísticas y la exportación siguen usando todas las lecturas.
 - Las consultas del historial se ejecutan sin bloquear el registro de temperaturas. El navegador comparte las peticiones repetidas al mismo detalle y mantiene la actualización de estado durante la carga.

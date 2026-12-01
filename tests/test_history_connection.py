@@ -62,6 +62,25 @@ class HistoryTimelineTest(unittest.TestCase):
         self.assertTrue(all(len(items) <= CHART_MARKS for items in timeline.values()))
         self.assertEqual(summarize(rows)['gaps'], len(rows) - 1)
 
+    def test_grouped_graph_preserves_temperature_and_deviation_extremes(self):
+        rows = self.rows(6001)
+        extremes = [(900, 880), (20, 21), (860, 950), (21, 20), (880, 60), (45, 940)]
+        for row, (pv, sv) in zip(rows[2:], extremes):
+            row.update(pv=pv, sv=sv)
+        for row in rows[2500:]:
+            row['timestamp'] = (datetime.fromisoformat(row['timestamp']) + timedelta(seconds=60)).isoformat()
+        origin = datetime.fromisoformat(rows[0]['timestamp']) - timedelta(seconds=2)
+        points, timeline = chart_data(rows, reduced=True, origin=origin)
+        self.assertLessEqual(len(points), CHART_POINTS + 2 * CHART_MARKS + 1)
+        self.assertEqual(points[0], [2, 90, 100, 0])
+        self.assertEqual(points[-1], [6062, 90, 100, 1])
+        by_second = {seconds: (pv, sv, group) for seconds, pv, sv, group in points}
+        for i, (pv, sv) in enumerate(extremes, start=4):
+            self.assertEqual(by_second[i], (pv, sv, 0))
+        self.assertEqual(by_second[2501][2], 0)
+        self.assertEqual(by_second[2562][2], 1)
+        self.assertEqual(timeline['gaps'][0]['seconds'], 61)
+
     def test_signed_deviation_retains_sign_and_all_samples(self):
         rows = self.rows(3)
         rows[1]['pv'] = 120

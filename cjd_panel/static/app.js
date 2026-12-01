@@ -30,13 +30,13 @@ function safe(fn){return async(...args)=>{try{await fn(...args);}catch(e){toast(
 async function api(path,options={}){
  const headers={'X-CJD-Request':'1',...options.headers};if(token)headers.Authorization='Basic '+btoa(String.fromCharCode(...new TextEncoder().encode(':'+token)));
  if(options.body&&typeof options.body!=='string'){options.body=JSON.stringify(options.body);headers['Content-Type']='application/json';}
- const method=options.method||'GET';
+ const method=options.method||'GET',route=path.split('?')[0];
  let timeoutMs=method==='GET'?12000:20000;
  let timeoutMessage='El servidor local no responde a tiempo; consulta el estado antes de repetir una orden.';
- if(method==='GET'&&path==='firings'){
+ if(method==='GET'&&route==='firings'){
   timeoutMs=30000;
   timeoutMessage='El historial de cocciones está tardando demasiado en cargar. Vuelve a intentarlo.';
- }else if(method==='GET'&&/^firings\/[^/]+$/.test(path)){
+ }else if(method==='GET'&&/^firings\/[^/]+$/.test(route)){
   timeoutMs=45000;
   timeoutMessage='El detalle de la cocción está tardando demasiado en cargar. Vuelve a intentarlo.';
  }
@@ -650,7 +650,32 @@ function historyRow(f){const elapsed=f.first_reading&&f.last_reading?(new Date(f
 function renderHistory(){const rows=filteredHistory();$('history-count').textContent=`Mostrando ${rows.length} de ${firings.length} cocciones. La selección se conserva al filtrar.`;let html='';if($('history-group').checked){const groups=new Map();for(const f of rows){const key=f.curve_key||'unknown';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(f);}html=[...groups].map(([key,items])=>`<section class="history-group"><h3>${key==='unknown'?'Sin snapshot de curva':escapeHTML(items[0].curve_name||'Programa registrado')} · ${items.length}</h3>${items.map(historyRow).join('')}</section>`).join('');}else html=rows.map(historyRow).join('');$('firings').innerHTML=html||'<div class="empty">No hay cocciones para estos filtros.</div>';$('selection-count').textContent=selectedFirings.size+' seleccionadas';$('compare').textContent=selectedFirings.size>1?'Comparar gráficas':'Ver gráfica';$('compare').disabled=!selectedFirings.size;$('delete-selected').disabled=!selectedFirings.size||[...selectedFirings].some(id=>!firings.find(f=>f.id===id)?.ended_at);}
 async function loadHistory(){firings=await api('firings');selectedFirings=new Set([...selectedFirings].filter(id=>firings.some(f=>f.id===id)));const key=JSON.stringify([firings,Array.from(selectedFirings),$('history-group').checked]);if(key!==historyListKey&&!pointerDown){renderHistory();historyListKey=key;}}
 function eventMarkers(f,color){return f.events.filter(e=>['state','started','offline','online','interrupted'].includes(e.kind)).map(e=>({minute:(new Date(e.timestamp)-new Date(f.started_at))/60000,label:`${f.name}: ${e.message}`,color}));}
-function historyPoints(f,value){const origin=new Date(f.started_at),points=[];let previous=null;for(const r of f.readings){const t=new Date(r.timestamp);if(previous){const dt=(t-new Date(previous.timestamp))/1000;const disconnected=r.plot_group!==undefined?r.plot_group!==previous.plot_group:dt>5||dt<=0;if(disconnected)points.push([NaN,NaN]);}points.push([(t-origin)/60000,value(r)]);previous=r;}return points;}
+function historyPoints(f,value){
+ const points=[];
+ let previousGroup;
+ if(Array.isArray(f.points)){
+  for(const [seconds,pv,sv,group] of f.points){
+   if(previousGroup!==undefined&&group!==previousGroup)points.push([NaN,NaN]);
+   points.push([seconds/60,value({pv,sv})]);
+   previousGroup=group;
+  }
+  return points;
+ }
+ const origin=Date.parse(f.started_at);
+ let previousTimestamp=null;
+ for(const r of f.readings||[]){
+  const timestamp=Date.parse(r.timestamp);
+  if(previousTimestamp!==null){
+   const seconds=(timestamp-previousTimestamp)/1000;
+   const disconnected=r.plot_group!==undefined?r.plot_group!==previousGroup:seconds>5||seconds<=0;
+   if(disconnected)points.push([NaN,NaN]);
+  }
+  points.push([(timestamp-origin)/60000,value(r)]);
+  previousTimestamp=timestamp;
+  previousGroup=r.plot_group;
+ }
+ return points;
+}
 function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];let maxTime=0;const key=[];
  for(const [i,f] of details.entries()){
  const origin=new Date(f.started_at),color=colors[i],minute=stamp=>(new Date(stamp)-origin)/60000;
@@ -660,7 +685,7 @@ function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];
  deviations.push({color,points:dev});
  if($('show-events').checked){markers.push(...eventMarkers(f,color));for(const p of f.timeline?.pauses||[])bands.push({start:minute(p.start),end:minute(p.end),kind:'pause',label:`${f.name}: PAUSA observada${p.open?' sin reanudación observada':''}`});}
  for(const gap of f.timeline?.gaps||[]){if(gap.seconds>5)bands.push({start:minute(gap.start),end:minute(gap.end),kind:'gap',label:`${f.name}: hueco de ${duration(gap.seconds)}`});}
- if($('show-segments').checked){const marks=f.timeline?.segments||f.readings.filter((r,n,rs)=>!n||r.step!==rs[n-1].step||r.memory!==rs[n-1].memory);for(const r of marks){const label=`${f.name} · memoria ${r.memory} · tramo observado ${r.step}`;markers.push({minute:minute(r.timestamp),tag:`T${r.step}${details.length>1?' · '+(i+1):''}`,label,color});key.push(`<span class="series-${i}">T${r.step} · ${duration(Math.max(0,minute(r.timestamp)*60))}${details.length>1?' · '+escapeHTML(f.name):''}</span>`);}}
+ if($('show-segments').checked){const marks=f.timeline?.segments||(f.readings||[]).filter((r,n,rs)=>!n||r.step!==rs[n-1].step||r.memory!==rs[n-1].memory);for(const r of marks){const label=`${f.name} · memoria ${r.memory} · tramo observado ${r.step}`;markers.push({minute:minute(r.timestamp),tag:`T${r.step}${details.length>1?' · '+(i+1):''}`,label,color});key.push(`<span class="series-${i}">T${r.step} · ${duration(Math.max(0,minute(r.timestamp)*60))}${details.length>1?' · '+escapeHTML(f.name):''}</span>`);}}
  }
  for(const row of series)for(const point of row.points)if(Number.isFinite(point[0]))maxTime=Math.max(maxTime,point[0]);const scale=timeScale(maxTime);
  drawChart($('history-chart'),series,{markers,bands,scale,axis:'Tiempo desde el inicio · PV continua / SV rayas / programa punteado'});
@@ -699,7 +724,7 @@ const pendingFiringDetails=new Map();
 function fetchFiringDetail(id){
  const pending=pendingFiringDetails.get(id);
  if(pending)return pending;
- const request=api('firings/'+id).finally(()=>{
+ const request=api('firings/'+id+'?view=chart').finally(()=>{
   if(pendingFiringDetails.get(id)===request)pendingFiringDetails.delete(id);
  });
  pendingFiringDetails.set(id,request);
