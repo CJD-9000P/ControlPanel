@@ -158,7 +158,6 @@ class Worker:
                     future.set_exception(RuntimeError("Servicio detenido."))
 
     def _offline(self, exc):
-        self._cancel_start("Se perdió la comunicación con el programador.")
         with self.lock:
             was_online = self.state.get("online")
             self.state = {**self.state, "online": False, "error": str(exc)}
@@ -337,6 +336,8 @@ class Worker:
             s.update(timestamp=utcnow(), pv=latest[4], sv=latest[5], step=latest[0],
                      state=latest[1], minutes=latest[3])
         if not self.state.get("online"):
+            # A complete read after the deadline cannot establish availability at the scheduled time.
+            self._cancel_due_start_without_communication()
             self.store.event("online", "observed", "Comunicación y cuatro memorias sincronizadas.", self.active)
         with self.lock:
             if self.completed_memory is not None and (
@@ -389,10 +390,18 @@ class Worker:
         if scheduled is not None:
             self.store.event("schedule_cancelled", "system", reason)
 
+    def _cancel_due_start_without_communication(self):
+        scheduled = self.scheduled
+        if scheduled is not None and time.time() >= scheduled["timestamp"]:
+            self._cancel_start("Cancelada la próxima cocción: no se confirmó la comunicación Modbus a la hora programada.")
+
     def _start_if_due(self):
         with self.lock:
             scheduled = self.scheduled
         if scheduled is None:
+            return
+        if not self.state.get("online"):
+            self._cancel_due_start_without_communication()
             return
         if (self.state.get("state") != 0 or self.generation != scheduled["generation"]
                 or self.memories.get(scheduled["memory"]) != scheduled["segments"]):

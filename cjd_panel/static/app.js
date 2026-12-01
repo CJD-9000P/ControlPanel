@@ -7,6 +7,7 @@ const duration = seconds => Number.isFinite(seconds)?`${Math.floor(seconds/3600)
 const states={running:'En curso',paused:'Pausada',ended:'Finalizada',interrupted:'Interrumpida',imported:'Importada'};
 const colors=['#11a77c','#d97706','#8b5cf6','#2386e2','#cf4779','#778b17','#a46a39'];
 let state={},profiles=[],selected=null,draft=null,dirty=false,firingDirty=false,busy=false,page='control';
+let savingProfile=false,profileCreationId=null;
 let firings=[],selectedFirings=new Set(),details=[],detailID=null,loadProfileID=null,importType=null,token=sessionStorage.getItem('cjd-token')||'';
 let requestedUpdate=null,lastUpdateError=null;
 let pointerDown=false;
@@ -94,7 +95,8 @@ function metricPills(segments){
  <span class="metric-pill"><span aria-hidden="true">◷</span>${programmed} programados</span>`;
 }
 function matches(segments){return profiles.filter(p=>p.segments.every((s,i)=>s.minutes===segments[i].minutes&&(i===0||s.temperature===segments[i].temperature)));}
-function matchLabel(matching){return matching.length?matching.map(p=>p.name).join(' / '):'Sin perfil coincidente';}
+function matchingNames(matching){return [...new Set(matching.map(p=>p.name))];}
+function matchLabel(matching){return matching.length?matchingNames(matching).join(' / '):'Sin perfil coincidente';}
 function memoryOptions(ids, field){
  return ids.map(id=>{
   const segments=state.memories?.[id];
@@ -204,7 +206,7 @@ function renderState(){
  if(!update.error)lastUpdateError=null;
  if(requestedUpdate&&state.version===requestedUpdate&&!state.server_unavailable){
   requestedUpdate=null;
-  if(!dirty&&!firingDirty)location.reload();
+  if(!dirty&&!firingDirty&&!savingProfile)location.reload();
   else toast('Programa actualizado. Guarda tus cambios y recarga el panel.');
  }
  const physical=state.mode==='physical';
@@ -256,7 +258,8 @@ function renderState(){
  $('cancel-start').disabled=busy||!!state.server_unavailable;
  if(scheduled){
   const minutes=Math.max(0,Math.ceil((Date.parse(scheduled.start_at)-Date.now())/60000));
-  $('start-countdown').textContent=`Memoria ${scheduled.memory} · ${date(scheduled.start_at)} · faltan ${Math.floor(minutes/60)} h ${minutes%60} min`;
+  const waiting=online||state.server_unavailable?'':' · Esperando comunicación Modbus';
+  $('start-countdown').textContent=`Memoria ${scheduled.memory} · ${date(scheduled.start_at)} · faltan ${Math.floor(minutes/60)} h ${minutes%60} min${waiting}`;
  }
  $('run-memory').disabled=busy||!online||state.state!==0;
  $('run').disabled=scheduleLocked;$('pause').disabled=busy||!online||state.state!==1;$('resume').disabled=busy||!online||state.state!==2;$('stop').disabled=busy||!online||state.state===0;
@@ -315,7 +318,7 @@ function renderProgram(){
  const completed=state.online&&!active&&state.completed_memory===memory;
  const segments=active||completed||sameJourney?source:previewSegments(source);
  const points=curvePoints(segments);const m=matches(source);
- $('program-title').textContent=`Memoria ${memory}${m.length?' · '+m.map(p=>p.name).join(' / '):''}`;
+ $('program-title').textContent=`Memoria ${memory}${m.length?' · '+matchLabel(m):''}`;
  $('program-summary').textContent=metrics(source)+(active?' · programa activo':completed?' · programa completado':sameJourney?' · último recorrido observado':' · vista previa; C01 será PV');
  const rawStep=state.step;
  let fraction=0;
@@ -436,7 +439,7 @@ function commandNotification(operation,extra,result){
 async function command(operation,extra={}){if(busy)throw Error('Espera a que termine la orden anterior.');busy=true;renderState();try{const result=await api('commands',{method:'POST',body:{operation,...extra}});if(result.state)state={...result.state,version:state.version};toast(commandNotification(operation,extra,result));await refresh();return result;}finally{busy=false;renderState();}}
 const helpPages=['ayuda-curvas','ayuda-control','ayuda-cocciones'];
 const pages=['control','curves','history',...helpPages];
-async function navigate(next){if(next===page)return;if(dirty&&!await confirmAction('¿Salir del editor?','Los cambios de la curva sin guardar se perderán.'))return;if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
+async function navigate(next){if(next===page||savingProfile)return;if(dirty&&!await confirmAction('¿Salir del editor?','Los cambios de la curva sin guardar se perderán.'))return;if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
  dirty=false;firingDirty=false;if(!$('editor-view').hidden){$('editor-view').hidden=true;$('curves-list-view').hidden=false;}
  page=next;
  for(const name of pages)$('page-'+name).hidden=name!==page;
@@ -500,12 +503,53 @@ for(const [id,render] of [['profile-list',drawProfileCharts],['program-chart',re
   if(width)render();
  }).observe($(id));
 }
-async function editProfile(p,ident=null){if(dirty&&!await confirmAction('¿Cambiar de curva?','Los cambios sin guardar se perderán.'))return;selected=ident;draft=structuredClone(p);dirty=false;$('curves-list-view').hidden=true;$('editor-view').hidden=false;$('editor-title').textContent=ident?'Editar curva':'Nueva curva';$('profile-name').value=p.name;$('profile-notes').value=p.notes||'';$('export-profile').disabled=!ident;
+async function editProfile(p,ident=null){if(savingProfile||dirty&&!await confirmAction('¿Cambiar de curva?','Los cambios sin guardar se perderán.'))return;selected=ident;profileCreationId=null;draft=structuredClone(p);dirty=false;$('curves-list-view').hidden=true;$('editor-view').hidden=false;$('editor-title').textContent=ident?'Editar curva':'Nueva curva';$('profile-name').value=p.name;$('profile-notes').value=p.notes||'';$('export-profile').disabled=!ident;
  $('segments').innerHTML=p.segments.slice(0,19).map((s,i)=>`<tr><td>${i+1}</td><td>${i===0?'<strong class="initial-pv" id="initial-pv">PV · —</strong>':`<span data-start="${i}">${s.temperature}</span> °C`}</td><td><input type="number" min="0" max="32767" step="1" required value="${s.minutes}" data-minutes="${i}" aria-label="Duración del tramo ${i+1}"></td><td><input type="number" min="0" max="1200" step="1" required value="${p.segments[i+1].temperature}" data-temperature="${i+1}" aria-label="Temperatura final C${i+2}"></td></tr>`).join('');refreshEditorPV();$('profile-name').focus();}
 function formProfile(){const fallback=draft?.segments?.[0]?.temperature??0;return{name:$('profile-name').value,notes:$('profile-notes').value,segments:Array.from({length:20},(_,i)=>({temperature:i?Number(document.querySelector(`[data-temperature="${i}"]`).value):state.online?state.pv:fallback,minutes:i<19?Number(document.querySelector(`[data-minutes="${i}"]`).value):0}))};}
 function refreshEditorPV(){if($('editor-view').hidden)return;const value=state.online?`${fmt(state.pv,0)} °C`:'sin lectura confirmada';$('editor-pv').textContent=value;$('initial-pv').textContent='PV · '+value;previewCurve();}
 function previewCurve(){const p=formProfile();for(let i=1;i<19;i++){const el=document.querySelector(`[data-start="${i}"]`);if(el)el.textContent=fmt(p.segments[i].temperature,0);}const preview=previewSegments(p.segments);drawChart($('profile-chart'),[{color:colors[0],points:curvePoints(preview)}],{axis:'minutos programados · C01 = PV'});}
-async function leaveEditor(){if(dirty&&!await confirmAction('¿Descartar cambios?','La curva guardada no se modificará.'))return;dirty=false;selected=null;draft=null;$('editor-view').hidden=true;$('curves-list-view').hidden=false;await loadProfiles();}
+async function leaveEditor(){if(savingProfile||dirty&&!await confirmAction('¿Descartar cambios?','La curva guardada no se modificará.'))return;dirty=false;selected=null;draft=null;$('editor-view').hidden=true;$('curves-list-view').hidden=false;await loadProfiles();}
+async function saveProfile(event){
+ event.preventDefault();
+ if(savingProfile)return;
+ const body=formProfile(),button=$('save-profile'),wasDirty=dirty;
+ const path=selected?'profiles/'+selected:'profiles';
+ const method=selected?'PUT':'POST';
+ if(!selected){
+  // A retry of this draft must address the same row, also over local HTTP.
+  profileCreationId??=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+  body.creation_id=profileCreationId;
+ }
+ button.disabled=savingProfile=true;
+ dirty=false;
+ try{
+  let saved;
+  try{
+   saved=await api(path,{method,body});
+  }catch(error){
+   dirty ||= wasDirty;
+   throw error;
+  }
+  selected=saved.id;
+  draft=saved;
+  profileCreationId=null;
+  $('editor-title').textContent='Editar curva';
+  $('export-profile').disabled=false;
+  if(!dirty)$('profile-name').value=saved.name;
+  const index=profiles.findIndex(profile=>profile.id===saved.id);
+  if(index===-1)profiles.push(saved);
+  else profiles[index]=saved;
+  try{
+   await loadProfiles();
+  }catch(error){
+   toast('Curva guardada. No se pudo refrescar la biblioteca: '+error.message,true);
+   return;
+  }
+  toast(dirty?'Curva guardada. Quedan cambios por guardar.':'Curva guardada en la biblioteca');
+ }finally{
+  button.disabled=savingProfile=false;
+ }
+}
 function openLoad(p){
  loadProfileID=p.id;
  $('load-summary').innerHTML=`<span>${escapeHTML(p.name)}</span><span>${metrics(p.segments)}</span>`;
@@ -627,7 +671,7 @@ async function prepareFiring(){
  }
  const segments=state.memories?.[memory];
  const matchingProfiles=segments?.length===20?matches(segments):[];
- const names=matchingProfiles.map(profile=>`"${profile.name}"`);
+ const names=matchingNames(matchingProfiles).map(name=>`"${name}"`);
  let memoryMessage=`Se va a utilizar la memoria ${memory} del programador`;
  if(names.length===1)memoryMessage+=`, que corresponde con la curva ${names[0]}.`;
  else if(names.length>1)memoryMessage+=`, que corresponde con las curvas ${names.join(', ')}.`;
@@ -667,7 +711,7 @@ $('new-profile').onclick=safe(()=>editProfile({name:'',notes:'',segments:Array.f
 $('profile-search').oninput=renderProfileList;
 $('profile-list').onclick=safe(async e=>{const b=e.target.closest('[data-profile-action]');if(!b)return;const p=profiles.find(p=>p.id===b.dataset.id);if(!p)throw Error('Curva no disponible.');switch(b.dataset.profileAction){case'edit':await editProfile(p,p.id);break;case'load':openLoad(p);break;case'duplicate':{const copy=await api('profiles',{method:'POST',body:{...p,name:(p.name+' · copia').slice(0,120)}});await loadProfiles();toast('Curva duplicada: '+copy.name);break;}case'delete':if(await confirmAction('Eliminar '+p.name,'Se eliminará la curva de la biblioteca.')){await api('profiles/'+p.id,{method:'DELETE'});await loadProfiles();toast('Curva eliminada.');}break;}});
 $('profile-form').oninput=()=>{dirty=true;previewCurve();};
-$('profile-form').onsubmit=safe(async e=>{e.preventDefault();const p=await api('profiles'+(selected?'/'+selected:''),{method:selected?'PUT':'POST',body:formProfile()});dirty=false;await loadProfiles();await editProfile(p,p.id);toast('Curva guardada en la biblioteca');});
+$('profile-form').onsubmit=safe(saveProfile);
 $('back-curves').onclick=safe(leaveEditor);$('cancel-editor').onclick=safe(leaveEditor);
 $('export-profile').onclick=safe(()=>download('profiles/'+selected+'/csv','curva.csv'));
 $('memories').onclick=safe(async e=>{const b=e.target.closest('[data-copy-memory]');if(!b||b.disabled||busy||!state.online)return;const id=Number(b.dataset.copyMemory);const source=state.memories?.[id];if(!source)return;const match=matches(source)[0];if(match){$('profile-search').value='';renderProfileList();const card=$('profile-'+match.id);card.focus({preventScroll:true});card.scrollIntoView({behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});return;}await editProfile({name:'Copia de memoria '+id,notes:'Recuperada del programador; revisa y guarda para incorporarla a la biblioteca.',segments:source});});
@@ -696,7 +740,7 @@ $('backup').onclick=safe(()=>download('backup','cjd-backup.sqlite3'));
 for(const[id,type]of[['import-profile','profiles'],['import-firing','firings']])$(id).onclick=()=>{importType=type;$('csv-file').value='';$('csv-file').click();};
 $('csv-file').onchange=safe(async()=>{const file=$('csv-file').files[0];if(!file)return;if(file.size>32*1024*1024)throw Error('El archivo supera 32 MiB.');const result=await api(importType+'/import',{method:'POST',headers:{'Content-Type':'text/csv'},body:await file.text()});if(importType==='profiles'){await loadProfiles();await editProfile(result,result.id);}else{await loadHistory();await showFiring([result.id]);}toast(importType==='profiles'?'Curva importada.':'Cocción añadida al historial.');});
 $('auth-form').onsubmit=safe(async e=>{e.preventDefault();token=$('access-token').value;await api('state');sessionStorage.setItem('cjd-token',token);$('access-token').value='';$('auth-dialog').close();await loadProfiles();await refresh();});
-window.addEventListener('beforeunload',e=>{if(dirty||firingDirty){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(dirty||firingDirty||savingProfile){e.preventDefault();e.returnValue='';}});
 window.addEventListener('hashchange',safe(async()=>{const next=location.hash.slice(1);if(pages.includes(next)&&next!==page)await navigate(next);}));
 async function init(){await refresh();try{await loadProfiles();const initial=location.hash.slice(1);if(pages.includes(initial))await navigate(initial);}catch(e){if(!$('auth-dialog').open)toast(e.message,true);}let nextEvents=performance.now()+2000,nextHistory=0;
  function refreshDelay(){

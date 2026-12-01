@@ -1,0 +1,158 @@
+"""Ejercita el inicio programado con un reloj manual y registros Modbus en memoria."""
+
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from cjd_panel.modbus import CommunicationError, MEMORIES
+from cjd_panel.store import Store
+import cjd_panel.worker as worker_module
+from cjd_panel.worker import Worker
+
+
+class ManualClock:
+    def __init__(self):
+        self.started_at = datetime(2026, 12, 1, 21, tzinfo=timezone.utc).timestamp()
+        self.elapsed = 0
+
+    def time(self):
+        return self.started_at + self.elapsed
+
+    def monotonic(self):
+        return self.elapsed
+
+    def advance(self, seconds):
+        self.elapsed += seconds
+
+
+class MemoryProgrammer:
+    mode = 'physical'
+
+    def __init__(self):
+        self.connected = True
+        self.writes = []
+        self.on_memory_read = None
+        self.registers = {
+            0xA0: 1, 0xA1: 0, 0xA3: 0,
+            0xC9: 1, 0xCA: 0, 0xCB: 0, 0xCC: 0, 0xCD: 25, 0xCE: 25,
+        }
+        for base in MEMORIES.values():
+            program = [25, 10] + [100, 0] * 19
+            self.registers.update({base + i: value for i, value in enumerate(program)})
+
+    def read(self, address, count=1):
+        if not self.connected:
+            raise CommunicationError('Corte de comunicación de prueba')
+        if count == 40 and address in MEMORIES.values() and self.on_memory_read:
+            callback, self.on_memory_read = self.on_memory_read, None
+            callback()
+        return [self.registers[index] for index in range(address, address + count)]
+
+    def write(self, address, values):
+        self.writes.append((address, values))
+        if address == 0xC4 and values == [1]:
+            self.registers[0xCA] = 1
+        else:
+            self.registers.update({address + i: value for i, value in enumerate(values)})
+
+
+class ScheduledReconnectionTest(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(TemporaryDirectory())
+        self.store = Store(Path(directory) / 'panel.sqlite3')
+        self.addCleanup(self.store.close)
+        self.clock = ManualClock()
+        self.enterContext(patch.object(worker_module, 'time', self.clock))
+        self.adapter = MemoryProgrammer()
+        self.worker = Worker(self.adapter, self.store)
+        self.due_in_seconds = 60
+        start = datetime.fromtimestamp(self.clock.time() + self.due_in_seconds, timezone.utc)
+        result = self.worker._execute('schedule_start', {'memory': 4, 'start_at': start.isoformat()})
+        self.schedule = result['state']['scheduled_start']
+        self.assertEqual(self.schedule, {'memory': 4, 'start_at': start.isoformat()})
+
+    def poll_and_check_schedule(self):
+        # Ejecuta los pasos del worker sin hilos ni temporizadores reales.
+        try:
+            self.worker._poll(refresh_memories=False)
+        except CommunicationError as exc:
+            self.worker._offline(exc)
+        self.worker._start_if_due()
+
+    def lose_connection(self):
+        self.adapter.connected = False
+        self.poll_and_check_schedule()
+        self.assertFalse(self.worker.state['online'])
+        self.assertEqual(self.worker.snapshot()['scheduled_start'], self.schedule)
+        self.assertEqual(self.cancelled_events(), [])
+
+    def recover_connection(self):
+        self.adapter.connected = True
+        self.poll_and_check_schedule()
+
+    def cancelled_events(self):
+        return [event for event in self.store.events() if event['kind'] == 'schedule_cancelled']
+
+    def assert_cancelled_without_writes(self):
+        self.assertIsNone(self.worker.snapshot()['scheduled_start'])
+        self.assertEqual(self.adapter.writes, [])
+        self.assertEqual(len(self.cancelled_events()), 1)
+
+    def test_keeps_schedule_and_sends_one_run_after_recovery_before_due(self):
+        self.clock.advance(15)
+        self.lose_connection()
+        self.clock.advance(43)
+        self.recover_connection()
+        self.assertTrue(self.worker.state['online'])
+        self.assertEqual(self.worker.snapshot()['scheduled_start'], self.schedule)
+        self.assertEqual(self.adapter.writes, [])
+
+        self.clock.advance(2)
+        self.poll_and_check_schedule()
+        self.poll_and_check_schedule()
+        self.assertIsNone(self.worker.snapshot()['scheduled_start'])
+        self.assertEqual(self.worker.state['state'], 1)
+        self.assertEqual(self.adapter.writes, [(0xA0, [4]), (0xC4, [1])])
+        self.assertEqual(self.cancelled_events(), [])
+
+    def test_offline_at_due_cancels_and_does_not_run_on_later_recovery(self):
+        self.clock.advance(self.due_in_seconds - 1)
+        self.lose_connection()
+        self.clock.advance(1)
+        self.poll_and_check_schedule()
+        self.assert_cancelled_without_writes()
+
+        self.clock.advance(1)
+        self.recover_connection()
+        self.assertTrue(self.worker.state['online'])
+        self.assert_cancelled_without_writes()
+
+    def test_connection_confirmation_that_finishes_after_due_cannot_run(self):
+        self.clock.advance(15)
+        self.lose_connection()
+        self.clock.advance(self.due_in_seconds - 16)
+        self.adapter.on_memory_read = lambda: self.clock.advance(2)
+        self.recover_connection()
+        self.assertTrue(self.worker.state['online'])
+        self.assert_cancelled_without_writes()
+
+    def test_changed_memory_on_recovery_cancels_without_writes(self):
+        self.clock.advance(15)
+        self.lose_connection()
+        self.adapter.registers[MEMORIES[4] + 2] = 125
+        self.clock.advance(1)
+        self.recover_connection()
+        self.assertTrue(self.worker.state['online'])
+        self.assert_cancelled_without_writes()
+
+    def test_active_firing_on_recovery_cancels_without_writes(self):
+        self.clock.advance(15)
+        self.lose_connection()
+        self.adapter.registers[0xCA] = 1
+        self.clock.advance(1)
+        self.recover_connection()
+        self.assertTrue(self.worker.state['online'])
+        self.assertEqual(self.worker.state['state'], 1)
+        self.assert_cancelled_without_writes()

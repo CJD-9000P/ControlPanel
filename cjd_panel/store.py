@@ -2,6 +2,7 @@
 import json
 from contextlib import closing, contextmanager
 from pathlib import Path
+import re
 import sqlite3
 import threading
 import uuid
@@ -109,12 +110,15 @@ class Store:
                 raise KeyError("Curva no encontrada.")
             return self._profile(row)
 
-    def save_profile(self, data, ident=None):
+    def save_profile(self, data, ident=None, *, creation_id=None):
         clean = profile(data)
+        if creation_id is not None and (not isinstance(creation_id, str)
+                                        or not re.fullmatch('[0-9a-f]{32}', creation_id)):
+            raise ValueError('Identificador de la nueva curva no válido.')
         with self.lock, self.db:
             if ident:
                 self.get_profile(ident)
-            ident = ident or uuid.uuid4().hex
+            ident = ident or creation_id or uuid.uuid4().hex
             self.db.execute('''INSERT INTO profiles VALUES (?,?,?,?,?) ON CONFLICT(id)
               DO UPDATE SET name=excluded.name,notes=excluded.notes,
               segments=excluded.segments,updated_at=excluded.updated_at''',

@@ -1,6 +1,14 @@
 # Cambios del producto
 
-## 0.7.23
+## 0.7.25
+
+- Un corte temporal de Modbus conserva el inicio programado. El panel verifica el programador y la memoria al recuperar la comunicación y cancela el inicio si llega la hora sin una lectura confirmada.
+
+## 0.7.24 — referencia histórica, sustituida
+
+- Al copiar y renombrar una curva del programador, los guardados y reintentos actualizan la misma ficha. Los indicadores de memoria muestran una sola vez cada nombre coincidente.
+
+## 0.7.23 — referencia histórica, sustituida
 
 - Botones de acción más bajos en el panel web, con el tamaño de los botones de Mis curvas.
 - Tarjetas de memoria con número en verde y chevrón. Mis curvas separa temperatura máxima y duración programada en dos indicadores y destaca en verde las coincidencias con las memorias.

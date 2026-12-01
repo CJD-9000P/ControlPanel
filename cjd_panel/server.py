@@ -157,7 +157,9 @@ class Application:
             if method == "GET":
                 return self.json(self.store.profiles())
             if method == "POST":
-                return self.json(self.store.save_profile(data), 201)
+                if not isinstance(data, dict):
+                    raise ValueError("El perfil debe ser un objeto.")
+                return self.json(self.store.save_profile(data, creation_id=data.get('creation_id')), 201)
         if path == "/api/profiles/import" and method == "POST":
             reader = csv.DictReader(io.StringIO(data))
             if not reader.fieldnames or not {"name", "segment", "temperature", "minutes"}.issubset(reader.fieldnames):

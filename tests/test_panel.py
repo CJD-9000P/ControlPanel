@@ -226,6 +226,27 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.request('profiles','POST',invalid)['status'],400)
         invalid=sample();invalid['segments'][0]['temperature']=True
         self.assertEqual(self.request('profiles','POST',invalid)['status'],400)
+        self.assertEqual(self.request('profiles', 'POST', 'nombre=Ámbar')['status'], 400)
+
+    def test_retrying_a_profile_draft_keeps_one_curve_and_the_edited_name(self):
+        segments = self.worker.snapshot()['memories'][4]
+        draft = {'name': 'Copia de memoria 4', 'segments': segments, 'creation_id': 'a' * 32}
+        first = self.request('profiles', 'POST', draft)
+        self.assertEqual(first['status'], 201)
+        draft['name'] = ' Zz '
+        retried = self.request('profiles', 'POST', draft)
+        self.assertEqual(retried['status'], 201)
+        self.assertEqual(retried['json']['name'], 'Zz')
+        self.assertEqual(retried['json']['id'], first['json']['id'])
+        self.assertEqual(self.request('profiles')['json'], [retried['json']])
+
+        edited = self.request('profiles/' + first['json']['id'], 'PUT', {'name': 'Renombrada', 'segments': segments})
+        self.assertEqual(self.request('profiles')['json'], [edited['json']])
+        invalid = self.request('profiles', 'POST', {**draft, 'creation_id': 'inválido'})
+        self.assertEqual(invalid['status'], 400)
+        separate = self.request('profiles', 'POST', {'name': 'Zz', 'segments': segments})
+        self.assertNotEqual(first['json']['id'], separate['json']['id'])
+        self.assertEqual(len(self.request('profiles')['json']), 2)
 
     def test_import_invalid_rows_is_atomic(self):
         data='timestamp,pv,sv,state,step,minutes,memory\n2026-11-15T10:00:00+00:00,25,30,1,1,0,1\n2026-11-15T10:01:00,26,30,1,1,1,1\n'
