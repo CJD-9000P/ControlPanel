@@ -96,9 +96,9 @@ function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[
 const previewReference=25;
 function confirmedPV(){return state.online&&Number.isFinite(state.pv)?state.pv:null;}
 function previewStartLabel(){return confirmedPV()===null?`C01 de referencia · ${previewReference} °C`:'C01 = PV';}
-function previewSegments(segments){
+function previewSegments(segments,temperature=confirmedPV()??previewReference){
  const copy=segments.map(s=>({...s}));
- copy[0].temperature=confirmedPV()??previewReference;
+ copy[0].temperature=temperature;
  return copy;
 }
 function curvePoints(segments){if(!segments?.length)return[];let last=0;for(let i=0;i<19;i++)if(segments[i].minutes>0)last=i+1;if(!last)return[];let t=0;return segments.slice(0,last+1).map(s=>{const p=[t,s.temperature];t+=s.minutes;return p;});}
@@ -120,7 +120,19 @@ function metricPills(segments){
  return `<span class="metric-pill"><span aria-hidden="true">♨︎</span>${fmt(maximum,0)} °C máx.</span>
  <span class="metric-pill"><span aria-hidden="true">◷</span>${programmed} programados</span>`;
 }
-function matches(segments){return profiles.filter(p=>p.segments.every((s,i)=>s.minutes===segments[i].minutes&&(i===0||s.temperature===segments[i].temperature)));}
+function sameProgram(profile,segments){
+ return segments?.length===20&&profile.length===20&&profile.every((s,i)=>s.minutes===segments[i].minutes&&(i===0||s.temperature===segments[i].temperature));
+}
+function matches(segments){return profiles.filter(p=>sameProgram(p.segments,segments));}
+function profilePreviewStart(segments){
+ if(state.active_firing&&sameProgram(segments,state.active_program)){
+  const temperature=state.active_program[0].temperature;
+  return {temperature,label:`C01 registrada · ${fmt(temperature,0)} °C`};
+ }
+ const pv=state.active_firing?null:confirmedPV();
+ return pv===null?{temperature:previewReference,label:`C01 de referencia · ${previewReference} °C`}
+  :{temperature:pv,label:`C01 = PV · ${fmt(pv,0)} °C`};
+}
 function matchingNames(matching){return [...new Set(matching.map(p=>p.name))];}
 function matchLabel(matching){return matching.length?matchingNames(matching).join(' / '):'Sin perfil coincidente';}
 function memoryOptions(ids, field){
@@ -327,7 +339,7 @@ function renderState(){
  if(page==='curves'&&!$('curves-list-view').hidden)drawProfileCharts();
  const readings=state.recent||[],first=readings.length?new Date(readings[0].timestamp).getTime():0;
  drawChart($('live-chart'),[{color:colors[0],points:readings.map(r=>[(new Date(r.timestamp)-first)/60000,r.pv])},{color:colors[1],dashed:true,points:readings.map(r=>[(new Date(r.timestamp)-first)/60000,r.sv])}],{axis:'tiempo real'});
- if(!$('editor-view').hidden)refreshEditorPV();
+ if(!$('editor-view').hidden)previewCurve();
  document.querySelectorAll('[data-profile-action="load"]').forEach(b=>b.disabled=busy||!online||state.state!==0);
  updatePhysicalBadges();
  renderConnectionPrompt();
@@ -592,13 +604,16 @@ function chartContentWidth(chart){
 function drawProfileCharts(){
  const plotWidth=chartContentWidth($('profile-list').querySelector('.chart-mini'));
  if(!plotWidth)return;
- const key=JSON.stringify([plotWidth,lastModeKey,confirmedPV()]);
+ const key=JSON.stringify([plotWidth,lastModeKey,state.active_firing,state.active_firing?state.active_program:confirmedPV()]);
  if(key===lastProfileKey)return;
  lastProfileKey=key;
  for(const p of profiles){
   const chart=$('mini-'+p.id);
-  if(chart)drawChart(chart,[{color:colors[0],points:curvePoints(previewSegments(p.segments)),nodes:true}],
-   {axis:previewStartLabel(),plotWidth,plotHeight:200});
+  if(chart){
+   const start=profilePreviewStart(p.segments);
+   drawChart(chart,[{color:colors[0],points:curvePoints(previewSegments(p.segments,start.temperature)),nodes:true}],
+    {axis:start.label,plotWidth,plotHeight:200});
+  }
  }
 }
 for(const [id,render] of [['profile-list',drawProfileCharts],['program-chart',renderProgram],
@@ -612,16 +627,23 @@ for(const [id,render] of [['profile-list',drawProfileCharts],['program-chart',re
  }).observe($(id));
 }
 async function editProfile(p,ident=null){if(savingProfile||dirty&&!await confirmAction('¿Cambiar de curva?','Los cambios sin guardar se perderán.'))return;selected=ident;profileCreationId=null;draft=structuredClone(p);dirty=false;$('curves-list-view').hidden=true;$('editor-view').hidden=false;$('editor-title').textContent=ident?'Editar curva':'Nueva curva';$('profile-name').value=p.name;$('profile-notes').value=p.notes||'';$('export-profile').disabled=!ident;
- $('segments').innerHTML=p.segments.slice(0,19).map((s,i)=>`<tr><td>${i+1}</td><td>${i===0?'<strong class="initial-pv" id="initial-pv">PV · —</strong>':`<span data-start="${i}">${s.temperature}</span> °C`}</td><td><input type="number" min="0" max="32767" step="1" required value="${s.minutes}" data-minutes="${i}" aria-label="Duración del tramo ${i+1}"></td><td><input type="number" min="0" max="1200" step="1" required value="${p.segments[i+1].temperature}" data-temperature="${i+1}" aria-label="Temperatura final C${i+2}"></td></tr>`).join('');refreshEditorPV();$('profile-name').focus();}
-function formProfile(){const fallback=draft?.segments?.[0]?.temperature??0;return{name:$('profile-name').value,notes:$('profile-notes').value,segments:Array.from({length:20},(_,i)=>({temperature:i?Number(document.querySelector(`[data-temperature="${i}"]`).value):state.online?state.pv:fallback,minutes:i<19?Number(document.querySelector(`[data-minutes="${i}"]`).value):0}))};}
-function refreshEditorPV(){
- if($('editor-view').hidden)return;
- const pv=confirmedPV();
- $('editor-pv').textContent=pv===null?'sin lectura confirmada':`${fmt(pv,0)} °C`;
- $('initial-pv').textContent=pv===null?`Referencia · ${previewReference} °C`:`PV · ${fmt(pv,0)} °C`;
- previewCurve();
+ $('segments').innerHTML=p.segments.slice(0,19).map((s,i)=>`<tr><td>${i+1}</td><td>${i===0?'<strong class="initial-pv" id="initial-pv">PV · —</strong>':`<span data-start="${i}">${s.temperature}</span> °C`}</td><td><input type="number" min="0" max="32767" step="1" required value="${s.minutes}" data-minutes="${i}" aria-label="Duración del tramo ${i+1}"></td><td><input type="number" min="0" max="1200" step="1" required value="${p.segments[i+1].temperature}" data-temperature="${i+1}" aria-label="Temperatura final C${i+2}"></td></tr>`).join('');previewCurve();$('profile-name').focus();}
+function formProfile(){
+ const fallback=draft?.segments?.[0]?.temperature??0;
+ const initial=state.active_firing?fallback:(confirmedPV()??fallback);
+ return {name:$('profile-name').value,notes:$('profile-notes').value,segments:Array.from({length:20},(_,i)=>({
+  temperature:i?Number(document.querySelector(`[data-temperature="${i}"]`).value):initial,
+  minutes:i<19?Number(document.querySelector(`[data-minutes="${i}"]`).value):0
+ }))};
 }
-function previewCurve(){const p=formProfile();for(let i=1;i<19;i++){const el=document.querySelector(`[data-start="${i}"]`);if(el)el.textContent=fmt(p.segments[i].temperature,0);}const preview=previewSegments(p.segments);drawChart($('profile-chart'),[{color:colors[0],points:curvePoints(preview)}],{axis:`minutos programados · ${previewStartLabel()}`});}
+function previewCurve(){
+ const p=formProfile(),start=profilePreviewStart(p.segments);
+ $('editor-pv').textContent=start.label;
+ $('initial-pv').textContent=start.label;
+ for(let i=1;i<19;i++){const el=document.querySelector(`[data-start="${i}"]`);if(el)el.textContent=fmt(p.segments[i].temperature,0);}
+ const preview=previewSegments(p.segments,start.temperature);
+ drawChart($('profile-chart'),[{color:colors[0],points:curvePoints(preview),nodes:true}],{axis:'Minutos programados'});
+}
 async function leaveEditor(){if(savingProfile||dirty&&!await confirmAction('¿Descartar cambios?','La curva guardada no se modificará.'))return;dirty=false;selected=null;draft=null;$('editor-view').hidden=true;$('curves-list-view').hidden=false;await loadProfiles();}
 async function saveProfile(event){
  event.preventDefault();

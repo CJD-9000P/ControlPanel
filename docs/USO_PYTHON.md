@@ -11,6 +11,8 @@ Abre la dirección que indique el instalador. En el equipo Linux suele ser `http
 
 En las gráficas de vista previa, C01 empieza en **25 °C de referencia** mientras la temperatura real está sin confirmar. En cuanto el programador confirma la PV, la vista previa usa esa lectura como inicio del primer tramo.
 
+Durante una cocción en marcha o en pausa, **Mis curvas** muestra la C01 guardada al arrancar en las curvas que coinciden con el programa de la sesión. Las demás conservan los **25 °C de referencia** en la vista previa hasta que el programador vuelve a estar en reposo.
+
 Si se pierde Modbus antes de un inicio programado, el panel conserva la hora y la memoria elegidas. Cuando vuelve la comunicación, comprueba que el programador sigue parado y que el programa coincide. Si llega la hora sin comunicación confirmada, cancela el inicio y registra el motivo en **Actividad reciente**.
 
 Mientras haya una cocción programada, pulsa **Gestionar programación** para abrir sus opciones. Puedes conservarla, cancelarla o elegir **Modificar hora**. El formulario abre con la fecha y hora vigentes en la zona horaria del dispositivo. Al guardar se cambia el momento de inicio y se mantiene la memoria programada.

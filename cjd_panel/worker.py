@@ -41,6 +41,7 @@ class Worker:
         self.segment_run_seconds = {}
         self.completed_memory = None
         self.active = None
+        self.active_program = None
         self.command_origin = "app"
         self.command_deadline = None
         self.command_guard = None
@@ -107,6 +108,7 @@ class Worker:
                                     "completed_memory": self.completed_memory})
             if not compact:
                 result.update(recent=copy.deepcopy(list(self.recent)),
+                              active_program=copy.deepcopy(self.active_program),
                               segment_run_seconds=copy.deepcopy(self.segment_run_seconds),
                               connection_prompt=copy.deepcopy(
                                   self._connection_prompt if self._can_show_connection_prompt() else None))
@@ -369,6 +371,7 @@ class Worker:
                 self.segment_run_seconds.clear()
                 self.completed_memory = None
                 self.active = self.store.start(name or f"Memoria {memory}", memory, memories[memory], origin, mode=self.mode)
+                self.active_program = copy.deepcopy(memories[memory])
                 self.store.event("started", origin, "Cocción observada y registrada.", self.active)
             if self.previous is not None and s["state"] != self.previous:
                 self.store.event("state", origin, f"Estado confirmado: {['PARADO','FUNCIONANDO','PAUSADO'][s['state']]}", self.active)
@@ -395,6 +398,7 @@ class Worker:
                         self.completed_memory = memory
                     self.store.finish(self.active)
                     self.active = None
+                    self.active_program = None
             self.previous = s["state"]
             self.state, self.memories = s, memories
             if self.mode == 'physical':

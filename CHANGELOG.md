@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.33
+## 0.7.34
+
+- Mis curvas conserva la C01 registrada al arrancar en las curvas que coinciden con la cocción activa. Las demás muestran 25 °C de referencia mientras dure la cocción.
+
+## 0.7.33 — referencia histórica, sustituida
 
 - La gráfica de desviación en Mis cocciones ajusta su escala al tiempo registrado, aunque se muestre el programa completo en la gráfica superior. Las dos gráficas aprovechan el ancho disponible y se redimensionan con la ventana.
 

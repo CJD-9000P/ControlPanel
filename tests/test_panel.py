@@ -169,6 +169,15 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.store.get_profile(p['id'])['segments'][0]['temperature'],50)
         self.assertEqual(self.worker.snapshot()['state'],0)
 
+    def test_active_program_matches_the_recorded_firing(self):
+        state = self.order('run', memory=1)['state']
+        program = self.store.firing(state['active_firing'])['snapshot']
+        self.assertEqual(state['active_program'], program)
+        state['active_program'][0]['temperature'] = 999
+        self.assertEqual(self.order('pause')['state']['active_program'], program)
+        self.assertNotIn('active_program', self.worker.snapshot(compact=True))
+        self.assertIsNone(self.order('stop')['state']['active_program'])
+
     def test_no_memory_writes_while_running(self):
         p=self.store.save_profile(sample())
         self.order('run',memory=1)

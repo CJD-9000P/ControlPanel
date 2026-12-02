@@ -105,12 +105,18 @@ async function runModeMemoryUITests(source) {
  check(startsAt('program-chart',0)&&startsAt('mini-sim',0),'Una lectura confirmada de 0 °C sustituye la referencia');
  await receiveState({...physical,pv:73,sv:73});
  check(startsAt('program-chart',73)&&startsAt('mini-sim',73),'Una nueva PV actualiza ambas vistas en la misma conexión');
- const running={...physical,state:1,active_firing:'ensayo',pv:89,sv:130};
+ const running={...physical,state:1,active_firing:'ensayo',active_program:physicalCurve,pv:89,sv:130};
  await receiveState(running);
  check(startsAt('program-chart',88)&&!startsAt('program-chart',89),'La cocción activa mantiene la C01 registrada');
+ check(startsAt('mini-physical',88)&&$('mini-physical').innerHTML.includes('C01 registrada'),'La biblioteca muestra la C01 guardada en la sesión');
+ check(startsAt('mini-sim',25)&&$('mini-sim').innerHTML.includes('referencia'),'Un perfil ajeno no hereda la PV de la cocción activa');
+ await receiveState({...running,state:2,pv:240,memories:{4:curve(200,780,42)}});
+ check(startsAt('mini-physical',88),'Una pausa y una lectura posterior no cambian la C01 registrada');
  await receiveState({...running,online:false});
  check(startsAt('program-chart',88)&&!startsAt('program-chart',25),'Un corte durante la cocción conserva la C01 observada');
+ check(startsAt('mini-physical',88),'Mis curvas conserva la C01 registrada durante un corte');
  await receiveState(physical);
+ check(startsAt('mini-sim',88),'En reposo la biblioteca vuelve a mostrar la vista previa con PV');
 
  const staleUSB=request('/api/state');
  const usbPoll=refresh({events:false});
