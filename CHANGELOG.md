@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.31
+## 0.7.32
+
+- El aviso de inicio programado aparece debajo de los mandos con una etiqueta corta para el USB, la fecha y la cuenta atrás. El botón se llama Gestionar programación.
+- Conservar o modificar la programación tienen el mismo estilo. El diálogo de conexión reserva el verde para pasar del simulador al USB.
+
+## 0.7.31 — referencia histórica, sustituida
 
 - Cada inicio programado queda ligado al simulador o al puerto USB seleccionado y se conserva al cambiar de origen. Si el origen sigue inactivo cuando llega su hora, la programación vence y se registra en Actividad reciente.
 

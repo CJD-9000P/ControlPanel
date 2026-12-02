@@ -128,6 +128,18 @@ async function runModeMemoryUITests(source) {
  check($('program-chart').innerHTML.includes('130 °C')&&!$('program-chart').innerHTML.includes('780 °C'),'La gráfica vuelve al programa del simulador');
  check(startsAt('mini-sim',31),'Se recupera C01 con la PV del simulador');
  check(calls.filter(path=>path==='/api/commands').length===2,'No se enviaron otras órdenes al cambiar de modo');
+ const stablePort='/dev/serial/by-id/usb-ftdi-identificador-largo-para-prueba';
+ const startAt=new Date(2099,11,3,0,0).toISOString();
+ const scheduled={id:'inicio',source:stablePort,memory:4,start_at:startAt};
+ await receiveState({...resumedSimulator,serial_ports:[stablePort],inactive_scheduled_starts:[scheduled],
+  connection_prompt:{id:'usb-disponible',kind:'physical_available',port:stablePort}});
+ check($('inactive-schedules').textContent.includes('USB 1')&&!$('inactive-schedules').textContent.includes('/dev/'),'Aviso inactivo con etiqueta corta');
+ check($('connection-prompt-switch').className==='button accent'&&$('connection-prompt-switch').textContent==='Pasar a USB 1','Verde al pasar del simulador a USB');
+ await receiveState({...physical,port:stablePort,serial_ports:[stablePort],connection_prompt:{id:'usb-no-disponible',kind:'physical_unavailable',port:stablePort}});
+ check($('connection-prompt-keep').className!=='button accent'&&$('connection-prompt-switch').className==='button secondary','Neutral al pasar de USB al simulador');
+ await receiveState({...physical,port:stablePort,serial_ports:[stablePort],scheduled_start:scheduled});
+ check(!$('scheduled-start').hidden&&$('start-summary').textContent.includes('USB 1 · Memoria 4')&&$('start-summary').textContent.endsWith('00:00'),'Fecha y hora en el resumen de programación');
+ check(!$('start-summary').textContent.includes('/dev/')&&$('start-countdown').textContent.startsWith('Faltan'),'Resumen corto y cuenta atrás en su propia línea');
  return 'Cambios de modo y referencia de C01 verificados en Control y Mis curvas';`;
  const stubs={
   document,window,sessionStorage,fetch,request,calls,

@@ -160,6 +160,20 @@ function memoryMarkup(control=false){
  }).join('')||'<p class="helper">Esperando lectura de memorias.</p>';
 }
 function renderMemories(){const key=JSON.stringify([state.online,state.memory,state.memories,busy,profiles.map(p=>[p.id,p.name,p.updated_at])]);if(key!==lastMemoryKey&&!pointerDown){$('memories').innerHTML=memoryMarkup();lastMemoryKey=key;}const controlKey=key+'|'+state.state+'|'+$('run-memory').value+'|'+busy;if(controlKey!==lastControlMemoryKey&&!pointerDown){$('control-memories').innerHTML=memoryMarkup(true);lastControlMemoryKey=controlKey;}}
+function connectionPortLabel(port,index=(state.serial_ports||[]).indexOf(port)){
+ if(/^\/dev\/tty(?:USB|ACM)\d+$/.test(port))return port.slice('/dev/'.length);
+ return index<0?'USB':`USB ${index+1}`;
+}
+function scheduleSourceLabel(source,ports){
+ return source==='Simulador'?'Simulador':connectionPortLabel(source,ports.indexOf(source));
+}
+function scheduleDisplayTime(stamp){
+ const scheduled=new Date(stamp),today=new Date(),tomorrow=new Date(today);
+ tomorrow.setDate(today.getDate()+1);
+ const day=scheduled.toDateString();
+ const label=day===today.toDateString()?'Hoy':day===tomorrow.toDateString()?'Mañana':scheduled.toLocaleDateString('es-ES');
+ return `${label} a las ${scheduled.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})}`;
+}
 function renderConnectionPrompt(){
  const dialog=$('connection-prompt-dialog'),prompt=state.connection_prompt;
  const available=prompt?.kind==='physical_available';
@@ -181,7 +195,8 @@ function renderConnectionPrompt(){
  const description=$('connection-prompt-message'),keep=$('connection-prompt-keep'),change=$('connection-prompt-switch');
  if(description.textContent!==message)description.textContent=message;
  keep.textContent=available?'Mantener el simulador':'Seguir esperando';
- change.textContent=available?'Pasar al modo físico':'Pasar al simulador';
+ change.textContent=available?`Pasar a ${connectionPortLabel(prompt.port)}`:'Pasar al simulador';
+ change.className=available?'button accent':'button secondary';
  keep.disabled=busy;
  change.disabled=busy||!!prompt.checking;
  if(!dialog.open){
@@ -245,8 +260,7 @@ function renderState(){
  const ports=[...new Set([...detectedPorts,...(fallbackPort?[fallbackPort]:[])])];
  if(JSON.stringify(ports)!==connectionMode.dataset.ports){
   const options=ports.map((port,index)=>{
-   const label=/^\/dev\/tty(?:USB|ACM)\d+$/.test(port)?port:`USB ${index+1}`;
-   const option=new Option(label,port);
+   const option=new Option(connectionPortLabel(port,index),port);
    option.title=port;
    return option;
   });
@@ -292,17 +306,17 @@ function renderState(){
  $('start-hour').disabled=$('start-minute').disabled=timeLocked||!$('start-date').value;
  $('submit-schedule-firing').disabled=timeLocked;
  $('scheduled-start').hidden=!scheduled;
- $('cancel-start').hidden=!scheduled;
- $('stop').hidden=!!scheduled&&state.state===0;
  $('cancel-start').disabled=busy||!!state.server_unavailable;
  const inactiveSchedules=state.inactive_scheduled_starts||[];
  $('inactive-schedules').hidden=!inactiveSchedules.length;
  $('inactive-schedules').textContent=inactiveSchedules.map(item=>
-  `Programación en ${item.source} · memoria ${item.memory} · ${date(item.start_at)}. Vuelve a ese origen antes de la hora prevista.`).join(' ');
+  `Programación en ${scheduleSourceLabel(item.source,ports)} · Memoria ${item.memory} · ${scheduleDisplayTime(item.start_at)}. Vuelve a ese origen antes de la hora prevista.`).join(' ');
  if(scheduled){
   const minutes=Math.max(0,Math.ceil((Date.parse(scheduled.start_at)-Date.now())/60000));
   const waiting=online||state.server_unavailable?'':' · Esperando comunicación Modbus';
-  $('start-countdown').textContent=`${scheduled.source?scheduled.source+' · ':''}Memoria ${scheduled.memory} · ${date(scheduled.start_at)} · faltan ${Math.floor(minutes/60)} h ${minutes%60} min${waiting}`;
+  const source=scheduled.source||(physical?state.port:'Simulador');
+  $('start-summary').textContent=`${scheduleSourceLabel(source,ports)} · Memoria ${scheduled.memory} · ${scheduleDisplayTime(scheduled.start_at)}`;
+  $('start-countdown').textContent=`Faltan ${Math.floor(minutes/60)} h ${minutes%60} min${waiting}`;
  }
  $('run-memory').disabled=busy||!online||state.state!==0;
  $('run').disabled=scheduleLocked;$('pause').disabled=busy||!online||state.state!==1;$('resume').disabled=busy||!online||state.state!==2;$('stop').disabled=busy||!online||state.state===0;
