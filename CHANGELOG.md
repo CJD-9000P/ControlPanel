@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.30
+## 0.7.31
+
+- Cada inicio programado queda ligado al simulador o al puerto USB seleccionado y se conserva al cambiar de origen. Si el origen sigue inactivo cuando llega su hora, la programación vence y se registra en Actividad reciente.
+
+## 0.7.30 — referencia histórica, sustituida
 
 - Cancelar programación pide confirmación y permite conservar la cocción o cambiar su fecha y hora. El formulario muestra la fecha y hora vigentes y conserva la memoria y el programa elegidos.
 

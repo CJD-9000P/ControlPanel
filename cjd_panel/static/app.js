@@ -295,10 +295,14 @@ function renderState(){
  $('cancel-start').hidden=!scheduled;
  $('stop').hidden=!!scheduled&&state.state===0;
  $('cancel-start').disabled=busy||!!state.server_unavailable;
+ const inactiveSchedules=state.inactive_scheduled_starts||[];
+ $('inactive-schedules').hidden=!inactiveSchedules.length;
+ $('inactive-schedules').textContent=inactiveSchedules.map(item=>
+  `Programación en ${item.source} · memoria ${item.memory} · ${date(item.start_at)}. Vuelve a ese origen antes de la hora prevista.`).join(' ');
  if(scheduled){
   const minutes=Math.max(0,Math.ceil((Date.parse(scheduled.start_at)-Date.now())/60000));
   const waiting=online||state.server_unavailable?'':' · Esperando comunicación Modbus';
-  $('start-countdown').textContent=`Memoria ${scheduled.memory} · ${date(scheduled.start_at)} · faltan ${Math.floor(minutes/60)} h ${minutes%60} min${waiting}`;
+  $('start-countdown').textContent=`${scheduled.source?scheduled.source+' · ':''}Memoria ${scheduled.memory} · ${date(scheduled.start_at)} · faltan ${Math.floor(minutes/60)} h ${minutes%60} min${waiting}`;
  }
  $('run-memory').disabled=busy||!online||state.state!==0;
  $('run').disabled=scheduleLocked;$('pause').disabled=busy||!online||state.state!==1;$('resume').disabled=busy||!online||state.state!==2;$('stop').disabled=busy||!online||state.state===0;

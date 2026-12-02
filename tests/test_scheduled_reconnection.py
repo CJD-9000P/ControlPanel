@@ -57,6 +57,9 @@ class MemoryProgrammer:
         else:
             self.registers.update({address + i: value for i, value in enumerate(values)})
 
+    def close(self):
+        pass
+
 
 class ScheduledReconnectionTest(unittest.TestCase):
     def setUp(self):
@@ -66,7 +69,15 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.clock = ManualClock()
         self.enterContext(patch.object(worker_module, 'time', self.clock))
         self.adapter = MemoryProgrammer()
-        self.worker = Worker(self.adapter, self.store)
+        self.adapter.port = '/dev/ttyUSB1'
+        self.simulator = MemoryProgrammer()
+        self.simulator.mode = 'simulator'
+        self.other_usb = MemoryProgrammer()
+        self.other_usb.port = '/dev/ttyUSB2'
+        devices = {self.adapter.port: self.adapter, self.other_usb.port: self.other_usb}
+        self.worker = Worker(self.adapter, self.store,
+            adapter_factory=lambda mode, port=None: self.simulator if mode == 'simulator' else devices[port],
+            serial_ports=lambda: list(devices), selected_port=self.adapter.port)
         self.due_in_seconds = 60
         start = datetime.fromtimestamp(self.clock.time() + self.due_in_seconds, timezone.utc)
         result = self.worker._execute('schedule_start', {'memory': 4, 'start_at': start.isoformat()})
@@ -131,6 +142,36 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.poll_and_check_schedule()
         self.assertIsNone(self.worker.snapshot()['scheduled_start'])
         self.assertEqual(self.adapter.writes, [(0xA0, [4]), (0xC4, [1])])
+
+    def test_simulator_schedule_survives_usb_round_trip(self):
+        self.worker._execute('set_mode', {'mode': 'simulator'})
+        start = datetime.fromtimestamp(self.clock.time() + 45, timezone.utc)
+        scheduled = self.worker._execute('schedule_start', {'memory': 4, 'start_at': start.isoformat()})
+        scheduled = scheduled['state']['scheduled_start']
+        self.worker._execute('set_mode', {'mode': 'physical', 'port': self.adapter.port})
+        state = self.worker.snapshot()
+        self.assertEqual(state['scheduled_start'], self.schedule)
+        self.assertEqual(state['inactive_scheduled_starts'], [scheduled])
+        self.assertFalse(state['update_idle'])
+        self.clock.advance(30)
+        self.worker._execute('set_mode', {'mode': 'simulator'})
+        self.assertEqual(self.worker.snapshot()['scheduled_start'], scheduled)
+        self.clock.advance(15)
+        self.poll_and_check_schedule()
+        self.assertEqual(self.adapter.writes, [])
+        self.assertEqual(self.simulator.writes, [(0xA0, [4]), (0xC4, [1])])
+        self.assertEqual(self.worker.snapshot()['inactive_scheduled_starts'], [self.schedule])
+
+    def test_start_expires_when_its_usb_port_is_inactive(self):
+        self.worker._execute('set_mode', {'mode': 'physical', 'port': self.other_usb.port})
+        self.assertEqual(self.worker.snapshot()['inactive_scheduled_starts'], [self.schedule])
+        self.assertFalse(self.worker.snapshot()['update_idle'])
+        self.clock.advance(60)
+        self.worker._execute('set_mode', {'mode': 'physical', 'port': self.adapter.port})
+        self.poll_and_check_schedule()
+        self.assert_cancelled_without_writes()
+        self.assertEqual(self.other_usb.writes, [])
+        self.assertIn('origen estaba inactivo', self.cancelled_events()[0]['message'])
 
     def test_offline_at_due_cancels_and_does_not_run_on_later_recovery(self):
         self.clock.advance(self.due_in_seconds - 1)

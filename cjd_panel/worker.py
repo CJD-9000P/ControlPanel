@@ -36,7 +36,7 @@ class Worker:
         self.lock = threading.RLock()
         self.state = {"online": False, "mode": self.mode, "error": "Conectando con el programador…"}
         self.memories = {}
-        self.scheduled = None
+        self._schedules = {}
         self.recent = deque(maxlen=600)
         self.segment_run_seconds = {}
         self.completed_memory = None
@@ -60,6 +60,27 @@ class Worker:
         self._last_usb_diagnosis = None
         self._usb_removed = False
         self._usb_was_present = False
+
+    def _schedule_origin(self):
+        port = (getattr(self.adapter, 'port', None) or self.selected_port or self.default_port
+                if self.mode == 'physical' else None)
+        return self.mode, port
+
+    @property
+    def scheduled(self):
+        return self._schedules.get(self._schedule_origin())
+
+    @scheduled.setter
+    def scheduled(self, value):
+        origin = self._schedule_origin()
+        if value is None:
+            self._schedules.pop(origin, None)
+        else:
+            self._schedules[origin] = value
+
+    @staticmethod
+    def _schedule_summary(schedule):
+        return {key: schedule[key] for key in ('id', 'start_at', 'memory', 'source')}
 
     def start(self):
         if self.mode == 'physical':
@@ -96,17 +117,18 @@ class Worker:
             result.update(communication_status=status, last_success_age_seconds=age,
                           freshness_limit_seconds=self.freshness_limit, physical_usb_supported=self.adapter_factory is not None or self.mode=='physical',
                           simulator_enabled=self.mode == 'simulator', mode_generation=self.generation,
-                          scheduled_start=copy.deepcopy(self.scheduled and {
-                              key: self.scheduled[key] for key in ('id', 'start_at', 'memory')
-                          }),
+                          scheduled_start=self.scheduled and self._schedule_summary(self.scheduled),
                           port=getattr(self.adapter, 'port', None),
                           configured_port=self.selected_port or self.default_port,
                           serial_ports=self.serial_ports() if self.serial_ports and not compact else [])
             pending = time.monotonic() < self.update_until
             result.update(update_pending=pending, update_idle=(
                 result['online'] and result.get('state') == 0 and self.active is None
-                and self.scheduled is None and not pending
+                and not self._schedules and not pending
             ))
+            if not compact:
+                result['inactive_scheduled_starts'] = [self._schedule_summary(schedule)
+                    for origin, schedule in self._schedules.items() if origin != self._schedule_origin()]
             return result
 
     def _run(self):
@@ -395,7 +417,17 @@ class Worker:
         if scheduled is not None and time.time() >= scheduled["timestamp"]:
             self._cancel_start("Cancelada la próxima cocción: no se confirmó la comunicación Modbus a la hora programada.")
 
+    def _expire_inactive_schedules(self):
+        with self.lock:
+            now, current = time.time(), self._schedule_origin()
+            expired = [self._schedules.pop(origin) for origin, schedule in list(self._schedules.items())
+                       if origin != current and schedule['timestamp'] <= now]
+        for schedule in expired:
+            self.store.event('schedule_cancelled', 'system',
+                             f"Venció la cocción programada en {schedule['source']}: el origen estaba inactivo.")
+
     def _start_if_due(self):
+        self._expire_inactive_schedules()
         with self.lock:
             scheduled = self.scheduled
         if scheduled is None:
@@ -403,7 +435,7 @@ class Worker:
         if not self.state.get("online"):
             self._cancel_due_start_without_communication()
             return
-        if (self.state.get("state") != 0 or self.generation != scheduled["generation"]
+        if (self.state.get("state") != 0 or self._schedule_origin() != scheduled["origin"]
                 or self.memories.get(scheduled["memory"]) != scheduled["segments"]):
             self._cancel_start("Cancelada la próxima cocción: cambió el estado, la conexión o el programa.")
             return
@@ -531,6 +563,8 @@ class Worker:
         self.adapter.close()
         adapter = (self.adapter_factory(mode, selected_port)
                    if mode == 'physical' and selected_port else self.adapter_factory(mode))
+        # A schedule whose time passed while its adapter was inactive never runs late.
+        self._expire_inactive_schedules()
         with self.lock:
             self.adapter = adapter
             self.mode = mode
@@ -606,12 +640,14 @@ class Worker:
                     raise ValueError("El programador debe estar PARADO para programar la próxima cocción.")
                 segments = self.memories[memory]
                 profile({"name": "Memoria", "segments": segments})
-                current = {"memory": memory, "generation": self.generation, "segments": segments}
+                origin_key = self._schedule_origin()
+                source = 'Simulador' if origin_key[0] == 'simulator' else (origin_key[1] or 'USB')
+                current = {"memory": memory, "origin": origin_key, "source": source, "segments": segments}
             start_at = when.astimezone(timezone.utc).isoformat()
             with self.lock:
                 self.scheduled = {**current, "id": uuid.uuid4().hex, "start_at": start_at, "timestamp": when.timestamp()}
             action = 'reprogramado' if editing else 'programado'
-            self.store.event("scheduled_start", origin, f"Inicio {action} para memoria {memory} ({start_at}).")
+            self.store.event("scheduled_start", origin, f"Inicio {action} en {current['source']} para memoria {memory} ({start_at}).")
             message = 'Hora de inicio modificada.' if editing else 'Cocción programada.'
             return {"message": message, "state": self.snapshot()}
         if operation == 'run' and self.scheduled is not None:
@@ -619,12 +655,7 @@ class Worker:
         if operation == 'respond_connection_prompt':
             return self._respond_connection_prompt(data)
         if operation == 'set_mode':
-            previous_generation = self.generation
-            result = self._switch_mode(data.get('mode'), data.get('port'))
-            if self.generation != previous_generation:
-                self._cancel_start("Cancelada la próxima cocción al cambiar la conexión.")
-                result["state"] = self.snapshot()
-            return result
+            return self._switch_mode(data.get('mode'), data.get('port'))
         if operation == "simulate":
             if self.mode != 'simulator':
                 raise ValueError('Las herramientas del simulador están desactivadas en modo físico.')
@@ -658,7 +689,7 @@ class Worker:
         elif operation == "select":
             self._write_verified(0xA0, [memory])
         elif operation == "run":
-            if scheduled is not None and (self.generation != scheduled["generation"]
+            if scheduled is not None and (self._schedule_origin() != scheduled["origin"]
                                           or self.memories[memory] != scheduled["segments"]):
                 raise ValueError("Cambió el programa de la memoria seleccionada.")
             self._write_verified(0xA0, [memory])
