@@ -13,6 +13,8 @@ En las gráficas de vista previa, C01 empieza en **25 °C de referencia** mientr
 
 Si se pierde Modbus antes de un inicio programado, el panel conserva la hora y la memoria elegidas. Cuando vuelve la comunicación, comprueba que el programador sigue parado y que el programa coincide. Si llega la hora sin comunicación confirmada, cancela el inicio y registra el motivo en **Actividad reciente**.
 
+Mientras haya una cocción programada, pulsa **Cancelar programación** para abrir sus opciones. Puedes conservarla, cancelarla o elegir **Modificar hora**. El formulario abre con la fecha y hora vigentes en la zona horaria del dispositivo. Al guardar se cambia el momento de inicio y se mantiene la memoria programada.
+
 ## Lecturas, tiempos y CSV
 
 El programador conserva el control del horno. La tabla distingue los **minutos programados** del **tiempo real observado** en marcha. Los intervalos sin observación y las pausas no cuentan como tiempo confirmado. La hora de Actividad reciente se presenta en la zona horaria del dispositivo.

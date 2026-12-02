@@ -10,6 +10,7 @@ let state={},profiles=[],selected=null,draft=null,dirty=false,firingDirty=false,
 let savingProfile=false,profileCreationId=null;
 let firings=[],selectedFirings=new Set(),details=[],detailID=null,loadProfileID=null,importType=null,token=sessionStorage.getItem('cjd-token')||'';
 let requestedUpdate=null,lastUpdateError=null;
+let editingSchedule=null;
 let stateRequest=0;
 let pointerDown=false;
 window.addEventListener('pointerdown',()=>{pointerDown=true;},{passive:true});
@@ -265,7 +266,7 @@ function renderState(){
   $('run-memory').value='';
   journey={memory:null,step:0,fraction:0,active:null};
   lastControlMemoryKey=lastMemoryKey=lastTableKey='';
-  for(const id of ['load-dialog','start-memory-dialog','schedule-firing-dialog']){
+  for(const id of ['load-dialog','start-memory-dialog','schedule-firing-dialog','manage-schedule-dialog']){
    const dialog=$(id);
    if(dialog.open)dialog.close('cancel');
   }
@@ -285,8 +286,11 @@ function renderState(){
  if(online&&state.state===0&&lastState!==null&&lastState!==0)$('run-memory').value='';
  if(online)lastState=state.state;
  const scheduleLocked=busy||!online||state.state!==0||!!scheduled;
- $('start-date').disabled=scheduleLocked;
- $('start-hour').disabled=$('start-minute').disabled=scheduleLocked||!$('start-date').value;
+ const editingLocked=busy||!!state.server_unavailable||scheduled?.id!==editingSchedule?.id;
+ const timeLocked=editingSchedule?editingLocked:scheduleLocked;
+ $('start-date').disabled=timeLocked;
+ $('start-hour').disabled=$('start-minute').disabled=timeLocked||!$('start-date').value;
+ $('submit-schedule-firing').disabled=timeLocked;
  $('scheduled-start').hidden=!scheduled;
  $('cancel-start').hidden=!scheduled;
  $('stop').hidden=!!scheduled&&state.state===0;
@@ -779,11 +783,62 @@ for(const [id,limit] of [['start-hour',24],['start-minute',60]]){
  }
 }
 $('start-date').onchange=renderState;
-$('cancel-start').onclick=safe(()=>command('cancel_start'));
 const startMemoryDialog=$('start-memory-dialog');
 $('cancel-start-memory').onclick=()=>startMemoryDialog.close('cancel');
 const scheduleFiringDialog=$('schedule-firing-dialog');
 $('cancel-schedule-firing').onclick=()=>scheduleFiringDialog.close('cancel');
+const manageScheduleDialog=$('manage-schedule-dialog');
+async function scheduleDialogChoice(dialog){
+ if(dialog.open)return 'cancel';
+ dialog.returnValue='cancel';
+ dialog.showModal();
+ await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+ return dialog.returnValue;
+}
+function scheduledFields(stamp){
+ const local=new Date(stamp),pad=value=>String(value).padStart(2,'0');
+ return [`${local.getFullYear()}-${pad(local.getMonth()+1)}-${pad(local.getDate())}`,
+  pad(local.getHours()),pad(local.getMinutes())];
+}
+async function chooseFiringTime(current=null){
+ if(scheduleFiringDialog.open)return null;
+ const form=scheduleFiringDialog.querySelector('form');
+ const fields=['start-date','start-hour','start-minute'].map($);
+ const original=current?scheduledFields(current.start_at):null;
+ form.reset();
+ if(original)fields.forEach((field,index)=>field.value=original[index]);
+ $('schedule-firing-title').textContent=current?'Modificar hora programada':'Programar cocción';
+ $('submit-schedule-firing').textContent=current?'Guardar hora':'Continuar';
+ $('cancel-schedule-firing').textContent=current?'Conservar hora':'Cancelar';
+ editingSchedule=current;
+ renderState();
+ try{
+  if(await scheduleDialogChoice(scheduleFiringDialog)!=='continue')return null;
+  const [day,hour,minute]=fields.map(field=>field.value);
+  if(!day||!hour||!minute)throw Error('Selecciona la fecha, la hora y los minutos.');
+  if(original&&fields.every((field,index)=>field.value===original[index]))return null;
+  const time=new Date(`${day}T${hour}:${minute}`);
+  if(!Number.isFinite(time.getTime())||time.getTime()<=Date.now())throw Error('Elige una fecha y hora futura.');
+  if(scheduledFields(time).join()!==[day,hour,minute].join())throw Error('Esa hora no existe por el cambio horario. Elige otra.');
+  return time;
+ }finally{
+  editingSchedule=null;
+  form.reset();
+  renderState();
+ }
+}
+$('cancel-start').onclick=safe(async()=>{
+ const current=state.scheduled_start;
+ if(!current||$('cancel-start').disabled||manageScheduleDialog.open)return;
+ $('manage-schedule-time').textContent=`Memoria ${current.memory} · ${date(current.start_at)}`;
+ const action=await scheduleDialogChoice(manageScheduleDialog);
+ if(action!=='cancel-firing'&&action!=='edit')return;
+ if(state.scheduled_start?.id!==current.id)throw Error('La programación ha cambiado. Consulta la hora actual.');
+ const selection={schedule_id:current.id};
+ if(action==='cancel-firing'){await command('cancel_start',selection);return;}
+ const time=await chooseFiringTime(current);
+ if(time)await command('reschedule_start',{...selection,start_at:time.toISOString()});
+});
 async function prepareFiring(){
 
  const modeKey=lastModeKey;
@@ -816,24 +871,11 @@ async function prepareFiring(){
  );
  if(!action||!isAvailable())return;
  if(action==='schedule'){
-  scheduleFiringDialog.querySelector('form').reset();
-  scheduleFiringDialog.returnValue='cancel';
-  renderState();
-  scheduleFiringDialog.showModal();
-  await new Promise(resolve=>scheduleFiringDialog.addEventListener('close',resolve,{once:true}));
-  if(scheduleFiringDialog.returnValue!=='continue'||!isAvailable())return;
-  const startDate=$('start-date').value;
- const hour=$('start-hour').value,minute=$('start-minute').value;
- if(!hour||!minute)throw Error('Selecciona la hora y los minutos.');
- const time=new Date(`${startDate}T${hour}:${minute}`);
- if(!Number.isFinite(time.getTime())||time.getTime()<=Date.now())throw Error('Elige una fecha y hora futura.');
- if(await confirmAction('Programar memoria '+memory,`${memoryMessage} El programador iniciará esta memoria el ${date(time)}.`)){
-  if(!isAvailable())return;
-  await command('schedule_start',{memory,start_at:time.toISOString()});
-  for(const id of ['start-date','start-hour','start-minute'])$(id).value='';
-  renderState();
- }
- return;
+  const time=await chooseFiringTime();
+  if(time&&isAvailable()&&await confirmAction('Programar memoria '+memory,`${memoryMessage} El programador iniciará esta memoria el ${date(time)}.`)&&isAvailable()){
+   await command('schedule_start',{memory,start_at:time.toISOString()});
+  }
+  return;
  }
  await command('run',{memory});
 }

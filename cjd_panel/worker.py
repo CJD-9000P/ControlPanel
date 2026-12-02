@@ -97,7 +97,7 @@ class Worker:
                           freshness_limit_seconds=self.freshness_limit, physical_usb_supported=self.adapter_factory is not None or self.mode=='physical',
                           simulator_enabled=self.mode == 'simulator', mode_generation=self.generation,
                           scheduled_start=copy.deepcopy(self.scheduled and {
-                              key: self.scheduled[key] for key in ('start_at', 'memory')
+                              key: self.scheduled[key] for key in ('id', 'start_at', 'memory')
                           }),
                           port=getattr(self.adapter, 'port', None),
                           configured_port=self.selected_port or self.default_port,
@@ -578,29 +578,42 @@ class Worker:
         if time.monotonic() < self.update_until and operation not in ('read', 'stop'):
             raise ValueError('Actualización del programa en curso.')
         if operation == 'cancel_start':
+            if 'schedule_id' in data and (self.scheduled is None or self.scheduled['id'] != data['schedule_id']):
+                raise ValueError('La programación ha cambiado. Consulta la hora actual antes de cancelarla.')
             self._cancel_start("Cocción programada cancelada desde el panel.")
             return {"message": "Programación cancelada.", "state": self.snapshot()}
-        if operation == 'schedule_start':
-            if self.scheduled is not None:
+        if operation in ('schedule_start', 'reschedule_start'):
+            editing = operation == 'reschedule_start'
+            current = self.scheduled
+            if editing:
+                if current is None or current['id'] != data.get('schedule_id') or current['timestamp'] <= time.time():
+                    raise ValueError('La programación ha cambiado o ya llegó su hora de inicio.')
+                memory = current['memory']
+            elif current is not None:
                 raise ValueError("Ya hay una cocción programada.")
-            memory = integer(data.get('memory'), "Memoria", 1, 4)
+            else:
+                memory = integer(data.get('memory'), "Memoria", 1, 4)
             raw = data.get('start_at')
             if not isinstance(raw, str):
                 raise ValueError("Indica una fecha y hora de inicio.")
             when = datetime.fromisoformat(raw)
-            self._poll()
+            if not editing:
+                self._poll()
             if when.tzinfo is None or when.timestamp() <= time.time():
                 raise ValueError("Elige una fecha y hora futura.")
-            if self.state["state"] != 0:
-                raise ValueError("El programador debe estar PARADO para programar la próxima cocción.")
-            segments = self.memories[memory]
-            profile({"name": "Memoria", "segments": segments})
+            if not editing:
+                if self.state["state"] != 0:
+                    raise ValueError("El programador debe estar PARADO para programar la próxima cocción.")
+                segments = self.memories[memory]
+                profile({"name": "Memoria", "segments": segments})
+                current = {"memory": memory, "generation": self.generation, "segments": segments}
+            start_at = when.astimezone(timezone.utc).isoformat()
             with self.lock:
-                self.scheduled = {"start_at": when.astimezone(timezone.utc).isoformat(),
-                                  "timestamp": when.timestamp(), "memory": memory,
-                                  "generation": self.generation, "segments": segments}
-            self.store.event("scheduled_start", origin, f"Inicio programado para memoria {memory} ({self.scheduled['start_at']}).")
-            return {"message": "Cocción programada.", "state": self.snapshot()}
+                self.scheduled = {**current, "id": uuid.uuid4().hex, "start_at": start_at, "timestamp": when.timestamp()}
+            action = 'reprogramado' if editing else 'programado'
+            self.store.event("scheduled_start", origin, f"Inicio {action} para memoria {memory} ({start_at}).")
+            message = 'Hora de inicio modificada.' if editing else 'Cocción programada.'
+            return {"message": message, "state": self.snapshot()}
         if operation == 'run' and self.scheduled is not None:
             raise ValueError("Cancela primero la cocción programada.")
         if operation == 'respond_connection_prompt':

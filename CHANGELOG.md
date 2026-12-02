@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.29
+## 0.7.30
+
+- Cancelar programación pide confirmación y permite conservar la cocción o cambiar su fecha y hora. El formulario muestra la fecha y hora vigentes y conserva la memoria y el programa elegidos.
+
+## 0.7.29 — referencia histórica, sustituida
 
 - Mis cocciones recibe puntos agrupados por tiempo con los extremos originales de PV, SV y PV−SV. Las zonas sin lecturas conservan sus cortes.
 - El servidor reutiliza la gráfica y las estadísticas de las últimas cocciones cerradas que se han consultado. El nombre, las observaciones y los eventos se leen de SQLite en cada petición.

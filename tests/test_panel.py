@@ -136,6 +136,31 @@ class PanelTest(unittest.TestCase):
         self.assertIsNone(snapshot['scheduled_start'])
         self.assertEqual((snapshot['state'], snapshot['memory']), (1, 3))
 
+    def test_rescheduling_preserves_program_and_checks_current_selection(self):
+        profile_id = self.store.save_profile(sample())['id']
+        self.order('load', memory=3, profile_id=profile_id)
+        now = datetime.now(timezone.utc)
+        first = self.order('schedule_start', memory=3, start_at=(now + timedelta(minutes=5)).isoformat())
+        original = first['state']['scheduled_start']
+        old_program = self.worker.scheduled['segments']
+        writes = len(self.adapter.furnace.write_log)
+        with self.assertRaisesRegex(ValueError, 'hora futura'):
+            self.order('reschedule_start', schedule_id=original['id'], start_at=now.isoformat())
+        self.assertEqual(self.worker.snapshot()['scheduled_start'], original)
+
+        new_time = (now + timedelta(minutes=15)).isoformat()
+        updated = self.order('reschedule_start', schedule_id=original['id'], start_at=new_time)['state']['scheduled_start']
+        self.assertEqual((updated['memory'], updated['start_at']), (3, new_time))
+        self.assertIs(self.worker.scheduled['segments'], old_program)
+        self.assertEqual(len(self.adapter.furnace.write_log), writes)
+        with self.assertRaisesRegex(ValueError, 'programación ha cambiado'):
+            self.order('reschedule_start', schedule_id=original['id'], start_at=new_time)
+        with self.assertRaisesRegex(ValueError, 'programación ha cambiado'):
+            self.order('cancel_start', schedule_id=original['id'])
+        self.assertEqual(self.worker.snapshot()['scheduled_start'], updated)
+        self.order('cancel_start', schedule_id=updated['id'])
+        self.assertIsNone(self.worker.snapshot()['scheduled_start'])
+
     def test_c01_adaptation_does_not_edit_library(self):
         p=sample();p['segments'][0]['temperature']=50
         p=self.store.save_profile(p)

@@ -71,7 +71,8 @@ class ScheduledReconnectionTest(unittest.TestCase):
         start = datetime.fromtimestamp(self.clock.time() + self.due_in_seconds, timezone.utc)
         result = self.worker._execute('schedule_start', {'memory': 4, 'start_at': start.isoformat()})
         self.schedule = result['state']['scheduled_start']
-        self.assertEqual(self.schedule, {'memory': 4, 'start_at': start.isoformat()})
+        self.assertEqual((self.schedule['memory'], self.schedule['start_at']), (4, start.isoformat()))
+        self.assertRegex(self.schedule['id'], r'^[0-9a-f]{32}$')
 
     def poll_and_check_schedule(self):
         # Ejecuta los pasos del worker sin hilos ni temporizadores reales.
@@ -116,6 +117,20 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.assertEqual(self.worker.state['state'], 1)
         self.assertEqual(self.adapter.writes, [(0xA0, [4]), (0xC4, [1])])
         self.assertEqual(self.cancelled_events(), [])
+
+    def test_rescheduling_during_outage_uses_the_new_deadline(self):
+        self.lose_connection()
+        start = datetime.fromtimestamp(self.clock.time() + 120, timezone.utc)
+        result = self.worker._execute('reschedule_start', {
+            'schedule_id': self.schedule['id'], 'start_at': start.isoformat()})
+        self.clock.advance(60)
+        self.recover_connection()
+        self.assertEqual(self.worker.snapshot()['scheduled_start'], result['state']['scheduled_start'])
+        self.assertEqual(self.adapter.writes, [])
+        self.clock.advance(60)
+        self.poll_and_check_schedule()
+        self.assertIsNone(self.worker.snapshot()['scheduled_start'])
+        self.assertEqual(self.adapter.writes, [(0xA0, [4]), (0xC4, [1])])
 
     def test_offline_at_due_cancels_and_does_not_run_on_later_recovery(self):
         self.clock.advance(self.due_in_seconds - 1)

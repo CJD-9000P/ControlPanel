@@ -313,3 +313,5 @@ footer > a {
   .memory-number {width: 24px;height: 24px;font-size: 14px}
   .memory-chevron {font-size: 18px}
 }
+.dialog-actions.schedule-options{flex-wrap:wrap}
+.dialog-actions.schedule-options .button{flex:1 0 auto}
