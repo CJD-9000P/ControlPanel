@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.32
+## 0.7.33
+
+- La gráfica de desviación en Mis cocciones ajusta su escala al tiempo registrado, aunque se muestre el programa completo en la gráfica superior. Las dos gráficas aprovechan el ancho disponible y se redimensionan con la ventana.
+
+## 0.7.32 — referencia histórica, sustituida
 
 - El aviso de inicio programado aparece debajo de los mandos con una etiqueta corta para el USB, la fecha y la cuenta atrás. El botón se llama Gestionar programación.
 - Conservar o modificar la programación tienen el mismo estilo. El diálogo de conexión reserva el verde para pasar del simulador al USB.

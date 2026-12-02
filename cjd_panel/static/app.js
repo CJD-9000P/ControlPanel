@@ -55,10 +55,12 @@ async function api(path,options={}){
 }
 async function download(path,name){const blob=await api(path,{download:true});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function confirmAction(title,message,{allowSchedule=false}={}){const dialog=$('confirm-dialog');if(dialog.open)return false;$('confirm-title').textContent=title;$('confirm-message').textContent=message;$('confirm-schedule').hidden=!allowSchedule;$('confirm-submit').textContent=allowSchedule?'Iniciar ahora':'Confirmar';dialog.returnValue='cancel';dialog.showModal();return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(allowSchedule&&dialog.returnValue==='schedule'?'schedule':dialog.returnValue==='confirm'),{once:true}));}
-function timeScale(maximum){
- const max=maximum>0?maximum:1/60;
- const seconds=max*60,steps=[1,2,5,10,15,20,30,60,120,300,600,900,1800,3600,7200,14400,21600,43200,86400];
- const step=steps.find(v=>v>=seconds/5)||Math.ceil(seconds/5/86400)*86400;
+function timeScale(maximum,{roundUp=false}={}){
+ const elapsed=maximum>0?maximum*60:1;
+ const steps=[1,2,5,10,15,20,30,60,120,300,600,900,1800,3600,7200,14400,21600,43200,86400];
+ const step=steps.find(v=>v>=elapsed/5)||Math.ceil(elapsed/5/86400)*86400;
+ const seconds=roundUp?Math.ceil(elapsed/step)*step:elapsed;
+ const max=seconds/60;
  const ticks=[0];
  for(let tick=step;tick<=seconds-step/2;tick+=step)ticks.push(tick/60);
  ticks.push(max);
@@ -599,7 +601,8 @@ function drawProfileCharts(){
    {axis:previewStartLabel(),plotWidth,plotHeight:200});
  }
 }
-for(const [id,render] of [['profile-list',drawProfileCharts],['program-chart',renderProgram]]){
+for(const [id,render] of [['profile-list',drawProfileCharts],['program-chart',renderProgram],
+ ['history-detail',()=>{if(details.length)renderHistoryChart();}]]){
  let previousWidth=0;
  new ResizeObserver(([entry])=>{
   const width=entry.contentRect.width;
@@ -698,20 +701,29 @@ function historyPoints(f,value){
  }
  return points;
 }
-function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];let maxTime=0;const key=[];
+function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];let observedEnd=0,programEnd=0;const key=[];
  for(const [i,f] of details.entries()){
  const origin=new Date(f.started_at),color=colors[i],minute=stamp=>(new Date(stamp)-origin)/60000;
  const pv=historyPoints(f,r=>r.pv),sv=historyPoints(f,r=>r.sv),dev=historyPoints(f,r=>r.pv-r.sv);
+ for(const [elapsed] of pv)if(Number.isFinite(elapsed))observedEnd=Math.max(observedEnd,elapsed);
  series.push({color,points:pv});if($('show-sv').checked)series.push({color,dashed:true,points:sv});
- if($('show-program').checked&&f.snapshot.length)series.push({color,dotted:true,points:curvePoints(f.snapshot)});
+ if($('show-program').checked&&f.snapshot.length){
+  const points=curvePoints(f.snapshot);
+  programEnd=Math.max(programEnd,points.at(-1)?.[0]??0);
+  series.push({color,dotted:true,points});
+ }
  deviations.push({color,points:dev});
  if($('show-events').checked){markers.push(...eventMarkers(f,color));for(const p of f.timeline?.pauses||[])bands.push({start:minute(p.start),end:minute(p.end),kind:'pause',label:`${f.name}: PAUSA observada${p.open?' sin reanudación observada':''}`});}
  for(const gap of f.timeline?.gaps||[]){if(gap.seconds>5)bands.push({start:minute(gap.start),end:minute(gap.end),kind:'gap',label:`${f.name}: hueco de ${duration(gap.seconds)}`});}
  if($('show-segments').checked){const marks=f.timeline?.segments||(f.readings||[]).filter((r,n,rs)=>!n||r.step!==rs[n-1].step||r.memory!==rs[n-1].memory);for(const r of marks){const label=`${f.name} · memoria ${r.memory} · tramo observado ${r.step}`;markers.push({minute:minute(r.timestamp),tag:`T${r.step}${details.length>1?' · '+(i+1):''}`,label,color});key.push(`<span class="series-${i}">T${r.step} · ${duration(Math.max(0,minute(r.timestamp)*60))}${details.length>1?' · '+escapeHTML(f.name):''}</span>`);}}
  }
- for(const row of series)for(const point of row.points)if(Number.isFinite(point[0]))maxTime=Math.max(maxTime,point[0]);const scale=timeScale(maxTime);
- drawChart($('history-chart'),series,{markers,bands,scale,axis:'Tiempo desde el inicio · PV continua / SV rayas / programa punteado'});
- $('deviation-panel').hidden=!$('show-deviation').checked;if($('show-deviation').checked)drawChart($('deviation-chart'),deviations,{bands,scale,deviation:true,axis:'Tiempo desde el inicio · desviación registrada PV − SV'});
+ const observedScale=timeScale(observedEnd,{roundUp:true});
+ const historyScale=programEnd>observedScale.max?timeScale(programEnd):observedScale;
+ const historyChart=$('history-chart'),deviationChart=$('deviation-chart');
+ drawChart(historyChart,series,{markers,bands,scale:historyScale,plotWidth:chartContentWidth(historyChart),axis:'Tiempo desde el inicio'});
+ $('deviation-panel').hidden=!$('show-deviation').checked;
+ if(!$('deviation-panel').hidden)drawChart(deviationChart,deviations,{bands,scale:observedScale,
+  plotWidth:chartContentWidth(deviationChart),deviation:true,axis:'Tiempo registrado desde el inicio'});
  const legend=details.map((f,i)=>`<span class="series-${i}">${i+1}. ${escapeHTML(f.name)}${!f.snapshot.length?' · sin programa guardado':''}</span>`).join('');$('history-legend').innerHTML=legend;$('deviation-legend').innerHTML=legend;
  $('history-marker-key').innerHTML=key.length?'<summary>Tramos observados y tiempos ('+key.length+')</summary><div class="segment-key">'+key.join('')+'</div>':'';
 }
@@ -735,7 +747,7 @@ function metricDelta(value,baseline,key){if(!Number.isFinite(value)||!Number.isF
 function renderFiringDetail(updateForms=true){
  const f=details[0];if(!f)return;$('history-detail').hidden=false;$('export-firing').hidden=!detailID;$('firing-form').hidden=!detailID;
  $('history-title').textContent=detailID?f.name:'Comparación de cocciones';$('history-subtitle').textContent=details.map(f=>`${f.name} · ${f.samples} lecturas · ${states[f.status]||f.status} · ${f.mode==='physical'?'Horno físico':'Simulación'}`).join(' | ');
- renderHistoryChart();renderStatistics();$('history-snapshot').textContent=(detailID?(f.snapshot.length?'Programa guardado: C01 inicial conservada.':'Cocción importada desde CSV.'):'Cada cocción comienza en su propio inicio.')+' Ambas gráficas comparten escala temporal. El programa usa minutos teóricos, sin pausas ni esperas reales. Franjas azules: estado PAUSA registrado; grises: huecos de comunicación. Los huecos no se unen con líneas.';
+ renderHistoryChart();renderStatistics();$('history-snapshot').textContent=(detailID?(f.snapshot.length?'Programa guardado: C01 inicial conservada.':'Cocción importada desde CSV.'):'Cada cocción comienza en su propio inicio.')+' La desviación se ajusta al tiempo registrado. PV usa línea continua, SV a rayas y el programa teórico punteado. Las franjas azules indican pausas registradas y las grises indican huecos de comunicación.';
  $('snapshot-detail').hidden=!detailID||!f.snapshot.length;$('snapshot-table').innerHTML=detailID?'<table><thead><tr><th>Punto</th><th>°C</th><th>Minutos</th></tr></thead><tbody>'+f.snapshot.map((s,i)=>`<tr><td>C${i+1}</td><td>${s.temperature}</td><td>${s.minutes}</td></tr>`).join('')+'</tbody></table>':'';
  if(detailID){if(updateForms){$('firing-name').value=f.name;$('firing-notes').value=f.notes||'';}$('delete-firing').disabled=!f.ended_at;}
  renderEvents($('history-events'),details.flatMap(f=>f.events.map(e=>({...e,message:details.length>1?f.name+': '+e.message:e.message}))).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)),10000);

@@ -1,8 +1,8 @@
 /* Regresiones ejecutables con V8: runHistoryUITests(codigoApp).
    DOM simulado: comprueba datos y SVG; no sustituye la aceptación visual. */
 async function runHistoryUITests(source) {
- const elements=new Map();
- function element(id){if(!elements.has(id))elements.set(id,{value:'',hidden:false,checked:true,disabled:false,innerHTML:'',textContent:'',dataset:{},options:[{},{}],classList:{toggle(){}},addEventListener(){},setAttribute(){},scrollIntoView(){},focus(){}});return elements.get(id);}
+ const elements=new Map(),resizes=new Map();
+ function element(id){if(!elements.has(id))elements.set(id,{id,value:'',hidden:false,checked:true,disabled:false,innerHTML:'',textContent:'',dataset:{},options:[{},{}],parentElement:{},classList:{toggle(){}},add(){},replaceChildren(){},querySelector(){return null;},addEventListener(){},setAttribute(){},scrollIntoView(){},focus(){}});return elements.get(id);}
  const document={getElementById:element,querySelectorAll:()=>[],querySelector:()=>element('query')},window={addEventListener(){}};
  const sessionStorage={getItem:()=>''};
  class AbortController{constructor(){this.signal={};}abort(){}}
@@ -15,7 +15,7 @@ async function runHistoryUITests(source) {
  const f={id:'f1',name:'Cocción <uno>',notes:'Original',curve_name:'Curva',curve_key:'same',started_at:'2026-11-15T10:00:00Z',ended_at:null,status:'running',memory:1,samples:2,snapshot,statistics:stats,events:[{kind:'state',timestamp:'2026-11-15T10:00:30Z',message:'Estado confirmado: PAUSADO',origin:'observed'}],readings:[{timestamp:'2026-11-15T10:00:00Z',pv:20,sv:20,memory:1,step:1,plot_group:0},{timestamp:'2026-11-15T10:01:00Z',pv:40,sv:45,memory:1,step:2,plot_group:1}],timeline:{segments:[{timestamp:'2026-11-15T10:00:00Z',memory:1,step:1},{timestamp:'2026-11-15T10:00:01Z',memory:1,step:2}],gaps:[{start:'2026-11-15T10:00:00Z',end:'2026-11-15T10:01:00Z',seconds:60}],pauses:[{start:'2026-11-15T10:00:00Z',end:'2026-11-15T10:01:00Z',open:false}]}};
  details=[f];detailID='f1';page='history';renderFiringDetail();
  const domain=()=>el=>el.innerHTML.match(/data-time-max="([^"]+)"/)[1];
- check(domain()($('history-chart'))===domain()($('deviation-chart')),'escala compartida con programa');
+ check(+domain()($('history-chart'))===30&&+domain()($('deviation-chart'))===1,'La desviación usa tiempo registrado con el programa visible');
  check($('history-chart').innerHTML.includes('>T1<')&&$('history-chart').innerHTML.includes('>T2<'),'etiquetas visibles, incluido tramo inicial/breve');
  check($('deviation-chart').innerHTML.includes('Desviación registrada'),'nombre accesible de desviación');
  check($('deviation-legend').innerHTML.includes('Cocción &lt;uno&gt;'),'leyenda de desviación segura');
@@ -26,6 +26,18 @@ async function runHistoryUITests(source) {
  $('show-program').checked=false;renderHistoryChart();
  check(domain()($('history-chart'))===domain()($('deviation-chart')),'escala compartida sin programa');
  check(domain()($('history-chart'))<30,'escala cambia con programa oculto');
+ const live={...f,snapshot:snapshot.map((s,i)=>({...s,minutes:i===0?636:0})),points:[[0,20,20,0],[44*60,40,45,0]]};
+ details=[live];$('show-program').checked=true;
+ $('history-chart').clientWidth=$('deviation-chart').clientWidth=1600;
+ renderHistoryChart();
+ check(+domain()($('history-chart'))===636&&+domain()($('deviation-chart'))===50,'44 minutos se dibujan en una escala de 50 minutos, aun con un programa de 10,6 h');
+ check($('deviation-chart').innerHTML.includes('viewBox="0 0 1576 340"'),'El trazado usa todo el ancho disponible');
+ $('history-chart').clientWidth=$('deviation-chart').clientWidth=360;
+ setWidth('history-detail',360);
+ check($('deviation-chart').innerHTML.includes('viewBox="0 0 336 340"'),'El trazado se adapta al cambiar el ancho');
+ details=[live,{...live,id:'f2',points:[[0,20,20,0],[90*60,40,45,0]]}];renderHistoryChart();
+ check(+domain()($('deviation-chart'))===90,'Una comparación usa la mayor duración registrada en las series superpuestas');
+ details=[f];
  $('show-segments').checked=false;$('show-events').checked=false;renderHistoryChart();
  check(!$('history-chart').innerHTML.includes('>T1<'),'ocultar segmentos');
  check(!$('history-chart').innerHTML.includes('PAUSA observada'),'ocultar pausa con eventos');
@@ -43,6 +55,14 @@ async function runHistoryUITests(source) {
  await setData(state);await setEventFailure(true);page='control';await refresh();
  check(state.online,'fallo de eventos no falsea conexión RTU');
  check($('connection').textContent.includes('MODBUS'),'modo simulado explícito');
- return '20 comprobaciones de interfaz superadas';`;
- return await new Function('document','window','sessionStorage','AbortController','fetch','setData','setEventFailure',`return (async()=>{${body}})();`)(document,window,sessionStorage,AbortController,fetch,async data=>{responseData=data;},async fail=>{failEvents=fail;});
+ return 'Comprobaciones del historial, escala registrada y ancho adaptable superadas';`;
+ const stubs={document,window,sessionStorage,AbortController,fetch,
+  ResizeObserver:class{constructor(callback){this.callback=callback;}observe(el){resizes.set(el.id,this.callback);}},
+  Option:class{constructor(text,value){this.text=text;this.value=value;}},
+  getComputedStyle:()=>({paddingLeft:'12px',paddingRight:'12px'}),
+  setWidth:(id,width)=>resizes.get(id)([{contentRect:{width}}]),
+  cancelAnimationFrame(){},setInterval(){},setTimeout(){},clearTimeout(){},
+  setData:data=>{responseData=data;},setEventFailure:fail=>{failEvents=fail;}
+ };
+ return await new Function(...Object.keys(stubs),`return (async()=>{${body}})();`)(...Object.values(stubs));
 }
