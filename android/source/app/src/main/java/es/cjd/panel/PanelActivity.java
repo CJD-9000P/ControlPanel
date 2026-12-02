@@ -7,6 +7,7 @@ import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -645,6 +646,12 @@ public final class PanelActivity extends Activity {
             pendingExport = null;
             showStatus("Android no tiene disponible el selector de archivos.");
         }
+    }
+
+    @Override public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        // Keep the loaded page and its comparison while the WebView resizes.
+        if (page != null) page.invalidate();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
