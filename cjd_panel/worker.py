@@ -10,12 +10,14 @@ import queue
 import threading
 import time
 import uuid
+from .analysis import chart_items, grouped_chart_indices
 from .model import integer, profile, utcnow
 from .modbus import CommunicationError, MEMORIES
 
 
 PROBE_INTERVAL_SECONDS = 2
 USB_PROMPT_SECONDS = 60
+LIVE_MINUTES = (3, 30, 180)
 
 
 class Worker:
@@ -38,6 +40,8 @@ class Worker:
         self.memories = {}
         self._schedules = {}
         self.recent = deque(maxlen=600)
+        self.live_samples = deque(maxlen=LIVE_MINUTES[-1] * 60 + 1)
+        self.live_group = 0
         self.segment_run_seconds = {}
         self.completed_memory = None
         self.completed_firing = None
@@ -100,6 +104,25 @@ class Worker:
         except queue.Full:
             raise ValueError("Hay demasiadas órdenes pendientes.")
         return future
+
+    def live_readings(self, minutes):
+        if minutes not in LIVE_MINUTES:
+            raise ValueError("Elige 3, 30 o 180 minutos de lecturas.")
+        with self.lock:
+            end = int(time.time())
+            origin = end - minutes * 60
+            samples = [sample for sample in self.live_samples if origin <= sample['second'] <= end]
+            generation = self.generation
+        offsets = [sample['second'] - origin for sample in samples]
+        indices = grouped_chart_indices(samples, offsets)
+        # Keep the samples on either side of gaps when the chart is reduced.
+        gaps = [i for i in range(1, len(samples)) if samples[i - 1]['group'] != samples[i]['group']]
+        for i in chart_items(gaps, reduced=True):
+            indices.update((i - 1, i))
+        return {"mode_generation": generation, "points": [
+            [offsets[i], samples[i]['pv'], samples[i]['sv'], samples[i]['group']]
+            for i in sorted(indices)
+        ]}
 
     def snapshot(self, *, compact=False):
         with self.lock:
@@ -413,6 +436,16 @@ class Worker:
                 self._physical_confirmed = True
                 self._connection_prompt = None
                 self._pending_usb_switch = None
+            second = int(time.time())
+            if self.live_samples and second < self.live_samples[-1]['second']:
+                self.live_samples.clear()
+            if not self.live_samples or self.offline_reported or now - self.last_success > 5:
+                self.live_group += 1
+            sample = {'second': second, 'pv': s['pv'], 'sv': s['sv'], 'group': self.live_group}
+            if self.live_samples and self.live_samples[-1]['second'] == second:
+                self.live_samples[-1] = sample
+            else:
+                self.live_samples.append(sample)
             self.last_success = now
             self.offline_reported = False
             self.recent.append(s)
@@ -585,6 +618,7 @@ class Worker:
             self.state = dict(online=False,mode=mode,error='Conectando con el programador…')
             self.memories = {}
             self.recent.clear()
+            self.live_samples.clear()
             self.segment_run_seconds.clear()
             self.completed_memory = None
             self.completed_firing = None

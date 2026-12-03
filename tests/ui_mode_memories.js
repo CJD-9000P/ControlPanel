@@ -152,6 +152,8 @@ async function runModeMemoryUITests(source) {
  await receiveState({...physical,port:stablePort,serial_ports:[stablePort],scheduled_start:scheduled});
  check(!$('scheduled-start').hidden&&$('start-summary').textContent.includes('USB 1 · Memoria 4')&&$('start-summary').textContent.endsWith('00:00'),'Fecha y hora en el resumen de programación');
  check(!$('start-summary').textContent.includes('/dev/')&&$('start-countdown').textContent.startsWith('Faltan'),'Resumen corto y cuenta atrás en su propia línea');
+ await receiveState({...physical,scheduled_start:{...scheduled,start_at:new Date(Date.now()+45000).toISOString()}});
+ check($('start-countdown').textContent==='Faltan 1 min','Cuenta atrás sin cero horas');
  const completion={id:'ensayo',memory:4,program:physicalCurve};
  await receiveState(running);
  await receiveState({...physical,step:20,completed_memory:4,completed_firing:completion});

@@ -324,3 +324,6 @@ footer > a {
 }
 .dialog-actions.schedule-options{flex-wrap:wrap}
 .dialog-actions.schedule-options .button{flex:1 0 auto}
+
+.live-range{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.live-range select{width:auto;min-height:32px;padding:4px 8px}

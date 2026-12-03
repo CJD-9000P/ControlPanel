@@ -155,6 +155,9 @@ class Application:
             return self.json({**state, "version": __version__,
                 "update": self.updater.snapshot(state) if updates_allowed and not compact else {},
                 "mqtt": self.mqtt_bridge.snapshot() if self.mqtt_bridge else {"enabled": False, "connected": False}})
+        if path == "/api/live-readings" and method == "GET":
+            minutes = parse_qs(env.get("QUERY_STRING", "")).get("minutes", ["3"])
+            return self.json(self.worker.live_readings(int(minutes[0])))
         if path == "/api/update" and method == "POST":
             if not updates_allowed:
                 return self.error(403, 'La actualización requiere el servicio instalado y acceso local o autenticado.')

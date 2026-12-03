@@ -26,6 +26,16 @@ class HistoryTimelineTest(unittest.TestCase):
         self.assertEqual([s['step'] for s in timeline['segments']], [1, 2, 1])
         self.assertEqual(timeline['segments'][1]['timestamp'], rows[1]['timestamp'])
 
+    def test_stop_reset_does_not_create_a_new_segment_marker(self):
+        rows = self.rows(4)
+        rows[1]['step'] = 19
+        rows[2]['step'] = 20
+        rows[3]['state'] = 0
+        self.assertEqual([s['step'] for s in chart_data(rows)[1]['segments']], [1, 19])
+        points, timeline = chart_data(rows, reduced=True, origin=datetime.fromisoformat(rows[0]['timestamp']))
+        self.assertEqual(points[-1][0], 3)
+        self.assertEqual(len(timeline['segments']), 2)
+
     def test_gap_boundaries_survive_and_do_not_split_normal_sampling(self):
         rows = self.rows()
         # Conservar un hueco de un minuto en medio de miles de puntos.

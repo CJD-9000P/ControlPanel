@@ -1,6 +1,12 @@
 # Cambios del producto
 
-## 0.7.38
+## 0.7.39
+
+- La cuenta atrás omite las horas cuando quedan menos de 60 minutos.
+- Las lecturas en tiempo real se pueden consultar en ventanas de 3 minutos, 30 minutos y 3 horas.
+- El historial cierra la escala al final de las lecturas en cocciones terminadas, salvo si el programa original visible es más largo. Las marcas indican inicios de tramo y omiten el reinicio del contador al parar.
+
+## 0.7.38 — referencia histórica, sustituida
 
 - La tabla de tramos de Mis cocciones expresa la duración programada y la observada en minutos, también al comparar cocciones.
 

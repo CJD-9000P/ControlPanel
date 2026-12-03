@@ -99,6 +99,7 @@ def chart_data(rows, reduced=False, *, origin=None):
     marks, gaps, pauses, groups = [], [], [], []
     offsets = []
     previous = None
+    previous_segment = None
     group = 0
     paused_at = None
     for i, row in enumerate(rows):
@@ -106,10 +107,11 @@ def chart_data(rows, reduced=False, *, origin=None):
         if origin is not None:
             offsets.append((stamp - origin).total_seconds())
         key = (row['memory'], row['step'])
-        if previous is None or key != previous[1]:
+        if row['state'] in (1, 2) and 1 <= row['step'] <= 19 and key != previous_segment:
             marks.append(i)
+            previous_segment = key
         if previous is not None:
-            dt = (stamp - previous[0]).total_seconds()
+            dt = (stamp - previous).total_seconds()
             if dt <= 0 or dt > 5:
                 group += 1
                 gaps.append((i, dt))
@@ -120,7 +122,7 @@ def chart_data(rows, reduced=False, *, origin=None):
         elif row['state'] != 2 and paused_at is not None:
             pauses.append({'start': paused_at, 'end': row['timestamp'], 'open': False})
             paused_at = None
-        previous = stamp, key
+        previous = stamp
     if paused_at is not None:
         pauses.append({'start': paused_at, 'end': rows[-1]['timestamp'], 'open': True})
     # Keep both ends of visible gaps. Group numbers still break paths at omitted gaps.

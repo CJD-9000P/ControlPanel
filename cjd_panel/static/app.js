@@ -4,6 +4,10 @@ const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&am
 const date = stamp => stamp ? new Date(stamp).toLocaleString('es-ES') : '—';
 const fmt = (v,d=1) => Number.isFinite(v)?v.toLocaleString('es-ES',{maximumFractionDigits:d}):'—';
 const duration = seconds => Number.isFinite(seconds)?`${Math.floor(seconds/3600)} h ${Math.floor(seconds%3600/60)} min ${Math.floor(seconds%60)} s`:'—';
+const elapsedLabel=seconds=>{
+ const total=Math.floor(seconds),hours=Math.floor(total/3600),minutes=Math.floor(total%3600/60);
+ return [hours?hours+' h':'',minutes?minutes+' min':'',total%60||!hours&&!minutes?total%60+' s':''].filter(Boolean).join(' ');
+};
 const states={running:'En curso',paused:'Pausada',ended:'Finalizada',interrupted:'Interrumpida',imported:'Importada'};
 const colors=['#11a77c','#d97706','#8b5cf6','#2386e2','#cf4779','#778b17','#a46a39'];
 let state={},profiles=[],selected=null,draft=null,dirty=false,firingDirty=false,busy=false,page='control';
@@ -56,7 +60,7 @@ async function api(path,options={}){
 }
 async function download(path,name){const blob=await api(path,{download:true});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function confirmAction(title,message,{allowSchedule=false}={}){const dialog=$('confirm-dialog');if(dialog.open)return false;$('confirm-title').textContent=title;$('confirm-message').textContent=message;$('confirm-schedule').hidden=!allowSchedule;$('confirm-submit').textContent=allowSchedule?'Iniciar ahora':'Confirmar';dialog.returnValue='cancel';dialog.showModal();return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(allowSchedule&&dialog.returnValue==='schedule'?'schedule':dialog.returnValue==='confirm'),{once:true}));}
-function timeScale(maximum,{roundUp=false}={}){
+function timeScale(maximum,{roundUp=false,exactEnd=false}={}){
  const elapsed=maximum>0?maximum*60:1;
  const steps=[1,2,5,10,15,20,30,60,120,300,600,900,1800,3600,7200,14400,21600,43200,86400];
  const step=steps.find(v=>v>=elapsed/5)||Math.ceil(elapsed/5/86400)*86400;
@@ -65,7 +69,13 @@ function timeScale(maximum,{roundUp=false}={}){
  const ticks=[0];
  for(let tick=step;tick<=seconds-step/2;tick+=step)ticks.push(tick/60);
  ticks.push(max);
- const format=v=>seconds<300?fmt(v*60,0)+' s':seconds<7200?fmt(v)+' min':fmt(v/60)+' h';
+ const format=v=>{
+  if(exactEnd&&v===max&&seconds>=3600){
+   const wholeMinutes=Math.floor((seconds + 1e-6)/60);
+   return Math.floor(wholeMinutes/60)+' h'+(wholeMinutes%60?' '+wholeMinutes%60+' min':'');
+  }
+  return seconds<300?fmt(v*60,0)+' s':seconds<7200?fmt(v)+' min':fmt(v/60)+' h';
+ };
  return {max,ticks,format};
 }
 function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[],bands=[],axis='minutos',scale=null,deviation=false,plotWidth=0,plotHeight=340}={}){
@@ -291,6 +301,11 @@ function renderState(){
  document.querySelectorAll('[data-sim]').forEach(b=>b.disabled=busy||physical);
  const modeKey=JSON.stringify([state.mode,state.port,state.mode_generation]);
  if(lastModeKey!==null&&lastModeKey!==modeKey){
+  liveRequest++;
+  livePending=false;
+  nextLive=0;
+  $('live-chart').innerHTML='';
+  $('live-status').textContent='';
   // The native USB selector may consume pointerup. Refresh even if that tap was left pending.
   pointerDown=false;
   $('run-memory').value='';
@@ -337,7 +352,8 @@ function renderState(){
   const waiting=online||state.server_unavailable?'':' · Esperando comunicación Modbus';
   const source=scheduled.source||(physical?state.port:'Simulador');
   $('start-summary').textContent=`${scheduleSourceLabel(source,ports)} · Memoria ${scheduled.memory} · ${scheduleDisplayTime(scheduled.start_at)}`;
-  $('start-countdown').textContent=`Faltan ${Math.floor(minutes/60)} h ${minutes%60} min${waiting}`;
+  const hours=Math.floor(minutes/60);
+  $('start-countdown').textContent=`Faltan ${hours?hours+' h ':''}${minutes%60} min${waiting}`;
  }
  $('run-memory').disabled=busy||!online||state.state!==0||!!completion;
  $('run').textContent=completion?'OK':'▶ Iniciar';
@@ -346,13 +362,42 @@ function renderState(){
  $('control-memories').hidden=[1,2].includes(state.state);$('memory-choice-help').hidden=[1,2].includes(state.state);
  renderMemories();renderProgram();renderSegmentTime();
  if(page==='curves'&&!$('curves-list-view').hidden)drawProfileCharts();
- const readings=state.recent||[],first=readings.length?new Date(readings[0].timestamp).getTime():0;
- drawChart($('live-chart'),[{color:colors[0],points:readings.map(r=>[(new Date(r.timestamp)-first)/60000,r.pv])},{color:colors[1],dashed:true,points:readings.map(r=>[(new Date(r.timestamp)-first)/60000,r.sv])}],{axis:'tiempo real'});
  if(!$('editor-view').hidden)previewCurve();
  document.querySelectorAll('[data-profile-action="load"]').forEach(b=>b.disabled=busy||!online||state.state!==0);
  updatePhysicalBadges();
  renderConnectionPrompt();
 }
+let liveRequest=0,nextLive=0,livePending=false;
+function renderLiveReadings(minutes,points){
+ const scale=timeScale(minutes);
+ const format=scale.format;
+ scale.format=minute=>minute===minutes?'Ahora':'−'+format(minutes-minute);
+ drawChart($('live-chart'),[
+  {color:colors[0],points:historyPoints({points},r=>r.pv)},
+  {color:colors[1],dashed:true,points:historyPoints({points},r=>r.sv)}
+ ],{scale,axis:'Tiempo hasta ahora',plotWidth:chartContentWidth($('live-chart'))});
+}
+async function refreshLiveReadings(reset=false){
+ if(reset)livePending=false;
+ if(livePending||!$('live-readings').open||page!=='control')return;
+ const request=++liveRequest;
+ livePending=true;
+ const minutes=Number($('live-range').value);
+ const status=$('live-status');
+ nextLive=performance.now()+5000;
+ if(reset){$('live-chart').innerHTML='';status.textContent='Cargando lecturas…';}
+ try{
+  const result=await api('live-readings?minutes='+minutes);
+  if(request!==liveRequest||page!=='control'||!$('live-readings').open
+     ||result.mode_generation!==state.mode_generation)return;
+  renderLiveReadings(minutes,result.points);
+  status.textContent='';
+ }catch(e){if(request===liveRequest)status.textContent='No se pudieron actualizar las lecturas.';}
+ finally{if(request===liveRequest)livePending=false;}
+}
+$('live-readings').ontoggle=()=>refreshLiveReadings(true);
+$('live-range').onchange=()=>refreshLiveReadings(true);
+
 function renderSegmentTime(){
  const {online,state:runState,active_firing,memory,step,minutes,mode_generation}=state;
  const total=step>=1&&step<=19?state.memories?.[memory]?.[step-1]?.minutes:null;
@@ -747,17 +792,18 @@ function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];
  deviations.push({color,points:dev});
  if($('show-events').checked){markers.push(...eventMarkers(f,color));for(const p of f.timeline?.pauses||[])bands.push({start:minute(p.start),end:minute(p.end),kind:'pause',label:`${f.name}: PAUSA observada${p.open?' sin reanudación observada':''}`});}
  for(const gap of f.timeline?.gaps||[]){if(gap.seconds>5)bands.push({start:minute(gap.start),end:minute(gap.end),kind:'gap',label:`${f.name}: hueco de ${duration(gap.seconds)}`});}
- if($('show-segments').checked){const marks=f.timeline?.segments||(f.readings||[]).filter((r,n,rs)=>!n||r.step!==rs[n-1].step||r.memory!==rs[n-1].memory);for(const r of marks){const label=`${f.name} · memoria ${r.memory} · tramo observado ${r.step}`;markers.push({minute:minute(r.timestamp),tag:`T${r.step}${details.length>1?' · '+(i+1):''}`,label,color});key.push(`<span class="series-${i}">T${r.step} · ${duration(Math.max(0,minute(r.timestamp)*60))}${details.length>1?' · '+escapeHTML(f.name):''}</span>`);}}
+ if($('show-segments').checked){const marks=f.timeline?.segments||(f.readings||[]).filter((r,n,rs)=>[1,2].includes(r.state)&&r.step<=19&&(!n||r.step!==rs[n-1].step||r.memory!==rs[n-1].memory));for(const r of marks){const label=`${f.name} · memoria ${r.memory} · inicio observado del tramo ${r.step}`;markers.push({minute:minute(r.timestamp),tag:`T${r.step}${details.length>1?' · '+(i+1):''}`,label,color});key.push(`<span class="series-${i}">T${r.step} · ${elapsedLabel(Math.max(0,(Date.parse(r.timestamp)-origin)/1000))}${details.length>1?' · '+escapeHTML(f.name):''}</span>`);}}
  }
- const observedScale=timeScale(observedEnd,{roundUp:true});
- const historyScale=programEnd>observedScale.max?timeScale(programEnd):observedScale;
+ const inProgress=details.some(f=>!f.ended_at);
+ const observedScale=timeScale(observedEnd,{roundUp:inProgress,exactEnd:!inProgress});
+ const historyScale=programEnd>observedScale.max?timeScale(programEnd,{exactEnd:!inProgress}):observedScale;
  const historyChart=$('history-chart'),deviationChart=$('deviation-chart');
  drawChart(historyChart,series,{markers,bands,scale:historyScale,plotWidth:chartContentWidth(historyChart),axis:'Tiempo desde el inicio'});
  $('deviation-panel').hidden=!$('show-deviation').checked;
  if(!$('deviation-panel').hidden)drawChart(deviationChart,deviations,{bands,scale:observedScale,
   plotWidth:chartContentWidth(deviationChart),deviation:true,axis:'Tiempo registrado desde el inicio'});
  const legend=details.map((f,i)=>`<span class="series-${i}">${i+1}. ${escapeHTML(f.name)}${!f.snapshot.length?' · sin programa guardado':''}</span>`).join('');$('history-legend').innerHTML=legend;$('deviation-legend').innerHTML=legend;
- $('history-marker-key').innerHTML=key.length?'<summary>Tramos observados y tiempos ('+key.length+')</summary><div class="segment-key">'+key.join('')+'</div>':'';
+ $('history-marker-key').innerHTML=key.length?'<summary>Inicios observados de tramo ('+key.length+')</summary><p class="helper">Cada marca indica cuándo se vio comenzar un tramo, contando desde el inicio de la cocción. Las duraciones de cada tramo están en la tabla.</p><div class="segment-key">'+key.join('')+'</div>':'';
 }
 function seriesHeading(f,i){return `<span class="series-heading series-${i}">${escapeHTML(f.name)}</span>`;}
 function observedCell(f,number){const groups=f.statistics.segments.filter(s=>s.step===number);return groups.length?groups.map(s=>`<div class="segment-observation"><strong>${Number.isFinite(s.observed_seconds)?fmt(s.observed_seconds/60,2)+' min':'—'}</strong><small>Memoria ${s.memory||'desconocida'} · |PV − SV| ${fmt(s.mean_abs_deviation)} °C</small><small>${s.samples} muestras · PV ${fmt(s.pv_min)}–${fmt(s.pv_max)} °C</small><small>Media firmada PV − SV: ${fmt(s.mean_deviation)} °C</small></div>`).join(''):'—';}
@@ -994,6 +1040,7 @@ async function init(){await refresh();try{await loadProfiles();const initial=loc
    const now=performance.now(), events=now>=nextEvents;
    if(events)nextEvents=now+2000;
    await refresh({events});
+   if(page==='control'&&$('live-readings').open&&now>=nextLive)void refreshLiveReadings();
    if(page==='history'&&now>=nextHistory&&!refreshingHistory){
     nextHistory=now+10000;
     refreshingHistory=true;

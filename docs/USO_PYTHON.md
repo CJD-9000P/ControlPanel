@@ -27,7 +27,11 @@ Al completar una cocción, **Control del horno** muestra **Finalizado** y mantie
 
 La tabla de tramos expresa el tiempo real en minutos y añade los segundos restantes cuando los hay. Puedes ocultar y volver a mostrar **Actividad reciente** desde su cabecera.
 
-En **Mis cocciones**, la gráfica de desviación PV − SV ajusta su escala al tiempo registrado y redondea el límite a una marca de tiempo legible. La gráfica superior puede abarcar el programa original completo si está marcado. Al comparar cocciones, la desviación usa la duración registrada más larga de la selección.
+En **Lecturas en tiempo real**, el desplegable permite ver PV y SV durante los últimos 3 minutos, 30 minutos o 3 horas. La ventana termina en la hora actual. Las lecturas de esta vista se reúnen desde que arranca el servicio o se cambia el origen de conexión.
+
+En **Mis cocciones**, las marcas T1, T2 y siguientes indican cuándo se observó iniciar cada tramo, contando desde que arrancó la cocción. Las duraciones de cada tramo se consultan en su tabla. En una cocción cerrada, el eje termina en la última lectura, salvo si el programa original visible es más largo.
+
+En **Mis cocciones**, la gráfica de desviación PV − SV ajusta su escala al tiempo registrado. Durante una cocción en marcha deja un margen hasta la siguiente marca de tiempo. La gráfica superior puede abarcar el programa original completo si está marcado. Al comparar cocciones, la desviación usa la duración registrada más larga de la selección.
 
 El servidor guarda perfiles, cocciones, lecturas, eventos y los cambios en las cuatro memorias del simulador en `data/cjd.sqlite3`. El simulador recupera sus programas al reiniciar y al volver del modo USB. Las memorias físicas se leen del programador. El CSV de una cocción contiene lecturas con marca de tiempo UTC y conserva el mismo instante al exportar e importar. El CSV de una curva contiene sus puntos y metadatos. **Actividad reciente** consulta la tabla de eventos en SQLite. La copia de la base incluye todos estos datos. Conserva una copia externa antes de actualizar. [Instalación y actualización](../INSTALLACION.md)
 

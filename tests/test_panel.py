@@ -80,6 +80,24 @@ class PanelTest(unittest.TestCase):
         for key in ('online', 'pv', 'sv', 'memories', 'completed_memory', 'active_firing', 'mqtt'):
             self.assertEqual(compact['json'][key], normal[key], key)
 
+    def test_live_readings_uses_selected_window_and_preserves_gaps(self):
+        self.worker.close()
+        now = int(time.time())
+        with self.worker.lock:
+            self.worker.live_samples.clear()
+            self.worker.live_samples.extend(
+                {'second': now - age, 'pv': pv, 'sv': 120, 'group': group}
+                for age, pv, group in [(10000, 70, 1), (600, 90, 2), (60, 110, 3), (0, 115, 3)]
+            )
+        for minutes, expected in [(3, [110, 115]), (30, [90, 110, 115]), (180, [70, 90, 110, 115])]:
+            result = self.request('live-readings', headers={'QUERY_STRING': f'minutes={minutes}'})
+            self.assertEqual(result['status'], 200)
+            points = result['json']['points']
+            self.assertEqual([p[1] for p in points], expected)
+            self.assertTrue(all(0 <= p[0] <= minutes * 60 for p in points))
+            self.assertEqual(points[-1][3], 3)
+        self.assertEqual(self.request('live-readings', headers={'QUERY_STRING': 'minutes=20'})['status'], 400)
+
     def test_full_cycle_snapshot_and_export_import(self):
         saved=self.store.save_profile(sample())
         self.order('load',memory=3,profile_id=saved['id'])
