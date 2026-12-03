@@ -41,9 +41,11 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
@@ -51,6 +53,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
 
 public final class PanelActivity extends Activity {
     private static final int NOTIFICATIONS_REQUEST = 11;
@@ -169,7 +172,9 @@ public final class PanelActivity extends Activity {
     }
 
     private void showHelp() {
-        String help = "<b>Requisitos</b><br>"
+        String help = "<b>Pestañas</b><br>"
+                + "Desliza a la izquierda para abrir la pestaña de la derecha y a la derecha para volver a la anterior.<br><br>"
+                + "<b>Requisitos</b><br>"
                 + "Termostato programable con función RS485, convertidor RS485-USB y un equipo Linux "
                 + "con la aplicación CJD Control Panel instalada.<br><br>"
                 + "<b>Conexión</b><br>"
@@ -600,7 +605,7 @@ public final class PanelActivity extends Activity {
         return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
     }
 
-    private static WebResourceResponse loadPanelScript(String root, String password) {
+    private WebResourceResponse loadPanelScript(String root, String password) {
         HttpURLConnection connection = null;
         try {
             connection = PanelHttp.open(root + "app.js");
@@ -615,6 +620,10 @@ public final class PanelActivity extends Activity {
                     + "if (typeof navigate === 'function' && typeof pages !== 'undefined') {\n"
                     + "    const initialTab = location.hash.slice(1);\n"
                     + "    if (pages.includes(initialTab)) safe(navigate)(initialTab);\n}\n";
+            try (BufferedReader swipe = new BufferedReader(new InputStreamReader(
+                    getResources().openRawResource(R.raw.tab_swipe), StandardCharsets.UTF_8))) {
+                script += "\n;" + swipe.lines().collect(Collectors.joining("\n"));
+            }
             return new WebResourceResponse("application/javascript", "UTF-8", 200, "OK",
                     Collections.singletonMap("Cache-Control", "no-store"),
                     new ByteArrayInputStream(script.getBytes(StandardCharsets.UTF_8)));
