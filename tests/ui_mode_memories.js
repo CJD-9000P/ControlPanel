@@ -99,7 +99,11 @@ async function runModeMemoryUITests(source) {
 
  await receiveState(physical);
  checkGrids('Curva del programador','Curva del simulador');
- check($('program-title').textContent.includes('Curva del programador'),'Nuevo título a partir de las memorias físicas');
+ check($('program-title').textContent==='Curva del programador','Muestra el nombre sin indicar coincidencias de memoria');
+ check($('program-metrics').innerHTML.includes('♨︎')&&$('program-metrics').innerHTML.includes('◷')
+  &&$('program-metrics').innerHTML.includes('780 °C máx.')&&$('program-metrics').innerHTML.includes('42 min programados'),
+ 'Usa las mismas píldoras de temperatura y duración que Mis curvas');
+ check(/viewBox="0 0 [0-9]+ 200"/.test($('program-chart').innerHTML),'La gráfica de control usa la altura de Mis curvas');
  check($('program-chart').innerHTML.includes('780 °C')&&!$('program-chart').innerHTML.includes('130 °C'),'La gráfica contiene el programa físico');
  check($('control-segments').innerHTML.includes('42 min')&&!$('control-segments').innerHTML.includes('18 min'),'Se muestran los tramos del programa físico');
  check(startsAt('mini-sim',88),'La miniatura recalcula C01 con la PV del programador');

@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.41
+## 0.7.42
+
+- La vista de programa en Control del horno usa la altura de gráfica y los indicadores de temperatura y duración de Mis curvas. En pantallas anchas, el resumen queda a la izquierda.
+
+## 0.7.41 — referencia histórica, sustituida
 
 - Control del horno usa la memoria 4 cuando la curva seleccionada necesita cargarse. El aviso aparece en la confirmación habitual de inicio o programación.
 

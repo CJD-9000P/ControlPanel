@@ -454,8 +454,9 @@ function renderProgram(){
  const memory=completion?.memory??scheduled?.memory??state.memory;
  const source=completion?.program??(running?state.active_program:null)??preview?.segments??state.memories?.[memory];
  if(!source){
-  $('program-title').textContent='Programa de la memoria';
-  $('program-summary').textContent='Esperando lectura de memorias.';
+  $('program-title').textContent='Programa del horno';
+  $('program-metrics').innerHTML='';
+  $('program-summary').textContent='Selecciona una curva para revisar su programa.';
   $('program-chart').innerHTML='<div class="empty">Esperando el programa de las memorias.</div>';
   $('control-segments').innerHTML='';
   $('segment-target').textContent='Sin programa';
@@ -467,11 +468,12 @@ function renderProgram(){
  const completed=!!completion;
  const observed=running||completed||sameJourney;
  const segments=observed?source:previewSegments(source);
- const points=curvePoints(segments);const m=matches(source);
- $('program-title').textContent=preview?preview.name:`Memoria ${memory}${m.length?' · '+matchLabel(m):''}`;
+ const points=curvePoints(segments),namedProfiles=matchingNames(matches(source));
+ $('program-title').textContent=preview?.name||(namedProfiles.length===1?namedProfiles[0]:'Programa del horno');
+ $('program-metrics').innerHTML=metricPills(source);
  const programStatus=active?'programa activo':completed?'programa completado':observed
   ?'último recorrido observado':`vista previa · ${previewStartLabel()}`;
- $('program-summary').textContent=`${metrics(source)} · ${programStatus}`;
+ $('program-summary').textContent=programStatus;
  const rawStep=state.step;
  let fraction=0;
  if(active&&rawStep>=1&&rawStep<=19){const start=source[rawStep-1].temperature,end=source[rawStep].temperature,t=source[rawStep-1].minutes;fraction=end!==start?(state.sv-start)/(end-start):t>0?state.minutes/t:0;fraction=Math.max(0,Math.min(1,fraction));
@@ -489,7 +491,7 @@ function renderProgram(){
    const dot=[from[0]+(to[0]-from[0])*fraction,from[1]+(to[1]-from[1])*fraction];
    series.push({color:colors[0],points:[...points.slice(0,i+1),dot],dot:colors[1],width:3});
   }
-  drawChart(chart,series,{plotWidth,axis:'minutos virtuales programados',empty:'Programa sin tramos con tiempo positivo.'});
+  drawChart(chart,series,{plotWidth,plotHeight:200,axis:'minutos virtuales programados',empty:'Programa sin tramos con tiempo positivo.'});
  };
  const animate=state.mode==='simulator'&&active&&state.state===1&&page==='control'
   &&!$('program-chart-panel').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches
