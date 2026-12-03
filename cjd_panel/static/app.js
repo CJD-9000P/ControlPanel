@@ -450,7 +450,7 @@ function renderProgram(){
   row.classList.toggle('segment-completed',completed?source[n-1].minutes>0:state.online&&journey.memory===memory&&n<journey.step);
   if(active&&n===rawStep)row.setAttribute('aria-current','step');else row.removeAttribute('aria-current');});
  $('segment-target').textContent=active&&rawStep<=19?`Objetivo: ${source[rawStep].temperature} °C`:'Sin tramo activo';
- $('progress-method').textContent=!state.online?'Sin comunicación: el avance no está confirmado.':active?'Avance visual calculado con SV en rampas y CCH en mesetas; no mide la temperatura de la pieza.':'';
+ $('progress-method').textContent=!state.online?'Sin comunicación: el avance no está confirmado.':active?'Avance visual calculado con la temperatura objetivo en rampas y el contador de minutos en mesetas.':'';
 }
 function updatePhysicalBadges(){
  const idsByProfile=new Map();

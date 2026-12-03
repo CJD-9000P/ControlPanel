@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.35
+## 0.7.36
+
+- El aviso de avance explica que usa la temperatura objetivo en rampas y el contador de minutos en mesetas.
+
+## 0.7.35 — referencia histórica, sustituida
 
 - Actividad reciente se puede ocultar y volver a mostrar. La tabla de tramos expresa la duración real en minutos, con los segundos restantes cuando los hay.
 
