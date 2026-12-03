@@ -26,7 +26,7 @@ final class FiringObservation {
         if (from == null || to == null || from.optInt("minutes") <= 0) return false;
         double start = from.optDouble("temperature");
         double end = to.optDouble("temperature");
-        return Double.isFinite(start) && Double.isFinite(end) && end >= start;
+        return Double.isFinite(start) && Double.isFinite(end) && end > start;
     }
 
     static String active(JSONObject state) {

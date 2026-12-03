@@ -730,7 +730,7 @@ public final class PanelActivity extends Activity {
         EditText max = field(form, "Temperatura máxima (°C)", formatTemperature(settings.max()), signed);
         EditText deviation = field(form, "Diferencia máxima PV/SV (°C)", formatTemperature(settings.deviation()), signed);
         TextView note = new TextView(this);
-        note.setText("El aviso de desviación entre la temperatura leída y la temperatura objetivo se dará solo en las mesetas y en las subidas, nunca en las bajadas.");
+        note.setText("El aviso de desviación entre la temperatura leída y la temperatura objetivo solo se activa en las rampas de subida.");
         form.addView(note);
         TextView alertTitle = new TextView(this);
         alertTitle.setText("Avisos con sonido y vibración");
