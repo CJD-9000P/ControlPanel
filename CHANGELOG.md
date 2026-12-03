@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.39
+## 0.7.40
+
+- Control del horno permite elegir cualquier curva de la biblioteca, reutiliza una memoria coincidente y pide confirmación si necesita sustituir el contenido de una memoria.
+- Durante las pruebas, el servicio instalado permite actualizar desde el navegador en redes privadas sin exigir una contraseña.
+
+## 0.7.39 — referencia histórica, sustituida
 
 - La cuenta atrás omite las horas cuando quedan menos de 60 minutos.
 - Las lecturas en tiempo real se pueden consultar en ventanas de 3 minutos, 30 minutos y 3 horas.

@@ -20,7 +20,7 @@ let pointerDown=false;
 window.addEventListener('pointerdown',()=>{pointerDown=true;},{passive:true});
 window.addEventListener('pointerup',()=>{setTimeout(()=>{pointerDown=false;},0);},{passive:true});
 window.addEventListener('pointercancel',()=>{pointerDown=false;},{passive:true});
-let toastTimer,lastControlMemoryKey='',lastMemoryKey='',lastTableKey='',lastProfileKey='',historyListKey='';
+let toastTimer,lastMemoryKey='',lastTableKey='',lastProfileKey='',historyListKey='';
 let segmentClock=null;
 let journey={memory:null,step:0,fraction:0,active:null},lastState=null,lastModeKey=null;
 let lastCompletion=null;
@@ -161,19 +161,16 @@ function memoryOptions(ids, field){
   </label>`;
  }).join('');
 }
-function memoryMarkup(control=false){
+function memoryMarkup(){
  return Object.entries(state.memories||{}).map(([id,segments])=>{
-  const chosen=control&&$('run-memory').value===id;
-  const disabled=busy||!state.online||control&&(state.state!==0||!!state.completed_firing);
+  const disabled=busy||!state.online;
   const matching=state.online?matches(segments):[];
   const name=state.online?matchLabel(matching):'Sin lectura confirmada';
   const summary=state.online?metrics(segments):'';
-  const hint=control?(state.online&&Number(id)===state.memory?'Activa en el programador':'')
-   :!state.online?'':matching.length?'Ir al perfil':'Crear perfil desde esta memoria';
+  const hint=!state.online?'':matching.length?'Ir al perfil':'Crear perfil desde esta memoria';
   const label=escapeHTML([`Memoria ${id}`,name,summary,hint].filter(Boolean).join('. '));
-  const attributes=control?`data-preview-memory="${id}" aria-pressed="${chosen}"`:`data-copy-memory="${id}"`;
-  return `<button type="button" class="memory-tile${chosen?' active':''}${matching.length?' known':''}"
-   ${attributes} aria-label="${label}" ${disabled?'disabled':''}>
+  return `<button type="button" class="memory-tile${matching.length?' known':''}"
+   data-copy-memory="${id}" aria-label="${label}" ${disabled?'disabled':''}>
    <span class="memory-number" aria-hidden="true">${id}</span>
    <span class="memory-tile-summary">
     <strong>${escapeHTML(name)}</strong>
@@ -184,7 +181,15 @@ function memoryMarkup(control=false){
   </button>`;
  }).join('')||'<p class="helper">Esperando lectura de memorias.</p>';
 }
-function renderMemories(){const key=JSON.stringify([state.online,state.memory,state.memories,busy,profiles.map(p=>[p.id,p.name,p.updated_at])]);if(key!==lastMemoryKey&&!pointerDown){$('memories').innerHTML=memoryMarkup();lastMemoryKey=key;}const controlKey=key+'|'+state.state+'|'+$('run-memory').value+'|'+busy+'|'+lastCompletion;if(controlKey!==lastControlMemoryKey&&!pointerDown){$('control-memories').innerHTML=memoryMarkup(true);lastControlMemoryKey=controlKey;}}
+function renderMemories(){const key=JSON.stringify([state.online,state.memory,state.memories,busy,profiles.map(p=>[p.id,p.name,p.updated_at])]);if(key!==lastMemoryKey&&!pointerDown){$('memories').innerHTML=memoryMarkup();lastMemoryKey=key;}}
+function selectedLibraryCurve(){
+ return profiles.find(profile=>profile.id===$('control-curve').value);
+}
+function renderCurveSelect(){
+ const select=$('control-curve'),chosen=select.value;
+ select.replaceChildren(new Option('Selecciona una curva',''),...profiles.map(p=>new Option(p.name,p.id)));
+ if(profiles.some(p=>p.id===chosen))select.value=chosen;
+}
 function connectionPortLabel(port,index=(state.serial_ports||[]).indexOf(port)){
  if(/^\/dev\/tty(?:USB|ACM)\d+$/.test(port))return port.slice('/dev/'.length);
  return index<0?'USB':`USB ${index+1}`;
@@ -308,9 +313,9 @@ function renderState(){
   $('live-status').textContent='';
   // The native USB selector may consume pointerup. Refresh even if that tap was left pending.
   pointerDown=false;
-  $('run-memory').value='';
+  $('control-curve').value='';
   journey={memory:null,step:0,fraction:0,active:null};
-  lastControlMemoryKey=lastMemoryKey=lastTableKey='';
+  lastMemoryKey=lastTableKey='';
   for(const id of ['load-dialog','start-memory-dialog','schedule-firing-dialog','manage-schedule-dialog']){
    const dialog=$(id);
    if(dialog.open)dialog.close('cancel');
@@ -319,7 +324,7 @@ function renderState(){
  lastModeKey=modeKey;
  if(lastCompletion&&!completion){
   journey={memory:null,step:0,fraction:0,active:null};
-  $('run-memory').value='';
+  $('control-curve').value='';
  }
  lastCompletion=completion?.id??null;
  $('memory-inventory-title').textContent=physical?'Memorias en el programador':'Memorias del simulador';
@@ -333,7 +338,7 @@ function renderState(){
  $('programmer-state').className='metric state-metric '+(completion?'finished':pendingStart?'scheduled':stateClass);
  $('step').textContent=online?(state.step<=19?`${state.step} / 19`:'C20 · fin'):'—';$('updated').textContent=state.timestamp?'Lectura '+date(state.timestamp):'Esperando sincronización';
  $('connection-error').hidden=online;$('connection-error').textContent=state.error||'Esperando respuesta.';
- if(online&&state.state===0&&lastState!==null&&lastState!==0)$('run-memory').value='';
+ if(online&&state.state===0&&lastState!==null&&lastState!==0)$('control-curve').value='';
  if(online)lastState=state.state;
  const scheduleLocked=busy||!online||state.state!==0||!!scheduled||!!completion;
  const editingLocked=busy||!!state.server_unavailable||scheduled?.id!==editingSchedule?.id;
@@ -351,15 +356,16 @@ function renderState(){
   const minutes=Math.max(0,Math.ceil((Date.parse(scheduled.start_at)-Date.now())/60000));
   const waiting=online||state.server_unavailable?'':' · Esperando comunicación Modbus';
   const source=scheduled.source||(physical?state.port:'Simulador');
-  $('start-summary').textContent=`${scheduleSourceLabel(source,ports)} · Memoria ${scheduled.memory} · ${scheduleDisplayTime(scheduled.start_at)}`;
+  $('start-summary').textContent=`${scheduleSourceLabel(source,ports)} · ${scheduled.profile_name||'Memoria '+scheduled.memory} · ${scheduleDisplayTime(scheduled.start_at)}`;
   const hours=Math.floor(minutes/60);
   $('start-countdown').textContent=`Faltan ${hours?hours+' h ':''}${minutes%60} min${waiting}`;
  }
- $('run-memory').disabled=busy||!online||state.state!==0||!!completion;
+ $('control-library').hidden=[1,2].includes(state.state)||!!completion||!!scheduled;
+ $('control-curve').disabled=busy||!profiles.length;
+ $('control-curve-help').textContent=profiles.length?'Elige una curva para revisar su programa antes de iniciar.':'Guarda una curva en Mis curvas para iniciar una cocción.';
  $('run').textContent=completion?'OK':'▶ Iniciar';
- $('run').disabled=completion?busy||!!state.server_unavailable:scheduleLocked;
+ $('run').disabled=completion?busy||!!state.server_unavailable:scheduleLocked||!profiles.length;
  $('pause').disabled=busy||!online||state.state!==1;$('resume').disabled=busy||!online||state.state!==2;$('stop').disabled=busy||!online||state.state===0;
- $('control-memories').hidden=[1,2].includes(state.state);$('memory-choice-help').hidden=[1,2].includes(state.state);
  renderMemories();renderProgram();renderSegmentTime();
  if(page==='curves'&&!$('curves-list-view').hidden)drawProfileCharts();
  if(!$('editor-view').hidden)previewCurve();
@@ -442,8 +448,11 @@ function renderProgram(){
  const running=[1,2].includes(state.state);
  const active=state.online&&running;
  const completion=state.completed_firing;
- const memory=completion?.memory??(running?state.memory:Number($('run-memory').value)||state.memory);
- const source=completion?.program??state.memories?.[memory];
+ const scheduled=state.scheduled_start;
+ const preview=!running&&!completion&&(scheduled?.program
+  ?{name:scheduled.profile_name,segments:scheduled.program}:selectedLibraryCurve());
+ const memory=completion?.memory??scheduled?.memory??state.memory;
+ const source=completion?.program??(running?state.active_program:null)??preview?.segments??state.memories?.[memory];
  if(!source){
   $('program-title').textContent='Programa de la memoria';
   $('program-summary').textContent='Esperando lectura de memorias.';
@@ -454,12 +463,12 @@ function renderProgram(){
   lastTableKey='';
   return;
  }
- const sameJourney=journey.memory===memory;
+ const sameJourney=!preview&&journey.memory===memory;
  const completed=!!completion;
  const observed=running||completed||sameJourney;
  const segments=observed?source:previewSegments(source);
  const points=curvePoints(segments);const m=matches(source);
- $('program-title').textContent=`Memoria ${memory}${m.length?' · '+matchLabel(m):''}`;
+ $('program-title').textContent=preview?preview.name:`Memoria ${memory}${m.length?' · '+matchLabel(m):''}`;
  const programStatus=active?'programa activo':completed?'programa completado':observed
   ?'último recorrido observado':`vista previa · ${previewStartLabel()}`;
  $('program-summary').textContent=`${metrics(source)} · ${programStatus}`;
@@ -475,7 +484,7 @@ function renderProgram(){
   const series=[{color:'#b46d68',points,nodes:true}];
   if(completed&&points.length>1){
    series.push({color:colors[0],points,dot:colors[0],width:3});
-  }else if(state.online&&confirmed.memory===memory&&confirmed.step>0&&points.length>1){
+  }else if(!preview&&state.online&&confirmed.memory===memory&&confirmed.step>0&&points.length>1){
    const i=Math.min(points.length-2,confirmed.step-1),from=points[i],to=points[i+1];
    const dot=[from[0]+(to[0]-from[0])*fraction,from[1]+(to[1]-from[1])*fraction];
    series.push({color:colors[0],points:[...points.slice(0,i+1),dot],dot:colors[1],width:3});
@@ -498,10 +507,10 @@ function renderProgram(){
  const key=JSON.stringify([memory,source]);if(key!==lastTableKey){$('control-segments').innerHTML=source.slice(0,19).map((s,i)=>`<tr data-control-step="${i+1}"><td>${i+1}</td><td>${i===0?'C01 · ':''}<span data-control-start="${i}">${fmt(segments[i].temperature,0)}</span> °C</td><td>${s.minutes} min</td><td data-run-duration>—</td><td>${source[i+1].temperature} °C</td></tr>`).join('');lastTableKey=key;}
  const initial=document.querySelector('[data-control-start="0"]');if(initial)initial.textContent=fmt(segments[0].temperature,0);
  document.querySelectorAll('[data-control-step]').forEach(row=>{const n=Number(row.dataset.controlStep);
-  const elapsed=state.segment_run_seconds?.[memory]?.[n];
+  const elapsed=preview?null:state.segment_run_seconds?.[memory]?.[n];
   row.querySelector('[data-run-duration]').textContent=Number.isFinite(elapsed)?segmentDuration(elapsed):'—';
   row.classList.toggle('segment-active',active&&n===rawStep);
-  row.classList.toggle('segment-completed',completed?source[n-1].minutes>0:state.online&&journey.memory===memory&&n<journey.step);
+  row.classList.toggle('segment-completed',completed?source[n-1].minutes>0:!preview&&state.online&&journey.memory===memory&&n<journey.step);
   if(active&&n===rawStep)row.setAttribute('aria-current','step');else row.removeAttribute('aria-current');});
  $('segment-target').textContent=active&&rawStep<=19?`Objetivo: ${source[rawStep].temperature} °C`:'Sin tramo activo';
  $('progress-method').textContent=!state.online?'Sin comunicación: el avance no está confirmado.':active?'Avance visual calculado con la temperatura objetivo en rampas y el contador de minutos en mesetas.':'';
@@ -579,6 +588,7 @@ async function refresh({events=true}={}){
 }
 function commandNotification(operation,extra,result){
  switch(operation){
+  case 'run_library':return 'Cocción iniciada desde la biblioteca.';
   case 'run':return `Cocción iniciada en la memoria ${extra.memory}.`;
   case 'pause':return 'Cocción pausada.';
   case 'resume':return 'Cocción reanudada.';
@@ -623,7 +633,7 @@ async function navigate(next){if(next===page||savingProfile)return;if(dirty&&!aw
  location.hash=page;
  if(helpPages.includes(page))$('help-pages').scrollIntoView({block:'start'});
  if(page==='curves'){await loadProfiles();renderMemories();}if(page==='history')await loadHistory();}
-async function loadProfiles(){profiles=await api('profiles');renderProfileList();lastMemoryKey='';lastControlMemoryKey='';renderMemories();}
+async function loadProfiles(){profiles=await api('profiles');renderProfileList();lastMemoryKey='';renderCurveSelect();renderState();}
 function renderProfileList(){
  const search=$('profile-search').value.toLocaleLowerCase();
  const filtered=profiles.filter(p=>(p.name+' '+p.notes).toLocaleLowerCase().includes(search));
@@ -882,8 +892,7 @@ $('connection-mode').onchange=safe(async()=>{
 $('connection-prompt-dialog').addEventListener('cancel',event=>event.preventDefault());
 $('connection-prompt-keep').onclick=safe(()=>respondConnectionPrompt('keep'));
 $('connection-prompt-switch').onclick=safe(()=>respondConnectionPrompt('switch'));
-$('run-memory').onchange=()=>{renderState();};
-$('control-memories').onclick=safe(async e=>{const b=e.target.closest('[data-preview-memory]');if(b&&!b.disabled){$('run-memory').value=b.dataset.previewMemory;lastControlMemoryKey='';$('control-memories').innerHTML=memoryMarkup(true);renderState();}});
+$('control-curve').onchange=renderProgram;
 for(const [id,limit] of [['start-hour',24],['start-minute',60]]){
  for(let i=0;i<limit;i++){
   const value=String(i).padStart(2,'0');
@@ -948,44 +957,43 @@ $('cancel-start').onclick=safe(async()=>{
  if(time)await command('reschedule_start',{...selection,start_at:time.toISOString()});
 });
 async function prepareFiring(){
-
  const modeKey=lastModeKey;
- const isAvailable=()=>!$('run').disabled&&!state.completed_firing&&lastModeKey===modeKey;
- if(!isAvailable()||startMemoryDialog.open)return;
- let memory=Number($('run-memory').value);
- if(![1,2,3,4].includes(memory)){
-  const form=startMemoryDialog.querySelector('form');
-  $('start-memory-choices').innerHTML=memoryOptions(Object.keys(state.memories||{}),'start-memory');
-  startMemoryDialog.returnValue='cancel';
-  startMemoryDialog.showModal();
-  await new Promise(resolve=>startMemoryDialog.addEventListener('close',resolve,{once:true}));
-  if(startMemoryDialog.returnValue!=='continue'||!isAvailable())return;
-  memory=Number(new FormData(form).get('start-memory'));
-  if(![1,2,3,4].includes(memory))return;
-  $('run-memory').value=String(memory);
-  renderState();
+ const available=()=>!$('run').disabled&&!state.completed_firing&&lastModeKey===modeKey;
+ if(!available()||startMemoryDialog.open)return;
+
+ const curve=selectedLibraryCurve();
+ if(!curve){
+  $('control-curve').focus();
+  toast('Selecciona una curva de la biblioteca.');
+  return;
  }
- const segments=state.memories?.[memory];
- const matchingProfiles=segments?.length===20?matches(segments):[];
- const names=matchingNames(matchingProfiles).map(name=>`"${name}"`);
- let memoryMessage=`Se va a utilizar la memoria ${memory} del programador`;
- if(names.length===1)memoryMessage+=`, que corresponde con la curva ${names[0]}.`;
- else if(names.length>1)memoryMessage+=`, que corresponde con las curvas ${names.join(', ')}.`;
- else memoryMessage+='. Esta memoria no tiene un perfil coincidente.';
- const action=await confirmAction(
-  'Iniciar desde memoria '+memory,
-  `${memoryMessage} La temperatura de inicio del primer tramo se ajusta a la temperatura actual del sensor térmico.`,
-  {allowSchedule:true}
- );
- if(!action||!isAvailable())return;
+ const memories=state.memories||{};
+ const matching=Object.keys(memories).map(Number).filter(id=>sameProgram(curve.segments,memories[id]));
+ let memory=matching.includes(state.memory)?state.memory:matching[0];
+ let explanation='';
+ if(!memory){
+  const form=startMemoryDialog.querySelector('form');
+  $('start-memory-help').textContent=`Elige dónde cargar «${curve.name}». Se sustituirá el programa que contiene esa memoria.`;
+  $('start-memory-choices').innerHTML=memoryOptions(Object.keys(memories),'start-memory');
+  if(await scheduleDialogChoice(startMemoryDialog)!=='continue'||!available())return;
+  memory=Number(new FormData(form).get('start-memory'));
+  if(!memories[memory])return;
+  explanation=`Se sustituirá el programa de la memoria ${memory} (${matchLabel(matches(memories[memory]))}). `;
+ }
+ const selection={memory,profile_id:curve.id,expected_program:curve.segments,
+  expected_memory:memories[memory],mode_generation:state.mode_generation};
+ const action=await confirmAction('Iniciar '+curve.name,
+  explanation+'La temperatura inicial se ajustará a la lectura real al arrancar.',{allowSchedule:true});
+ if(!action||!available())return;
  if(action==='schedule'){
   const time=await chooseFiringTime();
-  if(time&&isAvailable()&&await confirmAction('Programar memoria '+memory,`${memoryMessage} El programador iniciará esta memoria el ${date(time)}.`)&&isAvailable()){
-   await command('schedule_start',{memory,start_at:time.toISOString()});
+  if(time&&available()&&await confirmAction('Programar '+curve.name,
+   `${explanation}El programador iniciará la curva el ${date(time)}.`)&&available()){
+   await command('schedule_start',{...selection,start_at:time.toISOString()});
   }
   return;
  }
- await command('run',{memory});
+ await command('run_library',selection);
 }
 $('run').onclick=safe(async()=>{
  if($('run').disabled)return;

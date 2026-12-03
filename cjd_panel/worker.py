@@ -85,8 +85,13 @@ class Worker:
             self._schedules[origin] = value
 
     @staticmethod
-    def _schedule_summary(schedule):
-        return {key: schedule[key] for key in ('id', 'start_at', 'memory', 'source')}
+    def _schedule_summary(schedule, *, include_program=False):
+        result = {key: schedule[key] for key in ('id', 'start_at', 'memory', 'source')}
+        if library := schedule.get('library'):
+            result['profile_name'] = library['name']
+            if include_program:
+                result['program'] = library['segments']
+        return result
 
     def start(self):
         if self.mode == 'physical':
@@ -144,7 +149,7 @@ class Worker:
             result.update(communication_status=status, last_success_age_seconds=age,
                           freshness_limit_seconds=self.freshness_limit, physical_usb_supported=self.adapter_factory is not None or self.mode=='physical',
                           simulator_enabled=self.mode == 'simulator', mode_generation=self.generation,
-                          scheduled_start=self.scheduled and self._schedule_summary(self.scheduled),
+                          scheduled_start=self.scheduled and self._schedule_summary(self.scheduled, include_program=not compact),
                           port=getattr(self.adapter, 'port', None),
                           configured_port=self.selected_port or self.default_port,
                           serial_ports=self.serial_ports() if self.serial_ports and not compact else [])
@@ -532,13 +537,15 @@ class Worker:
         if failure:
             self.store.event("ack_recovered", self.command_origin, "ACK perdido: escritura confirmada por relectura exacta.", self.active)
 
-    def _load(self, memory, segments):
+    def _load(self, memory, segments, *, expected=None):
         self._stopped()
         pv = self.adapter.read(0xCD)[0]
         integer(pv, "PV inicial", 0, 1200)
         target = copy.deepcopy(segments)
         target[0]["temperature"] = pv
         actual = self._memory(memory)
+        if expected is not None and actual != expected:
+            raise ValueError("La memoria de destino cambió. Vuelve a revisar su contenido.")
         if actual != target:
             self._stopped()
             values = [v for s in target for v in (s["temperature"], s["minutes"])]
@@ -639,7 +646,20 @@ class Worker:
             self._offline(exc)
         return {'message': 'Simulador activado.' if mode=='simulator' else 'Modo físico seleccionado; consulta el estado de MODBUS.', 'state': self.snapshot()}
 
+    def _library_selection(self, data, memory):
+        if data.get('mode_generation') != self.generation:
+            raise ValueError("Cambió la conexión. Vuelve a elegir la curva.")
+        selected = self.store.get_profile(data.get('profile_id'))
+        if selected['segments'] != data.get('expected_program'):
+            raise ValueError("La curva de la biblioteca cambió. Vuelve a revisarla.")
+        if self.memories[memory] != data.get('expected_memory'):
+            raise ValueError("La memoria de destino cambió. Vuelve a revisar su contenido.")
+        return {"name": selected['name'], "segments": selected['segments']}
+
     def _execute(self, operation, data, *, origin="app", deadline=None, guard=None, scheduled=None):
+        library_run = operation == 'run_library'
+        if library_run:
+            operation = 'run'
         if operation == 'prepare_update':
             launch = data.get('launch')
             if not callable(launch) or not self.snapshot()['update_idle']:
@@ -692,10 +712,13 @@ class Worker:
                 if self.state["state"] != 0:
                     raise ValueError("El programador debe estar PARADO para programar la próxima cocción.")
                 segments = self.memories[memory]
-                profile({"name": "Memoria", "segments": segments})
+                if not data.get('profile_id'):
+                    profile({"name": "Memoria", "segments": segments})
                 origin_key = self._schedule_origin()
                 source = 'Simulador' if origin_key[0] == 'simulator' else (origin_key[1] or 'USB')
                 current = {"memory": memory, "origin": origin_key, "source": source, "segments": segments}
+                if data.get('profile_id'):
+                    current['library'] = self._library_selection(data, memory)
             start_at = when.astimezone(timezone.utc).isoformat()
             with self.lock:
                 self.scheduled = {**current, "id": uuid.uuid4().hex, "start_at": start_at, "timestamp": when.timestamp()}
@@ -721,7 +744,7 @@ class Worker:
             return self._poll()
         if operation == 'run' and 'memory' not in data:
             raise ValueError('Elige explícitamente la memoria que se va a iniciar.')
-        if operation == 'run' and data.get('profile_id'):
+        if operation == 'run' and data.get('profile_id') and not library_run:
             raise ValueError('Carga el perfil en una memoria antes de iniciar; Cargar e Iniciar son acciones distintas.')
         self._poll()  # Conciliar cambios externos ANTES de atribuir una orden a la app.
         self.command_adapter_epoch = getattr(self.adapter,'epoch',0)
@@ -745,18 +768,27 @@ class Worker:
             if scheduled is not None and (self._schedule_origin() != scheduled["origin"]
                                           or self.memories[memory] != scheduled["segments"]):
                 raise ValueError("Cambió el programa de la memoria seleccionada.")
+            library = self._library_selection(data, memory) if library_run else (scheduled or {}).get('library')
+            expected = None
+            if library:
+                expected = scheduled['segments'] if scheduled else data.get('expected_memory')
+                if self._memory(memory) != expected:
+                    raise ValueError("La memoria de destino cambió. Vuelve a revisar su contenido.")
             self._write_verified(0xA0, [memory])
-            segments = self._memory(memory)
-            candidates = [p for p in self.store.profiles() if all(
-                a['minutes'] == b['minutes'] and (i == 0 or a['temperature'] == b['temperature'])
-                for i, (a, b) in enumerate(zip(p['segments'], segments)))]
-            if len(candidates) == 1:
-                name = candidates[0]['name']
+            if library:
+                name, segments = library['name'], library['segments']
+            else:
+                segments = self._memory(memory)
+                candidates = [p for p in self.store.profiles() if all(
+                    a['minutes'] == b['minutes'] and (i == 0 or a['temperature'] == b['temperature'])
+                    for i, (a, b) in enumerate(zip(p['segments'], segments)))]
+                if len(candidates) == 1:
+                    name = candidates[0]['name']
             profile({"name": "Memoria", "segments": segments})
-            target = self._load(memory, segments)
+            target = self._load(memory, segments, expected=expected)
             pv = self.adapter.read(0xCD)[0]
             if pv != target[0]["temperature"]:
-                self._load(memory, target)
+                self._load(memory, target, expected=target if library else None)
             self._stopped()
             if self.adapter.read(0xA0)[0] != memory:
                 raise ValueError("La memoria cambió durante la preparación; RUN cancelado.")

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import gzip
 import hmac
 import io
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 import json
 import mimetypes
 import os
@@ -45,6 +45,20 @@ def accepts_gzip(header):
             except ValueError:
                 return False
     return False
+
+
+PRIVATE_UPDATE_NETWORKS = tuple(map(ip_network, (
+    '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', 'fc00::/7',
+)))
+
+
+def private_update_address(value):
+    try:
+        address = ip_address(value or '')
+    except ValueError:
+        return False
+    address = getattr(address, 'ipv4_mapped', None) or address
+    return address.is_loopback or any(address in network for network in PRIVATE_UPDATE_NETWORKS)
 
 
 class Application:
@@ -145,8 +159,9 @@ class Application:
         parts = path.strip("/").split("/")
         updates_allowed = self.updater and (
             self.token or self.password_verifier or (
-                request_host in ('127.0.0.1', 'localhost')
-                and ip_address(env.get('REMOTE_ADDR') or '0.0.0.0').is_loopback
+                private_update_address(env.get('REMOTE_ADDR'))
+                and (private_update_address(request_host) or request_host == 'localhost'
+                     or (request_host or '').rstrip('.').endswith(('.local', '.ts.net')))
             )
         )
         if path == "/api/state" and method == "GET":
@@ -160,7 +175,7 @@ class Application:
             return self.json(self.worker.live_readings(int(minutes[0])))
         if path == "/api/update" and method == "POST":
             if not updates_allowed:
-                return self.error(403, 'La actualización requiere el servicio instalado y acceso local o autenticado.')
+                return self.error(403, 'La actualización requiere el servicio instalado y acceso desde una red privada o con contraseña.')
             if not isinstance(data, dict):
                 raise ValueError('Se esperaba una versión publicada.')
             self.updater.start(data.get('version'))

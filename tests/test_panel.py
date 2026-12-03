@@ -345,6 +345,43 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.request('commands','POST',{'operation':'run','memory':1,'profile_id':p['id']})['status'],400)
         self.assertEqual(len(self.adapter.furnace.write_log),before)
 
+    def test_library_run_checks_destination_and_records_selected_profile(self):
+        saved = self.store.save_profile(sample("Curva elegida"))
+        state = self.worker.snapshot()
+        selection = dict(memory=3, profile_id=saved['id'], expected_program=saved['segments'],
+                         expected_memory=state['memories'][3], mode_generation=state['mode_generation'])
+        writes = len(self.adapter.furnace.write_log)
+        with self.assertRaisesRegex(ValueError, 'destino cambió'):
+            self.order('run_library', **{**selection, 'expected_memory': state['memories'][3][1:]})
+        self.assertEqual(len(self.adapter.furnace.write_log), writes)
+        self.order('run_library', **selection)
+        firing = self.store.firing(self.worker.active)
+        self.assertEqual(firing['name'], saved['name'])
+        self.assertEqual(firing['snapshot'][1:], saved['segments'][1:])
+        self.assertEqual(self.store.get_profile(saved['id'])['segments'], saved['segments'])
+
+    def test_update_without_password_on_private_network_only(self):
+        class Updater:
+            def snapshot(self, state):
+                return {"version": "0.7.99"}
+
+            def start(self, version):
+                self.started = version
+
+        self.app = Application(self.worker, self.store, host="0.0.0.0", updater=Updater())
+        request = {'HTTP_HOST': '100.81.107.89:8081', 'REMOTE_ADDR': '127.0.0.1'}
+        self.assertEqual(self.request('state', headers=request)['json']['update']['version'], '0.7.99')
+        result = self.request('update', 'POST', {'version': '0.7.99'},
+                              {**request, 'HTTP_ORIGIN': 'http://100.81.107.89:8081'})
+        self.assertEqual(result['status'], 200)
+        for headers in [
+            {**request, 'HTTP_HOST': 'panel.example.com'},
+            {**request, 'REMOTE_ADDR': '8.8.8.8'},
+            {**request, 'HTTP_ORIGIN': 'https://otro.example.com'},
+            {**request, 'HTTP_X_CJD_REQUEST': ''},
+        ]:
+            self.assertEqual(self.request('update', 'POST', {'version': '0.7.99'}, headers)['status'], 403)
+
     def test_firing_metadata_and_deletion(self):
         self.order('run',memory=1)
         ident=self.store.firings()[0]['id']

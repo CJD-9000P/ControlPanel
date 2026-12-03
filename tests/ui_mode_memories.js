@@ -7,7 +7,7 @@ async function runModeMemoryUITests(source) {
   if(!elements.has(id))elements.set(id,{
    value:'',hidden:id==='editor-view',open:false,innerHTML:'',textContent:'',dataset:{},
    clientWidth:id==='program-chart'||id.startsWith('mini-')?320:0,
-   parentElement:{},classList:{toggle(){}},add(){},replaceChildren(){},addEventListener(){},setAttribute(){},
+   parentElement:{},classList:{toggle(){}},add(){},replaceChildren(...options){this.options=options;this.value=options[0]?.value??'';},addEventListener(){},setAttribute(){},
    querySelector(selector){return selector==='.chart-mini'?element('mini-sim'):null;},
    showModal(){this.open=true;},close(value){this.open=false;this.returnValue=value;}
   });
@@ -53,7 +53,7 @@ async function runModeMemoryUITests(source) {
   physical_usb_supported:true,serial_ports:['/dev/ttyUSB0'],memories:{4:simCurve},version:'test'};
  const physical={...simulator,mode:'physical',mode_generation:1,port:'/dev/ttyUSB0',pv:88,sv:88,memories:{4:physicalCurve}};
  const awaitingUSB={...physical,online:false,memory:null,state:null,step:null,pv:null,sv:null,memories:{}};
- const gridIds=['memories','control-memories'];
+ const gridIds=['memories'];
  function checkGrids(present,absent){
   for(const id of gridIds){
    const html=$(id).innerHTML;
@@ -69,13 +69,15 @@ async function runModeMemoryUITests(source) {
  }
 
  page='curves';
- profiles=[simProfile,physicalProfile];state=simulator;renderProfileList();
+ profiles=[simProfile,physicalProfile];state=simulator;renderProfileList();renderCurveSelect();
  checkGrids('Curva del simulador','Curva del programador');
  check($('program-chart').innerHTML.includes('130 °C')&&$('control-segments').innerHTML.includes('130 °C'),'Programa inicial del simulador');
  check(startsAt('mini-sim',34),'PV inicial confirmada en la biblioteca');
  const savedLibrary=$('profile-list').innerHTML;
 
- $('run-memory').value='4';
+ check($('control-curve').options.map(o=>o.value).join(',')===',sim,physical','Ofrece toda la biblioteca incluso si todavía no está cargada');
+ $('control-curve').value='physical';$('control-curve').onchange();
+ check($('program-chart').innerHTML.includes('780 °C')&&$('program-title').textContent==='Curva del programador','Previsualiza una curva sin cargarla');
  openLoad(simProfile);
  windowPointer('pointerdown',$('connection-mode'));
  const pollBeforeSwitch=request('/api/state');
@@ -87,7 +89,7 @@ async function runModeMemoryUITests(source) {
  await stalePoll;
  check($('connection-mode').value==='/dev/ttyUSB0','Una lectura anterior no deshace el cambio de origen');
  checkGrids('Esperando lectura','Curva del simulador');
- check($('run-memory').value==='','Se borra la memoria seleccionada del otro origen');
+ check($('control-curve').value==='','Se borra la selección de arranque del otro origen');
  check(!$('load-dialog').open,'Se cierra la carga de memoria del origen anterior');
  check(!$('program-title').textContent.includes('Curva del simulador'),'Se retira el título anterior mientras se lee USB');
  check(!$('program-summary').textContent.includes('130 °C'),'Se retira el resumen anterior mientras se lee USB');
@@ -164,10 +166,23 @@ async function runModeMemoryUITests(source) {
  await $('run').onclick();
  check($('state-text').textContent==='PARADO'&&$('run').textContent==='▶ Iniciar','OK devuelve el panel a reposo');
  check(!$('program-chart').innerHTML.includes('stroke="#11a77c"')&&!rowClasses.get('segment-completed'),'Gráfica y tramo recuperan los colores habituales');
- return 'Cambios de modo, referencia de C01 y confirmación de fin verificados';`;
+ let sent,dialogCount=0,confirmation='';
+ command=async(operation,payload)=>{sent={operation,payload};};
+ confirmAction=async(title,message)=>{confirmation=message;return true;};
+ scheduleDialogChoice=async()=>{dialogCount++;return 'continue';};
+ $('control-curve').value='physical';
+ await prepareFiring();
+ check(sent.operation==='run_library'&&sent.payload.memory===4&&dialogCount===0,'Reutiliza la curva coincidente sin pedir destino');
+ $('control-curve').value='sim';
+ await prepareFiring();
+ check(sent.payload.profile_id==='sim'&&sent.payload.expected_memory===physicalCurve&&dialogCount===1,
+ 'Pide destino y conserva el programa mostrado para verificarlo antes de escribir');
+ check(confirmation.includes('Se sustituirá')&&confirmation.includes('Curva del programador'),'Advierte qué programa se sustituirá');
+ return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  const stubs={
   document,window,sessionStorage,fetch,request,calls,rowClasses,
   windowPointer:(type,target)=>listeners.get(type)?.({target}),
+  FormData:class{get(){return '4';}},
   AbortController:class{constructor(){this.signal={};}abort(){}},
   ResizeObserver:class{observe(){}},
   Option:class{constructor(text,value){this.text=text;this.value=value;}},

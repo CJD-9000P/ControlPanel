@@ -6,7 +6,7 @@ Abre la dirección que indique el instalador. En el equipo Linux suele ser `http
 
 1. En la dirección raíz comprueba el selector **Conexión**. El simulador sirve para ensayar. Para el CJD‑9000P físico, selecciona el puerto del adaptador [RS485–USB](MODBUS_USB.md) y espera a que se confirme la comunicación.
 2. En **Mis curvas**, crea o importa una curva y guárdala en la biblioteca. Al cargarla, revisa el programa que contiene cada memoria y elige cuál quieres sustituir. Cargar la memoria y arrancar la cocción son acciones separadas.
-3. En **Control del horno**, selecciona la memoria, revisa el programa y elige el inicio inmediato o programado. Comprueba la temperatura real (PV), la consigna (SV), el tramo y los avisos de comunicación. El panel comprueba las órdenes por relectura del programador.
+3. En **Control del horno**, selecciona una curva de la biblioteca, revisa el programa y elige el inicio inmediato o programado. Si el programa ya está cargado, se utiliza la memoria coincidente. Si hace falta cargarlo, el panel pide elegir y confirmar el contenido que se reemplazará. En un inicio programado, se carga a la hora prevista si el destino sigue intacto. Comprueba la temperatura real (PV), la consigna (SV), el tramo y los avisos de comunicación. El panel comprueba las órdenes por relectura del programador.
 4. En **Mis cocciones**, consulta las gráficas, eventos y observaciones. Puedes comparar cocciones y exportar sus lecturas. Las ayudas de cada pantalla explican sus controles.
 
 En las gráficas de vista previa, C01 empieza en **25 °C de referencia** mientras la temperatura real está sin confirmar. En cuanto el programador confirma la PV, la vista previa usa esa lectura como inicio del primer tramo.

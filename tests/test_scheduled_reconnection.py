@@ -112,6 +112,26 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.assertEqual(self.adapter.writes, [])
         self.assertEqual(len(self.cancelled_events()), 1)
 
+    def test_library_schedule_loads_the_confirmed_curve_at_start(self):
+        self.worker._execute('cancel_start', {})
+        self.poll_and_check_schedule()
+        state = self.worker.snapshot()
+        program = [{'temperature':25,'minutes':10}] + [{'temperature':200,'minutes':0}] * 19
+        saved = self.store.save_profile({'name':'De la biblioteca','segments':program})
+        start_at = datetime.fromtimestamp(self.clock.time() + 10, timezone.utc).isoformat()
+        result = self.worker._execute('schedule_start', {
+            'memory': 4, 'profile_id':saved['id'], 'expected_program':saved['segments'],
+            'expected_memory':state['memories'][4], 'mode_generation':state['mode_generation'],
+            'start_at':start_at,
+        })
+        self.assertEqual(result['state']['scheduled_start']['profile_name'], saved['name'])
+        self.assertEqual(self.adapter.writes, [])
+        self.clock.advance(10)
+        self.poll_and_check_schedule()
+        self.assertIsNotNone(self.worker.active)
+        self.assertEqual(self.store.firing(self.worker.active)['name'], saved['name'])
+        self.assertEqual(self.worker.active_program[1:], saved['segments'][1:])
+
     def test_completed_firing_remains_visible_until_acknowledged(self):
         self.worker._execute('cancel_start', {})
         self.adapter.registers[0xCA] = 1
