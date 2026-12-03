@@ -2,7 +2,7 @@
    DOM simulado: comprueba datos y SVG; no sustituye la aceptación visual. */
 async function runHistoryUITests(source) {
  const elements=new Map(),resizes=new Map();
- function element(id){if(!elements.has(id))elements.set(id,{id,value:'',hidden:false,checked:true,disabled:false,innerHTML:'',textContent:'',dataset:{},options:[{},{}],parentElement:{},classList:{toggle(){}},add(){},replaceChildren(){},querySelector(){return null;},addEventListener(){},setAttribute(){},scrollIntoView(){},focus(){}});return elements.get(id);}
+ function element(id){if(!elements.has(id))elements.set(id,{id,value:'',hidden:false,checked:true,disabled:false,innerHTML:'',textContent:'',dataset:{},options:[{},{}],parentElement:{},classList:{toggle(){}},add(){},replaceChildren(){},querySelector(){return null;},querySelectorAll(){return [];},addEventListener(){},setAttribute(){},scrollIntoView(){},focus(){}});return elements.get(id);}
  const document={getElementById:element,querySelectorAll:()=>[],querySelector:()=>element('query')},window={addEventListener(){}};
  const sessionStorage={getItem:()=>''};
  class AbortController{constructor(){this.signal={};}abort(){}}

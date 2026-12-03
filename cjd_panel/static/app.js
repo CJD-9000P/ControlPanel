@@ -17,7 +17,10 @@ let requestedUpdate=null,lastUpdateError=null;
 let editingSchedule=null;
 let stateRequest=0;
 let pointerDown=false;
-window.addEventListener('pointerdown',()=>{pointerDown=true;},{passive:true});
+window.addEventListener('pointerdown',event=>{
+ pointerDown=true;
+ if(!$('desktop-curve-options').hidden&&!event.target.closest?.('#desktop-curve-picker'))closeCurvePicker();
+},{passive:true});
 window.addEventListener('pointerup',()=>{setTimeout(()=>{pointerDown=false;},0);},{passive:true});
 window.addEventListener('pointercancel',()=>{pointerDown=false;},{passive:true});
 let toastTimer,lastMemoryKey='',lastTableKey='',lastProfileKey='',historyListKey='';
@@ -185,10 +188,49 @@ function renderMemories(){const key=JSON.stringify([state.online,state.memory,st
 function selectedLibraryCurve(){
  return profiles.find(profile=>profile.id===$('control-curve').value);
 }
-function renderCurveSelect(){
- const select=$('control-curve'),chosen=select.value;
+function fillCurveOptions(select,chosen=''){
  select.replaceChildren(new Option('Selecciona una curva',''),...profiles.map(p=>new Option(p.name,p.id)));
  if(profiles.some(p=>p.id===chosen))select.value=chosen;
+}
+function renderCurveSelect(){
+ const select=$('control-curve');
+ fillCurveOptions(select,select.value);
+ closeCurvePicker();
+ $('desktop-curve-options').innerHTML=profiles.map(p=>
+  `<button type="button" role="option" tabindex="-1" data-curve="${escapeHTML(p.id)}" aria-selected="${p.id===select.value}">${escapeHTML(p.name)}</button>`).join('');
+ syncCurvePicker();
+}
+function syncCurvePicker(){
+ const select=$('control-curve'),button=$('desktop-curve-button');
+ const text=selectedLibraryCurve()?.name??'Selecciona una curva';
+ if($('desktop-curve-value').dataset.curve!==select.value||$('desktop-curve-value').textContent!==text){
+  $('desktop-curve-value').dataset.curve=select.value;
+  $('desktop-curve-value').textContent=text;
+  for(const option of $('desktop-curve-options').querySelectorAll('[data-curve]')){
+   option.setAttribute('aria-selected',String(option.dataset.curve===select.value));
+  }
+ }
+ button.disabled=select.disabled;
+ if(button.disabled||$('control-library').hidden)closeCurvePicker();
+}
+function closeCurvePicker(restoreFocus=false){
+ $('desktop-curve-options').hidden=true;
+ const button=$('desktop-curve-button');
+ button.setAttribute('aria-expanded','false');
+ if(restoreFocus)button.focus({preventScroll:true});
+}
+function openCurvePicker(preferLast=false){
+ const button=$('desktop-curve-button'),list=$('desktop-curve-options');
+ if(button.disabled)return;
+ if(button.getBoundingClientRect().top<Math.min(240,window.innerHeight*0.42)+12){
+  button.scrollIntoView({block:'center'});
+ }
+ list.style.setProperty('--curve-list-space',Math.max(40,button.getBoundingClientRect().top-12)+'px');
+ list.hidden=false;
+ button.setAttribute('aria-expanded','true');
+ const initial=list.querySelector('[aria-selected="true"]')||(preferLast?list.lastElementChild:list.firstElementChild);
+ initial?.focus({preventScroll:true});
+ initial?.scrollIntoView({block:'nearest'});
 }
 function connectionPortLabel(port,index=(state.serial_ports||[]).indexOf(port)){
  if(/^\/dev\/tty(?:USB|ACM)\d+$/.test(port))return port.slice('/dev/'.length);
@@ -316,7 +358,7 @@ function renderState(){
   $('control-curve').value='';
   journey={memory:null,step:0,fraction:0,active:null};
   lastMemoryKey=lastTableKey='';
-  for(const id of ['load-dialog','schedule-firing-dialog','manage-schedule-dialog']){
+  for(const id of ['load-dialog','start-curve-dialog','schedule-firing-dialog','manage-schedule-dialog']){
    const dialog=$(id);
    if(dialog.open)dialog.close('cancel');
   }
@@ -362,6 +404,7 @@ function renderState(){
  }
  $('control-library').hidden=[1,2].includes(state.state)||!!completion||!!scheduled;
  $('control-curve').disabled=busy||!profiles.length;
+ syncCurvePicker();
  $('control-curve-help').textContent=profiles.length?'Elige una curva para revisar su programa antes de iniciar.':'Guarda una curva en Mis curvas para iniciar una cocción.';
  $('run').textContent=completion?'OK':'▶ Iniciar';
  $('run').disabled=completion?busy||!!state.server_unavailable:scheduleLocked||!profiles.length;
@@ -625,6 +668,7 @@ const pages=['control','curves','history',...helpPages];
 async function navigate(next){if(next===page||savingProfile)return;if(dirty&&!await confirmAction('¿Salir del editor?','Los cambios de la curva sin guardar se perderán.'))return;if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
  dirty=false;firingDirty=false;if(!$('editor-view').hidden){$('editor-view').hidden=true;$('curves-list-view').hidden=false;}
  if(page==='history')detailRequest++;
+ closeCurvePicker();
  page=next;
  for(const name of pages)$('page-'+name).hidden=name!==page;
  $('help-pages').hidden=!helpPages.includes(page);
@@ -895,7 +939,47 @@ $('connection-mode').onchange=safe(async()=>{
 $('connection-prompt-dialog').addEventListener('cancel',event=>event.preventDefault());
 $('connection-prompt-keep').onclick=safe(()=>respondConnectionPrompt('keep'));
 $('connection-prompt-switch').onclick=safe(()=>respondConnectionPrompt('switch'));
-$('control-curve').onchange=renderProgram;
+$('control-curve').onchange=()=>{syncCurvePicker();renderProgram();};
+$('control-curve-label').onclick=event=>{
+ const button=$('desktop-curve-button');
+ if(button.getClientRects().length){event.preventDefault();button.focus();}
+};
+$('desktop-curve-button').onclick=()=>{
+ if($('desktop-curve-options').hidden)openCurvePicker();
+ else closeCurvePicker(true);
+};
+$('desktop-curve-options').onclick=event=>{
+ const option=event.target.closest('[data-curve]');
+ if(!option)return;
+ $('control-curve').value=option.dataset.curve;
+ closeCurvePicker(true);
+ $('control-curve').onchange();
+};
+$('desktop-curve-picker').onkeydown=event=>{
+ const list=$('desktop-curve-options');
+ if(list.hidden&&['ArrowUp','ArrowDown'].includes(event.key)){
+  event.preventDefault();
+  openCurvePicker(event.key==='ArrowUp');
+ }else if(!list.hidden&&event.key==='Escape'){
+  event.preventDefault();
+  closeCurvePicker(true);
+ }else if(!list.hidden&&['Enter',' '].includes(event.key)&&list.contains(event.target)){
+  event.preventDefault();
+  event.target.click();
+ }else if(!list.hidden&&['ArrowUp','ArrowDown','Home','End'].includes(event.key)){
+  event.preventDefault();
+  const options=Array.from(list.children),current=options.indexOf(document.activeElement);
+  const index=event.key==='Home'?0:event.key==='End'?options.length-1:
+   Math.max(0,Math.min(options.length-1,current+(event.key==='ArrowUp'?-1:1)));
+  options[index]?.focus();
+ }
+};
+$('desktop-curve-picker').onfocusout=event=>{
+ if(!$('desktop-curve-picker').contains(event.relatedTarget))closeCurvePicker();
+};
+window.addEventListener('resize',()=>{
+ if(!$('desktop-curve-options').hidden)closeCurvePicker();
+});
 for(const [id,limit] of [['start-hour',24],['start-minute',60]]){
  for(let i=0;i<limit;i++){
   const value=String(i).padStart(2,'0');
@@ -903,6 +987,8 @@ for(const [id,limit] of [['start-hour',24],['start-minute',60]]){
  }
 }
 $('start-date').onchange=renderState;
+const startCurveDialog=$('start-curve-dialog');
+$('cancel-start-curve').onclick=()=>startCurveDialog.close('cancel');
 const scheduleFiringDialog=$('schedule-firing-dialog');
 $('cancel-schedule-firing').onclick=()=>scheduleFiringDialog.close('cancel');
 const manageScheduleDialog=$('manage-schedule-dialog');
@@ -960,13 +1046,17 @@ $('cancel-start').onclick=safe(async()=>{
 async function prepareFiring(){
  const modeKey=lastModeKey;
  const available=()=>!$('run').disabled&&!state.completed_firing&&lastModeKey===modeKey;
- if(!available())return;
+ if(!available()||startCurveDialog.open)return;
 
- const curve=selectedLibraryCurve();
+ let curve=selectedLibraryCurve();
  if(!curve){
-  $('control-curve').focus();
-  toast('Selecciona una curva de la biblioteca.');
-  return;
+  const select=$('start-curve');
+  fillCurveOptions(select);
+  if(await scheduleDialogChoice(startCurveDialog)!=='continue'||!available())return;
+  $('control-curve').value=select.value;
+  curve=selectedLibraryCurve();
+  if(!curve)return;
+  $('control-curve').onchange();
  }
  const memories=state.memories||{};
  const matching=Object.keys(memories).map(Number).filter(id=>sameProgram(curve.segments,memories[id]));

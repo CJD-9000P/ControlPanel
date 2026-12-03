@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.43
+## 0.7.44
+
+- En escritorio, el selector de curvas de Control del horno se abre sobre el seguimiento de la cocción y deja visible la gráfica.
+- Al pulsar Iniciar sin selección, el panel abre una ventana con todas las curvas de la biblioteca.
+
+## 0.7.43 — referencia histórica, sustituida
 
 - En reposo, Control del horno espera a que se seleccione una curva para mostrar la gráfica, los indicadores y la tabla del programa.
 

@@ -8,7 +8,7 @@ async function runModeMemoryUITests(source) {
    value:'',hidden:id==='editor-view',open:false,innerHTML:'',textContent:'',dataset:{},
    clientWidth:id==='program-chart'||id.startsWith('mini-')?320:0,
    parentElement:{},classList:{toggle(){}},add(){},replaceChildren(...options){this.options=options;this.value=options[0]?.value??'';},addEventListener(){},setAttribute(){},
-   querySelector(selector){return selector==='.chart-mini'?element('mini-sim'):null;},
+   querySelector(selector){return selector==='.chart-mini'?element('mini-sim'):null;},querySelectorAll(){return [];},
    showModal(){this.open=true;},close(value){this.open=false;this.returnValue=value;}
   });
   return elements.get(id);
@@ -196,6 +196,22 @@ async function runModeMemoryUITests(source) {
  chooseFiringTime=async()=>new Date(2099,11,5,10,0);
  await prepareFiring();
  check(sent.operation==='schedule_start'&&sent.payload.memory===4,'La programación usa la misma memoria de destino');
+
+ $('control-curve').value='';
+ sent=null;
+ scheduleDialogChoice=async dialog=>{
+  check(dialog===$('start-curve-dialog'),'Iniciar sin selección abre la ventana de curvas');
+  check($('start-curve').options.map(o=>o.value).join(',')===',sim,physical','La ventana ofrece toda la biblioteca');
+  return 'cancel';
+ };
+ await $('run').onclick();
+ check(!sent&&!$('control-curve').value,'Cancelar deja la selección vacía y no envía una orden');
+
+ confirmAction=async()=>true;
+ scheduleDialogChoice=async()=>{$('start-curve').value='sim';return 'continue';};
+ await $('run').onclick();
+ check($('control-curve').value==='sim'&&sent.operation==='run_library'&&sent.payload.memory===4,
+ 'La elección de la ventana se refleja en Control y continúa al arranque');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  const stubs={
   document,window,sessionStorage,fetch,request,calls,rowClasses,
