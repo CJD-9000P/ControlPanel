@@ -40,6 +40,7 @@ class Worker:
         self.recent = deque(maxlen=600)
         self.segment_run_seconds = {}
         self.completed_memory = None
+        self.completed_firing = None
         self.active = None
         self.active_program = None
         self.command_origin = "app"
@@ -109,6 +110,7 @@ class Worker:
             if not compact:
                 result.update(recent=copy.deepcopy(list(self.recent)),
                               active_program=copy.deepcopy(self.active_program),
+                              completed_firing=copy.deepcopy(self.completed_firing),
                               segment_run_seconds=copy.deepcopy(self.segment_run_seconds),
                               connection_prompt=copy.deepcopy(
                                   self._connection_prompt if self._can_show_connection_prompt() else None))
@@ -125,7 +127,7 @@ class Worker:
                           serial_ports=self.serial_ports() if self.serial_ports and not compact else [])
             pending = time.monotonic() < self.update_until
             result.update(update_pending=pending, update_idle=(
-                result['online'] and result.get('state') == 0 and self.active is None
+                result['online'] and result.get('state') == 0 and self.active is None and self.completed_firing is None
                 and not self._schedules and not pending
             ))
             if not compact:
@@ -195,7 +197,7 @@ class Worker:
         self.offline_reported = True
 
     def _can_show_connection_prompt(self):
-        if self.active or self.scheduled is not None or time.monotonic() < self.update_until:
+        if self.active or self.completed_firing is not None or self.scheduled is not None or time.monotonic() < self.update_until:
             return False
         if self.mode == 'simulator':
             return self.state.get('online') and self.state.get('state') == 0
@@ -370,6 +372,7 @@ class Worker:
             if s["state"] in (1, 2) and not self.active:
                 self.segment_run_seconds.clear()
                 self.completed_memory = None
+                self.completed_firing = None
                 self.active = self.store.start(name or f"Memoria {memory}", memory, memories[memory], origin, mode=self.mode)
                 self.active_program = copy.deepcopy(memories[memory])
                 self.store.event("started", origin, "Cocción observada y registrada.", self.active)
@@ -394,9 +397,14 @@ class Worker:
                     completed = getattr(self.adapter, "program_completed", None)
                     if previous.get("memory") == memory and (
                             s["step"] == 20 or (completed and completed(
-                                sum(segment["minutes"] for segment in memories[memory])))):
-                        self.completed_memory = memory
+                                sum(segment["minutes"] for segment in self.active_program)))):
+                        completion = {"id": self.active, "memory": memory, "program": self.active_program}
+                    else:
+                        completion = None
                     self.store.finish(self.active)
+                    if completion is not None:
+                        self.completed_memory = memory
+                        self.completed_firing = completion
                     self.active = None
                     self.active_program = None
             self.previous = s["state"]
@@ -579,6 +587,7 @@ class Worker:
             self.recent.clear()
             self.segment_run_seconds.clear()
             self.completed_memory = None
+            self.completed_firing = None
             self.previous = self.last_success = None
             self.offline_reported = False
             self._connection_prompt = None
@@ -615,6 +624,12 @@ class Worker:
             return None
         if time.monotonic() < self.update_until and operation not in ('read', 'stop'):
             raise ValueError('Actualización del programa en curso.')
+        if operation == 'acknowledge_finish':
+            with self.lock:
+                if self.completed_firing is None or self.completed_firing['id'] != data.get('firing_id'):
+                    raise ValueError('El aviso de fin de cocción ha cambiado.')
+                self.completed_firing = None
+            return {"message": "Fin de cocción confirmado.", "state": self.snapshot()}
         if operation == 'cancel_start':
             if 'schedule_id' in data and (self.scheduled is None or self.scheduled['id'] != data['schedule_id']):
                 raise ValueError('La programación ha cambiado. Consulta la hora actual antes de cancelarla.')

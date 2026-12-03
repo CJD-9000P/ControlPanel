@@ -19,6 +19,7 @@ window.addEventListener('pointercancel',()=>{pointerDown=false;},{passive:true})
 let toastTimer,lastControlMemoryKey='',lastMemoryKey='',lastTableKey='',lastProfileKey='',historyListKey='';
 let segmentClock=null;
 let journey={memory:null,step:0,fraction:0,active:null},lastState=null,lastModeKey=null;
+let lastCompletion=null;
 let answeredConnectionPrompt=null;
 const connectionPromptReasons={
  usb_missing:'No se detecta el adaptador RS485‑USB. Comprueba que esté conectado al equipo Linux.',
@@ -153,7 +154,7 @@ function memoryOptions(ids, field){
 function memoryMarkup(control=false){
  return Object.entries(state.memories||{}).map(([id,segments])=>{
   const chosen=control&&$('run-memory').value===id;
-  const disabled=busy||!state.online||control&&state.state!==0;
+  const disabled=busy||!state.online||control&&(state.state!==0||!!state.completed_firing);
   const matching=state.online?matches(segments):[];
   const name=state.online?matchLabel(matching):'Sin lectura confirmada';
   const summary=state.online?metrics(segments):'';
@@ -173,7 +174,7 @@ function memoryMarkup(control=false){
   </button>`;
  }).join('')||'<p class="helper">Esperando lectura de memorias.</p>';
 }
-function renderMemories(){const key=JSON.stringify([state.online,state.memory,state.memories,busy,profiles.map(p=>[p.id,p.name,p.updated_at])]);if(key!==lastMemoryKey&&!pointerDown){$('memories').innerHTML=memoryMarkup();lastMemoryKey=key;}const controlKey=key+'|'+state.state+'|'+$('run-memory').value+'|'+busy;if(controlKey!==lastControlMemoryKey&&!pointerDown){$('control-memories').innerHTML=memoryMarkup(true);lastControlMemoryKey=controlKey;}}
+function renderMemories(){const key=JSON.stringify([state.online,state.memory,state.memories,busy,profiles.map(p=>[p.id,p.name,p.updated_at])]);if(key!==lastMemoryKey&&!pointerDown){$('memories').innerHTML=memoryMarkup();lastMemoryKey=key;}const controlKey=key+'|'+state.state+'|'+$('run-memory').value+'|'+busy+'|'+lastCompletion;if(controlKey!==lastControlMemoryKey&&!pointerDown){$('control-memories').innerHTML=memoryMarkup(true);lastControlMemoryKey=controlKey;}}
 function connectionPortLabel(port,index=(state.serial_ports||[]).indexOf(port)){
  if(/^\/dev\/tty(?:USB|ACM)\d+$/.test(port))return port.slice('/dev/'.length);
  return index<0?'USB':`USB ${index+1}`;
@@ -283,7 +284,8 @@ function renderState(){
  }
  connectionMode.value=selectedPort||'simulator';
  connectionMode.title=selectedPort||'Seleccionar conexión';
- connectionMode.disabled=busy||!!state.server_unavailable||!state.physical_usb_supported||!!state.active_firing||[1,2].includes(state.state);
+ const completion=state.completed_firing;
+ connectionMode.disabled=busy||!!state.server_unavailable||!state.physical_usb_supported||!!completion||!!state.active_firing||[1,2].includes(state.state);
  $('mode-label').textContent=physical?'':'SIMULADOR AISLADO';$('mode-label').hidden=physical;
  $('mode-description').parentElement.hidden=physical;
  document.querySelectorAll('[data-sim]').forEach(b=>b.disabled=busy||physical);
@@ -300,20 +302,25 @@ function renderState(){
   }
  }
  lastModeKey=modeKey;
+ if(lastCompletion&&!completion){
+  journey={memory:null,step:0,fraction:0,active:null};
+  $('run-memory').value='';
+ }
+ lastCompletion=completion?.id??null;
  $('memory-inventory-title').textContent=physical?'Memorias en el programador':'Memorias del simulador';
  $('version').textContent=state.version?'v'+state.version:'';
  for(const id of ['pv','sv'])$(id).textContent=online?state[id]:'—';
  const scheduled=state.scheduled_start;
  const pendingStart=online&&state.state===0&&!!scheduled;
  const label=online?['PARADO','FUNCIONANDO','PAUSADO'][state.state]:'SIN COMUNICACIÓN';
- $('state-text').textContent=pendingStart?'INICIO PROGRAMADO':label;
+ $('state-text').textContent=completion?'FINALIZADO':pendingStart?'INICIO PROGRAMADO':label;
  const stateClass=online?({0:'stopped',1:'running',2:'paused'}[state.state]||''):'';
- $('programmer-state').className='metric state-metric '+(pendingStart?'scheduled':stateClass);
+ $('programmer-state').className='metric state-metric '+(completion?'finished':pendingStart?'scheduled':stateClass);
  $('step').textContent=online?(state.step<=19?`${state.step} / 19`:'C20 · fin'):'—';$('updated').textContent=state.timestamp?'Lectura '+date(state.timestamp):'Esperando sincronización';
  $('connection-error').hidden=online;$('connection-error').textContent=state.error||'Esperando respuesta.';
  if(online&&state.state===0&&lastState!==null&&lastState!==0)$('run-memory').value='';
  if(online)lastState=state.state;
- const scheduleLocked=busy||!online||state.state!==0||!!scheduled;
+ const scheduleLocked=busy||!online||state.state!==0||!!scheduled||!!completion;
  const editingLocked=busy||!!state.server_unavailable||scheduled?.id!==editingSchedule?.id;
  const timeLocked=editingSchedule?editingLocked:scheduleLocked;
  $('start-date').disabled=timeLocked;
@@ -332,8 +339,10 @@ function renderState(){
   $('start-summary').textContent=`${scheduleSourceLabel(source,ports)} · Memoria ${scheduled.memory} · ${scheduleDisplayTime(scheduled.start_at)}`;
   $('start-countdown').textContent=`Faltan ${Math.floor(minutes/60)} h ${minutes%60} min${waiting}`;
  }
- $('run-memory').disabled=busy||!online||state.state!==0;
- $('run').disabled=scheduleLocked;$('pause').disabled=busy||!online||state.state!==1;$('resume').disabled=busy||!online||state.state!==2;$('stop').disabled=busy||!online||state.state===0;
+ $('run-memory').disabled=busy||!online||state.state!==0||!!completion;
+ $('run').textContent=completion?'OK':'▶ Iniciar';
+ $('run').disabled=completion?busy||!!state.server_unavailable:scheduleLocked;
+ $('pause').disabled=busy||!online||state.state!==1;$('resume').disabled=busy||!online||state.state!==2;$('stop').disabled=busy||!online||state.state===0;
  $('control-memories').hidden=[1,2].includes(state.state);$('memory-choice-help').hidden=[1,2].includes(state.state);
  renderMemories();renderProgram();renderSegmentTime();
  if(page==='curves'&&!$('curves-list-view').hidden)drawProfileCharts();
@@ -387,8 +396,9 @@ function renderProgram(){
  const previous = journey;
  const running=[1,2].includes(state.state);
  const active=state.online&&running;
- const memory=running?state.memory:Number($('run-memory').value)||state.memory;
- const source=state.memories?.[memory];
+ const completion=state.completed_firing;
+ const memory=completion?.memory??(running?state.memory:Number($('run-memory').value)||state.memory);
+ const source=completion?.program??state.memories?.[memory];
  if(!source){
   $('program-title').textContent='Programa de la memoria';
   $('program-summary').textContent='Esperando lectura de memorias.';
@@ -400,9 +410,8 @@ function renderProgram(){
   return;
  }
  const sameJourney=journey.memory===memory;
- const finished=state.completed_memory===memory;
- const completed=state.online&&!active&&finished;
- const observed=running||finished||sameJourney;
+ const completed=!!completion;
+ const observed=running||completed||sameJourney;
  const segments=observed?source:previewSegments(source);
  const points=curvePoints(segments);const m=matches(source);
  $('program-title').textContent=`Memoria ${memory}${m.length?' · '+matchLabel(m):''}`;
@@ -895,7 +904,7 @@ $('cancel-start').onclick=safe(async()=>{
 async function prepareFiring(){
 
  const modeKey=lastModeKey;
- const isAvailable=()=>!$('run').disabled&&lastModeKey===modeKey;
+ const isAvailable=()=>!$('run').disabled&&!state.completed_firing&&lastModeKey===modeKey;
  if(!isAvailable()||startMemoryDialog.open)return;
  let memory=Number($('run-memory').value);
  if(![1,2,3,4].includes(memory)){
@@ -932,7 +941,12 @@ async function prepareFiring(){
  }
  await command('run',{memory});
 }
-$('run').onclick=safe(prepareFiring);
+$('run').onclick=safe(async()=>{
+ if($('run').disabled)return;
+ const completion=state.completed_firing;
+ if(completion){await command('acknowledge_finish',{firing_id:completion.id});return;}
+ await prepareFiring();
+});
 $('pause').onclick=safe(()=>command('pause'));$('resume').onclick=safe(()=>command('resume'));
 $('stop').onclick=safe(async()=>{if(await confirmAction('Parar la cocción','Se enviara la orden que detiene la cocción, ¿esta segur@?'))await command('stop');});
 $('new-profile').onclick=safe(()=>editProfile({name:'',notes:'',segments:Array.from({length:20},(_,i)=>({temperature:i?100:state.online?state.pv:0,minutes:i===0?10:0}))}));

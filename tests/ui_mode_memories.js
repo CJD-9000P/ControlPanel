@@ -13,10 +13,16 @@ async function runModeMemoryUITests(source) {
   });
   return elements.get(id);
  }
+ const rowClasses=new Map();
+ const row={dataset:{controlStep:'1'},querySelector:()=>({}),setAttribute(){},removeAttribute(){},
+  classList:{toggle:(name,active)=>rowClasses.set(name,active)}};
  const document={
   getElementById:element,
   querySelector(selector){return ['.topbar','.brand'].includes(selector)?element(selector):null;},
-  querySelectorAll(selector){return selector==='dialog[open]'?[...elements.values()].filter(e=>e.open):[];}
+  querySelectorAll(selector){
+   if(selector==='[data-control-step]')return [row];
+   return selector==='dialog[open]'?[...elements.values()].filter(e=>e.open):[];
+  }
  };
  const window={addEventListener(type,listener){listeners.set(type,listener);}};
  const sessionStorage={getItem:()=>''};
@@ -146,9 +152,19 @@ async function runModeMemoryUITests(source) {
  await receiveState({...physical,port:stablePort,serial_ports:[stablePort],scheduled_start:scheduled});
  check(!$('scheduled-start').hidden&&$('start-summary').textContent.includes('USB 1 · Memoria 4')&&$('start-summary').textContent.endsWith('00:00'),'Fecha y hora en el resumen de programación');
  check(!$('start-summary').textContent.includes('/dev/')&&$('start-countdown').textContent.startsWith('Faltan'),'Resumen corto y cuenta atrás en su propia línea');
- return 'Cambios de modo y referencia de C01 verificados en Control y Mis curvas';`;
+ const completion={id:'ensayo',memory:4,program:physicalCurve};
+ await receiveState(running);
+ await receiveState({...physical,step:20,completed_memory:4,completed_firing:completion});
+ check($('state-text').textContent==='FINALIZADO'&&$('run').textContent==='OK'&&!$('run').disabled,'Fin confirmado con botón OK');
+ check($('program-chart').innerHTML.includes('stroke="#11a77c"')&&rowClasses.get('segment-completed'),'Gráfica y tramo en verde');
+ request('/api/commands').resolve({state:physical,message:'Fin de cocción confirmado.'});
+ request('/api/state').resolve(physical);
+ await $('run').onclick();
+ check($('state-text').textContent==='PARADO'&&$('run').textContent==='▶ Iniciar','OK devuelve el panel a reposo');
+ check(!$('program-chart').innerHTML.includes('stroke="#11a77c"')&&!rowClasses.get('segment-completed'),'Gráfica y tramo recuperan los colores habituales');
+ return 'Cambios de modo, referencia de C01 y confirmación de fin verificados';`;
  const stubs={
-  document,window,sessionStorage,fetch,request,calls,
+  document,window,sessionStorage,fetch,request,calls,rowClasses,
   windowPointer:(type,target)=>listeners.get(type)?.({target}),
   AbortController:class{constructor(){this.signal={};}abort(){}},
   ResizeObserver:class{observe(){}},

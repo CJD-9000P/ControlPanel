@@ -112,6 +112,36 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.assertEqual(self.adapter.writes, [])
         self.assertEqual(len(self.cancelled_events()), 1)
 
+    def test_completed_firing_remains_visible_until_acknowledged(self):
+        self.worker._execute('cancel_start', {})
+        self.adapter.registers[0xCA] = 1
+        self.poll_and_check_schedule()
+        started = self.worker.snapshot()
+        self.assertIsNotNone(started['active_firing'])
+        self.adapter.registers.update({0xC9: 20, 0xCA: 0})
+        self.poll_and_check_schedule()
+        self.poll_and_check_schedule()
+
+        finished = self.worker.snapshot()
+        self.assertEqual(finished['state'], 0)
+        self.assertEqual(finished['completed_firing'], {
+            'id': started['active_firing'], 'memory': 1, 'program': started['active_program'],
+        })
+        with self.assertRaises(ValueError):
+            self.worker._execute('acknowledge_finish', {'firing_id': 'anterior'})
+        confirmed = self.worker._execute('acknowledge_finish', {'firing_id': started['active_firing']})
+        self.assertIsNone(confirmed['state']['completed_firing'])
+        self.assertEqual(confirmed['state']['completed_memory'], 1)
+        self.assertEqual(self.adapter.writes, [])
+
+    def test_stopping_before_the_end_does_not_create_completion(self):
+        self.worker._execute('cancel_start', {})
+        self.adapter.registers[0xCA] = 1
+        self.poll_and_check_schedule()
+        self.adapter.registers[0xCA] = 0
+        self.poll_and_check_schedule()
+        self.assertIsNone(self.worker.snapshot()['completed_firing'])
+
     def test_keeps_schedule_and_sends_one_run_after_recovery_before_due(self):
         self.clock.advance(15)
         self.lose_connection()

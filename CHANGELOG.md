@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.36
+## 0.7.37
+
+- Control del horno muestra **Finalizado** al completarse la cocción y conserva en verde la gráfica y los tramos. El botón **OK** vuelve a la vista en reposo.
+
+## 0.7.36 — referencia histórica, sustituida
 
 - El aviso de avance explica que usa la temperatura objetivo en rampas y el contador de minutos en mesetas.
 

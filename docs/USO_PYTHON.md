@@ -23,6 +23,8 @@ El panel conserva cada programación en el simulador o en el puerto USB que eleg
 
 El programador conserva el control del horno. La tabla distingue los **minutos programados** del **tiempo real observado** en marcha. Los intervalos sin observación y las pausas no cuentan como tiempo confirmado. La hora de Actividad reciente se presenta en la zona horaria del dispositivo.
 
+Al completar una cocción, **Control del horno** muestra **Finalizado** y mantiene en verde la gráfica y los tramos del programa. Pulsa **OK** para volver a **Parado** y recuperar los colores habituales.
+
 La tabla de tramos expresa el tiempo real en minutos y añade los segundos restantes cuando los hay. Puedes ocultar y volver a mostrar **Actividad reciente** desde su cabecera.
 
 En **Mis cocciones**, la gráfica de desviación PV − SV ajusta su escala al tiempo registrado y redondea el límite a una marca de tiempo legible. La gráfica superior puede abarcar el programa original completo si está marcado. Al comparar cocciones, la desviación usa la duración registrada más larga de la selección.
