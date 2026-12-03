@@ -375,10 +375,11 @@ function renderSegmentTime(){
  caption.textContent=`${fmt(percent,0)} % · segundos estimados`;
  progress.setAttribute('aria-valuetext',total>0?caption.textContent:'Sin duración programada');
 }
-function shortDuration(seconds){
+function segmentDuration(seconds){
  if(seconds>0&&seconds<1)return '<1 s';
- const total=Math.floor(seconds), hours=Math.floor(total/3600), minutes=Math.floor(total%3600/60);
- return [hours?hours+' h':'',hours||minutes?minutes+' min':'',total%60+' s'].filter(Boolean).join(' ');
+ const total=Math.floor(seconds),minutes=Math.floor(total/60),remaining=total%60;
+ if(!minutes)return `${remaining} s`;
+ return `${minutes} min${remaining?' '+remaining+' s':''}`;
 }
 let programFrame = 0;
 function renderProgram(){
@@ -444,7 +445,7 @@ function renderProgram(){
  const initial=document.querySelector('[data-control-start="0"]');if(initial)initial.textContent=fmt(segments[0].temperature,0);
  document.querySelectorAll('[data-control-step]').forEach(row=>{const n=Number(row.dataset.controlStep);
   const elapsed=state.segment_run_seconds?.[memory]?.[n];
-  row.querySelector('[data-run-duration]').textContent=Number.isFinite(elapsed)?shortDuration(elapsed):'—';
+  row.querySelector('[data-run-duration]').textContent=Number.isFinite(elapsed)?segmentDuration(elapsed):'—';
   row.classList.toggle('segment-active',active&&n===rawStep);
   row.classList.toggle('segment-completed',completed?source[n-1].minutes>0:state.online&&journey.memory===memory&&n<journey.step);
   if(active&&n===rawStep)row.setAttribute('aria-current','step');else row.removeAttribute('aria-current');});
@@ -515,7 +516,7 @@ async function refresh({events=true}={}){
  if(request!==stateRequest)return;
  state=next;
  renderState();
- if(events&&page==='control'){try{
+ if(events&&page==='control'&&!$('activity-content').hidden){try{
   const latest=await api('events');
   if(!activity.length)moreActivity=latest.length===eventBatchSize;
   mergeActivity(latest);
@@ -956,7 +957,7 @@ $('delete-selected').onclick=safe(async()=>{
  if(!await confirmAction(`Eliminar ${ids.length} cocciones seleccionadas`,`Se eliminarán sus lecturas, eventos y observaciones.${firingDirty?' Se perderán las observaciones sin guardar.':''}`))return;
  let deleted=0;try{for(const id of ids){await api('firings/'+id,{method:'DELETE'});selectedFirings.delete(id);deleted++;if(details.some(f=>f.id===id)){details=[];detailID=null;firingDirty=false;$('history-detail').hidden=true;}}}catch(e){throw Error(`Eliminadas ${deleted} de ${ids.length}. ${e.message}`);}finally{await loadHistory();}toast(`Eliminadas ${deleted} cocciones.`);
 });
-for(const [button,target,label] of [['toggle-program-chart','program-chart-panel','gráfica'],['toggle-program-table','program-table','tabla']])$(button).onclick=()=>{const el=$(target);el.hidden=!el.hidden;$(button).textContent=(el.hidden?'Mostrar ':'Ocultar ')+label;$(button).setAttribute('aria-expanded',String(!el.hidden));};
+for(const [button,target,label] of [['toggle-program-chart','program-chart-panel','gráfica'],['toggle-program-table','program-table','tabla'],['toggle-activity','activity-content','actividad reciente']])$(button).onclick=()=>{const el=$(target);el.hidden=!el.hidden;$(button).textContent=(el.hidden?'Mostrar ':'Ocultar ')+label;$(button).setAttribute('aria-expanded',String(!el.hidden));};
 $('clear-selection').onclick=()=>{selectedFirings.clear();renderHistory();};
 for(const id of ['show-sv','show-deviation','show-program','show-segments','show-events'])$(id).onchange=renderHistoryChart;
 $('export-firing').onclick=safe(()=>download('firings/'+detailID+'/csv','coccion-'+detailID+'.csv'));

@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.34
+## 0.7.35
+
+- Actividad reciente se puede ocultar y volver a mostrar. La tabla de tramos expresa la duración real en minutos, con los segundos restantes cuando los hay.
+
+## 0.7.34 — referencia histórica, sustituida
 
 - Mis curvas conserva la C01 registrada al arrancar en las curvas que coinciden con la cocción activa. Las demás muestran 25 °C de referencia mientras dure la cocción.
 

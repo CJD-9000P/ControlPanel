@@ -6,8 +6,11 @@ async function runHistoryUITests(source) {
  const document={getElementById:element,querySelectorAll:()=>[],querySelector:()=>element('query')},window={addEventListener(){}};
  const sessionStorage={getItem:()=>''};
  class AbortController{constructor(){this.signal={};}abort(){}}
- let responseData=null,failEvents=false;
- async function fetch(path){if(failEvents&&path.endsWith('/events'))throw Error('Eventos no disponibles');return {ok:true,status:200,json:async()=>responseData};}
+ let responseData=null,failEvents=false,activityRequests=0;
+ async function fetch(path){
+  if(path.endsWith('/events')){activityRequests++;if(failEvents)throw Error('Eventos no disponibles');}
+  return {ok:true,status:200,json:async()=>responseData};
+ }
  const body=source.replace(/\ninit\(\);\s*$/,'\n')+`
  function check(condition,message){if(!condition)throw Error(message);}
  const snapshot=Array.from({length:20},(_,i)=>({temperature:20+i*20,minutes:i<3?10:0}));
@@ -55,6 +58,16 @@ async function runHistoryUITests(source) {
  await setData(state);await setEventFailure(true);page='control';await refresh();
  check(state.online,'fallo de eventos no falsea conexión RTU');
  check($('connection').textContent.includes('MODBUS'),'modo simulado explícito');
+ const beforeHide=countActivityRequests();
+ $('toggle-activity').onclick();
+ check($('activity-content').hidden&&$('toggle-activity').textContent==='Mostrar actividad reciente','Oculta el contenido y deja el botón disponible');
+ await refresh();
+ check(countActivityRequests()===beforeHide,'Se omite la consulta de actividad mientras está oculta');
+ $('toggle-activity').onclick();
+ check(!$('activity-content').hidden&&$('toggle-activity').textContent==='Ocultar actividad reciente','Vuelve a mostrar los eventos');
+ await refresh();
+ check(countActivityRequests()===beforeHide+1,'Se reanuda la consulta de eventos al mostrarla');
+ check(segmentDuration(3660)==='61 min'&&segmentDuration(3667)==='61 min 7 s'&&segmentDuration(35)==='35 s','Duración real en minutos y segundos, incluidas las cocciones largas');
  return 'Comprobaciones del historial, escala registrada y ancho adaptable superadas';`;
  const stubs={document,window,sessionStorage,AbortController,fetch,
   ResizeObserver:class{constructor(callback){this.callback=callback;}observe(el){resizes.set(el.id,this.callback);}},
@@ -62,7 +75,7 @@ async function runHistoryUITests(source) {
   getComputedStyle:()=>({paddingLeft:'12px',paddingRight:'12px'}),
   setWidth:(id,width)=>resizes.get(id)([{contentRect:{width}}]),
   cancelAnimationFrame(){},setInterval(){},setTimeout(){},clearTimeout(){},
-  setData:data=>{responseData=data;},setEventFailure:fail=>{failEvents=fail;}
+  setData:data=>{responseData=data;},setEventFailure:fail=>{failEvents=fail;},countActivityRequests:()=>activityRequests
  };
  return await new Function(...Object.keys(stubs),`return (async()=>{${body}})();`)(...Object.values(stubs));
 }

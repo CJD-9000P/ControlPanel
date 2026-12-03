@@ -23,6 +23,8 @@ El panel conserva cada programación en el simulador o en el puerto USB que eleg
 
 El programador conserva el control del horno. La tabla distingue los **minutos programados** del **tiempo real observado** en marcha. Los intervalos sin observación y las pausas no cuentan como tiempo confirmado. La hora de Actividad reciente se presenta en la zona horaria del dispositivo.
 
+La tabla de tramos expresa el tiempo real en minutos y añade los segundos restantes cuando los hay. Puedes ocultar y volver a mostrar **Actividad reciente** desde su cabecera.
+
 En **Mis cocciones**, la gráfica de desviación PV − SV ajusta su escala al tiempo registrado y redondea el límite a una marca de tiempo legible. La gráfica superior puede abarcar el programa original completo si está marcado. Al comparar cocciones, la desviación usa la duración registrada más larga de la selección.
 
 El servidor guarda perfiles, cocciones, lecturas, eventos y los cambios en las cuatro memorias del simulador en `data/cjd.sqlite3`. El simulador recupera sus programas al reiniciar y al volver del modo USB. Las memorias físicas se leen del programador. El CSV de una cocción contiene lecturas con marca de tiempo UTC y conserva el mismo instante al exportar e importar. El CSV de una curva contiene sus puntos y metadatos. **Actividad reciente** consulta la tabla de eventos en SQLite. La copia de la base incluye todos estos datos. Conserva una copia externa antes de actualizar. [Instalación y actualización](../INSTALLACION.md)
