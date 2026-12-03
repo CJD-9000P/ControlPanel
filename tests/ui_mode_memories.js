@@ -129,7 +129,7 @@ async function runModeMemoryUITests(source) {
  const staleUSB=request('/api/state');
  const usbPoll=refresh({events:false});
  const resumedSimulator={...simulator,mode_generation:2,pv:31,sv:31};
- $('start-memory-dialog').showModal();
+ $('schedule-firing-dialog').showModal();
  windowPointer('pointerdown',$('connection-mode'));
  request('/api/commands').resolve({state:resumedSimulator,message:'Simulador activado'});
  request('/api/state').resolve(resumedSimulator);
@@ -138,7 +138,7 @@ async function runModeMemoryUITests(source) {
  await usbPoll;
  check(state.online&&$('connection-mode').value==='simulator','Un fallo HTTP anterior no oculta el nuevo estado conectado');
  checkGrids('Curva del simulador','Curva del programador');
- check(!$('start-memory-dialog').open,'Se cierra la selección de arranque del origen anterior');
+ check(!$('schedule-firing-dialog').open,'Se cierra la programación del origen anterior');
  check($('program-chart').innerHTML.includes('130 °C')&&!$('program-chart').innerHTML.includes('780 °C'),'La gráfica vuelve al programa del simulador');
  check(startsAt('mini-sim',31),'Se recupera C01 con la PV del simulador');
  check(calls.filter(path=>path==='/api/commands').length===2,'No se enviaron otras órdenes al cambiar de modo');
@@ -166,23 +166,28 @@ async function runModeMemoryUITests(source) {
  await $('run').onclick();
  check($('state-text').textContent==='PARADO'&&$('run').textContent==='▶ Iniciar','OK devuelve el panel a reposo');
  check(!$('program-chart').innerHTML.includes('stroke="#11a77c"')&&!rowClasses.get('segment-completed'),'Gráfica y tramo recuperan los colores habituales');
- let sent,dialogCount=0,confirmation='';
+ let sent,confirmation='';
  command=async(operation,payload)=>{sent={operation,payload};};
  confirmAction=async(title,message)=>{confirmation=message;return true;};
- scheduleDialogChoice=async()=>{dialogCount++;return 'continue';};
+ const otherCurve=curve(25,700,25);
+ await receiveState({...physical,memories:{2:physicalCurve,4:otherCurve}});
  $('control-curve').value='physical';
  await prepareFiring();
- check(sent.operation==='run_library'&&sent.payload.memory===4&&dialogCount===0,'Reutiliza la curva coincidente sin pedir destino');
+ check(sent.operation==='run_library'&&sent.payload.memory===2&&!confirmation.includes('Se sustituirá'),
+ 'Reutiliza otra memoria si la curva ya está cargada');
  $('control-curve').value='sim';
  await prepareFiring();
- check(sent.payload.profile_id==='sim'&&sent.payload.expected_memory===physicalCurve&&dialogCount===1,
- 'Pide destino y conserva el programa mostrado para verificarlo antes de escribir');
- check(confirmation.includes('Se sustituirá')&&confirmation.includes('Curva del programador'),'Advierte qué programa se sustituirá');
- return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
+ check(sent.payload.profile_id==='sim'&&sent.payload.memory===4&&sent.payload.expected_memory===otherCurve,
+ 'El arranque usa la memoria 4 si hace falta cargar y verifica su contenido');
+ check(confirmation.includes('Se sustituirá el programa de la memoria 4'),'Advierte qué memoria se sustituirá');
+ confirmAction=async(title,message,options)=>options?.allowSchedule?'schedule':true;
+ chooseFiringTime=async()=>new Date(2099,11,5,10,0);
+ await prepareFiring();
+ check(sent.operation==='schedule_start'&&sent.payload.memory===4,'La programación usa la misma memoria de destino');
+  return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  const stubs={
   document,window,sessionStorage,fetch,request,calls,rowClasses,
   windowPointer:(type,target)=>listeners.get(type)?.({target}),
-  FormData:class{get(){return '4';}},
   AbortController:class{constructor(){this.signal={};}abort(){}},
   ResizeObserver:class{observe(){}},
   Option:class{constructor(text,value){this.text=text;this.value=value;}},

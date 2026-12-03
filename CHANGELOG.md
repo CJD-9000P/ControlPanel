@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.40
+## 0.7.41
+
+- Control del horno usa la memoria 4 cuando la curva seleccionada necesita cargarse. El aviso aparece en la confirmación habitual de inicio o programación.
+
+## 0.7.40 — referencia histórica, sustituida
 
 - Control del horno permite elegir cualquier curva de la biblioteca, reutiliza una memoria coincidente y pide confirmación si necesita sustituir el contenido de una memoria.
 - Durante las pruebas, el servicio instalado permite actualizar desde el navegador en redes privadas sin exigir una contraseña.

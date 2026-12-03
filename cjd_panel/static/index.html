@@ -46,7 +46,7 @@
   <p>Usa esta pestaña para iniciar o programar una cocción, controlar su estado y seguir la temperatura y el avance.</p>
   <h2>Iniciar ahora o programar el inicio</h2>
   <ol>
-    <li>Selecciona una curva de la biblioteca y pulsa <strong>Iniciar</strong>. Si el programa ya está cargado, se usa su memoria. Para cargar una curva distinta, el panel te muestra el contenido de cada destino antes de sustituirlo.</li>
+    <li>Selecciona una curva de la biblioteca y pulsa <strong>Iniciar</strong>. Si el programa ya está cargado, se usa su memoria. Si hace falta cargarla, se usa la memoria 4. La confirmación indica qué programa se sustituirá.</li>
     <li>Revisa la curva en la ventana de confirmación. Pulsa <strong>Iniciar ahora</strong> para comenzar. La temperatura inicial del primer tramo se ajusta a la lectura actual del sensor.</li>
     <li>Si quieres dejarla preparada, pulsa <strong>Programar inicio</strong>, elige fecha y hora, pulsa <strong>Continuar</strong> y confirma. El panel mostrará <strong>INICIO PROGRAMADO</strong> en naranja y la hora prevista junto a <strong>Reanudar</strong>. Pulsa <strong>Gestionar programación</strong> para quitar ese inicio.</li>
   </ol>
@@ -92,7 +92,6 @@
 </div>
 </form>
 </dialog>
-<dialog id="start-memory-dialog" aria-labelledby="start-memory-title" aria-describedby="start-memory-help"><form method="dialog"><h2 id="start-memory-title">Elegir memoria de destino</h2><p id="start-memory-help"></p><div id="start-memory-choices" class="memory-grid"></div><div class="dialog-actions"><button id="cancel-start-memory" type="button" class="button secondary">Cancelar</button><button value="continue" class="button accent">Continuar</button></div></form></dialog>
 <dialog id="connection-prompt-dialog" aria-labelledby="connection-prompt-title" aria-describedby="connection-prompt-message">
   <h2 id="connection-prompt-title">Conexión con el programador</h2>
   <p id="connection-prompt-message" aria-live="polite"></p>

@@ -159,9 +159,6 @@ main {padding-top:10px}
   color: var(--muted);
 }
 
-#start-memory-choices {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
 .radio-memory input {
   flex-shrink: 0;
 }

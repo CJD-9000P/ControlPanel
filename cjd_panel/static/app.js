@@ -316,7 +316,7 @@ function renderState(){
   $('control-curve').value='';
   journey={memory:null,step:0,fraction:0,active:null};
   lastMemoryKey=lastTableKey='';
-  for(const id of ['load-dialog','start-memory-dialog','schedule-firing-dialog','manage-schedule-dialog']){
+  for(const id of ['load-dialog','schedule-firing-dialog','manage-schedule-dialog']){
    const dialog=$(id);
    if(dialog.open)dialog.close('cancel');
   }
@@ -900,8 +900,6 @@ for(const [id,limit] of [['start-hour',24],['start-minute',60]]){
  }
 }
 $('start-date').onchange=renderState;
-const startMemoryDialog=$('start-memory-dialog');
-$('cancel-start-memory').onclick=()=>startMemoryDialog.close('cancel');
 const scheduleFiringDialog=$('schedule-firing-dialog');
 $('cancel-schedule-firing').onclick=()=>scheduleFiringDialog.close('cancel');
 const manageScheduleDialog=$('manage-schedule-dialog');
@@ -959,7 +957,7 @@ $('cancel-start').onclick=safe(async()=>{
 async function prepareFiring(){
  const modeKey=lastModeKey;
  const available=()=>!$('run').disabled&&!state.completed_firing&&lastModeKey===modeKey;
- if(!available()||startMemoryDialog.open)return;
+ if(!available())return;
 
  const curve=selectedLibraryCurve();
  if(!curve){
@@ -969,17 +967,10 @@ async function prepareFiring(){
  }
  const memories=state.memories||{};
  const matching=Object.keys(memories).map(Number).filter(id=>sameProgram(curve.segments,memories[id]));
- let memory=matching.includes(state.memory)?state.memory:matching[0];
- let explanation='';
- if(!memory){
-  const form=startMemoryDialog.querySelector('form');
-  $('start-memory-help').textContent=`Elige dónde cargar «${curve.name}». Se sustituirá el programa que contiene esa memoria.`;
-  $('start-memory-choices').innerHTML=memoryOptions(Object.keys(memories),'start-memory');
-  if(await scheduleDialogChoice(startMemoryDialog)!=='continue'||!available())return;
-  memory=Number(new FormData(form).get('start-memory'));
-  if(!memories[memory])return;
-  explanation=`Se sustituirá el programa de la memoria ${memory} (${matchLabel(matches(memories[memory]))}). `;
- }
+ const existingMemory=matching.includes(state.memory)?state.memory:matching[0];
+ const memory=existingMemory??4;
+ if(!memories[memory])throw Error('Todavía no se ha confirmado el contenido de la memoria 4.');
+ const explanation=existingMemory?'':`Se sustituirá el programa de la memoria 4 (${matchLabel(matches(memories[4]))}). `;
  const selection={memory,profile_id:curve.id,expected_program:curve.segments,
   expected_memory:memories[memory],mode_generation:state.mode_generation};
  const action=await confirmAction('Iniciar '+curve.name,
