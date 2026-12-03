@@ -1,7 +1,7 @@
 (() => {
-    const minimumDistance = 64;
+    const minimumDistance = 48;
     const edgeInset = 24;
-    const controls = 'button, a, input, select, textarea, label, summary, dialog, [contenteditable], .chart';
+    const controls = 'input, select, textarea, label, summary, [contenteditable]';
     let start = null;
 
     // Leave vertical scrolling and pinch zoom to the WebView, and detect horizontal gestures here.
@@ -49,6 +49,15 @@
         const next = tabs[current + (horizontal < 0 ? 1 : -1)];
         if (current < 0 || !next) return;
         if (event.cancelable) event.preventDefault();
-        next.click();
+        const focused = document.activeElement;
+        if (tabs.includes(focused)) focused.blur();
+        safe(navigate)(next.dataset.page);
     }, {passive: false});
+
+    // WebView can retain :hover on the last tab tapped even after a swipe.
+    const stylesheet = document.querySelector('link[href="/style.css"]')?.sheet;
+    if (stylesheet) {
+        const hoverRule = Array.from(stylesheet.cssRules).findIndex(rule => rule.selectorText === '.nav:hover');
+        if (hoverRule >= 0) stylesheet.deleteRule(hoverRule);
+    }
 })();
