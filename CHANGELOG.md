@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.37
+## 0.7.38
+
+- La tabla de tramos de Mis cocciones expresa la duración programada y la observada en minutos, también al comparar cocciones.
+
+## 0.7.37 — referencia histórica, sustituida
 
 - Control del horno muestra **Finalizado** al completarse la cocción y conserva en verde la gráfica y los tramos. El botón **OK** vuelve a la vista en reposo.
 
