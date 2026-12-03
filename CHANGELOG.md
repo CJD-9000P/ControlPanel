@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.42
+## 0.7.43
+
+- En reposo, Control del horno espera a que se seleccione una curva para mostrar la gráfica, los indicadores y la tabla del programa.
+
+## 0.7.42 — referencia histórica, sustituida
 
 - La vista de programa en Control del horno usa la altura de gráfica y los indicadores de temperatura y duración de Mis curvas. En pantallas anchas, el resumen queda a la izquierda.
 

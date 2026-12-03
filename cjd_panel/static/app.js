@@ -449,24 +449,25 @@ function renderProgram(){
  const active=state.online&&running;
  const completion=state.completed_firing;
  const scheduled=state.scheduled_start;
- const preview=!running&&!completion&&(scheduled?.program
-  ?{name:scheduled.profile_name,segments:scheduled.program}:selectedLibraryCurve());
+ const preview=!running&&!completion&&(scheduled
+  ?scheduled.program&&{name:scheduled.profile_name,segments:scheduled.program}:selectedLibraryCurve());
  const memory=completion?.memory??scheduled?.memory??state.memory;
- const source=completion?.program??(running?state.active_program:null)??preview?.segments??state.memories?.[memory];
+ const memoryProgram=running||scheduled?state.memories?.[memory]:null;
+ const source=completion?.program??(running?state.active_program:null)??preview?.segments??memoryProgram;
+ $('program-card').dataset.empty=String(!source);
  if(!source){
   $('program-title').textContent='Programa del horno';
   $('program-metrics').innerHTML='';
-  $('program-summary').textContent='Selecciona una curva para revisar su programa.';
-  $('program-chart').innerHTML='<div class="empty">Esperando el programa de las memorias.</div>';
+  $('program-summary').textContent=running||scheduled?'Esperando el programa del horno.':'Selecciona una curva para revisar su programa.';
+  $('program-chart').innerHTML='';
   $('control-segments').innerHTML='';
   $('segment-target').textContent='Sin programa';
   $('progress-method').textContent='';
   lastTableKey='';
   return;
  }
- const sameJourney=!preview&&journey.memory===memory;
  const completed=!!completion;
- const observed=running||completed||sameJourney;
+ const observed=running||completed;
  const segments=observed?source:previewSegments(source);
  const points=curvePoints(segments),namedProfiles=matchingNames(matches(source));
  $('program-title').textContent=preview?.name||(namedProfiles.length===1?namedProfiles[0]:'Programa del horno');
@@ -486,7 +487,7 @@ function renderProgram(){
   const series=[{color:'#b46d68',points,nodes:true}];
   if(completed&&points.length>1){
    series.push({color:colors[0],points,dot:colors[0],width:3});
-  }else if(!preview&&state.online&&confirmed.memory===memory&&confirmed.step>0&&points.length>1){
+  }else if(active&&confirmed.memory===memory&&confirmed.step>0&&points.length>1){
    const i=Math.min(points.length-2,confirmed.step-1),from=points[i],to=points[i+1];
    const dot=[from[0]+(to[0]-from[0])*fraction,from[1]+(to[1]-from[1])*fraction];
    series.push({color:colors[0],points:[...points.slice(0,i+1),dot],dot:colors[1],width:3});
@@ -509,10 +510,10 @@ function renderProgram(){
  const key=JSON.stringify([memory,source]);if(key!==lastTableKey){$('control-segments').innerHTML=source.slice(0,19).map((s,i)=>`<tr data-control-step="${i+1}"><td>${i+1}</td><td>${i===0?'C01 · ':''}<span data-control-start="${i}">${fmt(segments[i].temperature,0)}</span> °C</td><td>${s.minutes} min</td><td data-run-duration>—</td><td>${source[i+1].temperature} °C</td></tr>`).join('');lastTableKey=key;}
  const initial=document.querySelector('[data-control-start="0"]');if(initial)initial.textContent=fmt(segments[0].temperature,0);
  document.querySelectorAll('[data-control-step]').forEach(row=>{const n=Number(row.dataset.controlStep);
-  const elapsed=preview?null:state.segment_run_seconds?.[memory]?.[n];
+  const elapsed=observed?state.segment_run_seconds?.[memory]?.[n]:null;
   row.querySelector('[data-run-duration]').textContent=Number.isFinite(elapsed)?segmentDuration(elapsed):'—';
   row.classList.toggle('segment-active',active&&n===rawStep);
-  row.classList.toggle('segment-completed',completed?source[n-1].minutes>0:!preview&&state.online&&journey.memory===memory&&n<journey.step);
+  row.classList.toggle('segment-completed',completed?source[n-1].minutes>0:active&&journey.memory===memory&&n<journey.step);
   if(active&&n===rawStep)row.setAttribute('aria-current','step');else row.removeAttribute('aria-current');});
  $('segment-target').textContent=active&&rawStep<=19?`Objetivo: ${source[rawStep].temperature} °C`:'Sin tramo activo';
  $('progress-method').textContent=!state.online?'Sin comunicación: el avance no está confirmado.':active?'Avance visual calculado con la temperatura objetivo en rampas y el contador de minutos en mesetas.':'';

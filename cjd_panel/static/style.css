@@ -56,7 +56,9 @@
 #page-control .tracking .metric > strong {font-size:22px;margin-top:2px}
 #page-control .tracking .state-metric > strong {font-size:14px;padding-top:2px}
 .program-info,#program-chart-panel {min-width:0}
+#program-card[data-empty="true"] .program-preview,
 .program-preview:has(> #program-chart-panel[hidden]) {grid-template-columns:minmax(0,1fr)}
+#program-card[data-empty="true"] :is(.tool-buttons,#program-chart-panel,#program-table) {display:none}
 #program-chart {margin:0}
 #program-chart-panel > .legend {justify-content:flex-end;margin-top:8px}
 #progress-method:empty {display:none}

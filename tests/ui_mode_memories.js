@@ -71,7 +71,11 @@ async function runModeMemoryUITests(source) {
  page='curves';
  profiles=[simProfile,physicalProfile];state=simulator;renderProfileList();renderCurveSelect();
  checkGrids('Curva del simulador','Curva del programador');
- check($('program-chart').innerHTML.includes('130 °C')&&$('control-segments').innerHTML.includes('130 °C'),'Programa inicial del simulador');
+ function checkProgramEmpty(){
+  check($('program-card').dataset.empty==='true'&&!$('program-chart').innerHTML
+   &&!$('control-segments').innerHTML&&!$('program-metrics').innerHTML,'Sin curva seleccionada, la vista de programa está vacía');
+ }
+ checkProgramEmpty();
  check(startsAt('mini-sim',34),'PV inicial confirmada en la biblioteca');
  const savedLibrary=$('profile-list').innerHTML;
 
@@ -99,6 +103,9 @@ async function runModeMemoryUITests(source) {
 
  await receiveState(physical);
  checkGrids('Curva del programador','Curva del simulador');
+ checkProgramEmpty();
+ $('control-curve').value='physical';$('control-curve').onchange();
+ check($('program-card').dataset.empty==='false','La selección hace visible la vista de programa');
  check($('program-title').textContent==='Curva del programador','Muestra el nombre sin indicar coincidencias de memoria');
  check($('program-metrics').innerHTML.includes('♨︎')&&$('program-metrics').innerHTML.includes('◷')
   &&$('program-metrics').innerHTML.includes('780 °C máx.')&&$('program-metrics').innerHTML.includes('42 min programados'),
@@ -143,7 +150,7 @@ async function runModeMemoryUITests(source) {
  check(state.online&&$('connection-mode').value==='simulator','Un fallo HTTP anterior no oculta el nuevo estado conectado');
  checkGrids('Curva del simulador','Curva del programador');
  check(!$('schedule-firing-dialog').open,'Se cierra la programación del origen anterior');
- check($('program-chart').innerHTML.includes('130 °C')&&!$('program-chart').innerHTML.includes('780 °C'),'La gráfica vuelve al programa del simulador');
+ checkProgramEmpty();
  check(startsAt('mini-sim',31),'Se recupera C01 con la PV del simulador');
  check(calls.filter(path=>path==='/api/commands').length===2,'No se enviaron otras órdenes al cambiar de modo');
  const stablePort='/dev/serial/by-id/usb-ftdi-identificador-largo-para-prueba';
@@ -157,6 +164,7 @@ async function runModeMemoryUITests(source) {
  check($('connection-prompt-keep').className!=='button accent'&&$('connection-prompt-switch').className==='button secondary','Neutral al pasar de USB al simulador');
  await receiveState({...physical,port:stablePort,serial_ports:[stablePort],scheduled_start:scheduled});
  check(!$('scheduled-start').hidden&&$('start-summary').textContent.includes('USB 1 · Memoria 4')&&$('start-summary').textContent.endsWith('00:00'),'Fecha y hora en el resumen de programación');
+ check($('program-chart').innerHTML.includes('780 °C'),'Una cocción programada conserva la gráfica sin seleccionar una curva');
  check(!$('start-summary').textContent.includes('/dev/')&&$('start-countdown').textContent.startsWith('Faltan'),'Resumen corto y cuenta atrás en su propia línea');
  await receiveState({...physical,scheduled_start:{...scheduled,start_at:new Date(Date.now()+45000).toISOString()}});
  check($('start-countdown').textContent==='Faltan 1 min','Cuenta atrás sin cero horas');
@@ -169,7 +177,7 @@ async function runModeMemoryUITests(source) {
  request('/api/state').resolve(physical);
  await $('run').onclick();
  check($('state-text').textContent==='PARADO'&&$('run').textContent==='▶ Iniciar','OK devuelve el panel a reposo');
- check(!$('program-chart').innerHTML.includes('stroke="#11a77c"')&&!rowClasses.get('segment-completed'),'Gráfica y tramo recuperan los colores habituales');
+ checkProgramEmpty();
  let sent,confirmation='';
  command=async(operation,payload)=>{sent={operation,payload};};
  confirmAction=async(title,message)=>{confirmation=message;return true;};
