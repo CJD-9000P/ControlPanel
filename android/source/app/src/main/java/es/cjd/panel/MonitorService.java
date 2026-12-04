@@ -46,6 +46,17 @@ public final class MonitorService extends Service {
     static volatile Connections connections = UNCONFIRMED;
     static volatile boolean running;
     private String lastUrl, lastPassword;
+    private static final class Reading {
+        final String server, display;
+        Reading(String server, String display) { this.server = server; this.display = display; }
+    }
+    private static volatile Reading latestReading;
+    private long nextReadingSave;
+
+    static String lastReading(PanelSettings settings) {
+        Reading reading = latestReading;
+        return reading != null && settings.serverUrl().equals(reading.server) ? reading.display : settings.savedReading();
+    }
 
     private final PanelOutage outage = new PanelOutage();
     private final Alarm modbus = new Alarm(21, CONNECTION, "Comunicación Modbus perdida", "Comunicación Modbus recuperada", 1);
@@ -127,6 +138,7 @@ public final class MonitorService extends Service {
             if (!url.equals(lastUrl) || !password.equals(lastPassword)) {
                 lastUrl = url;
                 lastPassword = password;
+                nextReadingSave = 0;
                 clearOutage();
                 modbus.forget(); mqtt.forget(); high.forget(); difference.forget();
                 hasReference = false;
@@ -192,7 +204,10 @@ public final class MonitorService extends Service {
                 startChecks = 0;
             }
             if (settings.enabled(FINISH) && FiringObservation.finished(previousReading, state)) {
-                post(26, CONNECTION, "Cocción finalizada", device + " · Último tramo completado");
+                String completedId = state.optString("completed_firing_id", "");
+                if (!completedId.matches("[0-9a-f]{32}")) completedId = FiringObservation.active(previousReading);
+                post(26, CONNECTION, "Cocción finalizada", device + " · Último tramo completado",
+                        completedId.matches("[0-9a-f]{32}") ? "history/" + completedId : "history");
             }
         }
         previousReading = state;
@@ -240,6 +255,21 @@ public final class MonitorService extends Service {
             return;
         }
         String values = device + " · PV " + number(pv) + " °C · SV " + number(sv) + " °C";
+        String timestamp = state.optString("timestamp");
+        try {
+            java.time.Instant instant = java.time.Instant.parse(timestamp);
+            String time = java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy HH:mm:ss")
+                    .withZone(java.time.ZoneId.systemDefault()).format(instant);
+            String display = values + "\nLectura del " + time;
+            latestReading = new Reading(lastUrl, display);
+            long now = SystemClock.elapsedRealtime();
+            if (now >= nextReadingSave && lastUrl.equals(settings.serverUrl())) {
+                settings.rememberReading(lastUrl, display);
+                nextReadingSave = now + 30000;
+            }
+        } catch (java.time.format.DateTimeParseException ignored) {
+            // Unconfirmed timestamp is unusable as a last reading.
+        }
         status(active ? values : WATCHING);
         double max = settings.max();
         double deviation = settings.deviation();
@@ -266,11 +296,20 @@ public final class MonitorService extends Service {
     }
 
     private void post(int id, String channel, String title, String detail) {
+        post(id, channel, title, detail, "control");
+    }
+
+    private void post(int id, String channel, String title, String detail, String route) {
         if (!monitoring) return;
+        Intent intent = new Intent(this, PanelActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(PanelActivity.EXTRA_ROUTE, route).putExtra(PanelActivity.EXTRA_SERVER, lastUrl);
+        PendingIntent destination = PendingIntent.getActivity(this, id, intent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         manager().notify(id, new Notification.Builder(this, channel)
                 .setSmallIcon(R.drawable.ic_cjd_notification).setContentTitle(title)
                 .setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail))
-                .setContentIntent(openApp()).setAutoCancel(true).build());
+                .setContentIntent(destination).setAutoCancel(true).build());
     }
 
     private final class Alarm {

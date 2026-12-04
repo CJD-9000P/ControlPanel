@@ -50,6 +50,16 @@ final class PanelSettings {
         return URI.create(address).resolve("/").toString();
     }
 
+    void rememberReading(String server, String display) {
+        prefs.edit().putString("last_reading_server", server)
+                .putString("last_reading", display).apply();
+    }
+
+    String savedReading() {
+        return serverUrl().equals(prefs.getString("last_reading_server", ""))
+                ? prefs.getString("last_reading", "") : "";
+    }
+
     double max() { return Double.parseDouble(prefs.getString("max", "1250")); }
     double deviation() { return Double.parseDouble(prefs.getString("deviation", "50")); }
 

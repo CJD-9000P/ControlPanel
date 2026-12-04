@@ -31,6 +31,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -53,9 +54,13 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+
+import org.json.JSONObject;
 import java.util.stream.Collectors;
 
 public final class PanelActivity extends Activity {
+    static final String EXTRA_ROUTE = "cjd.open.route";
+    static final String EXTRA_SERVER = "cjd.open.server";
     private static final int NOTIFICATIONS_REQUEST = 11;
     private static final int EXPORT_REQUEST = 12;
     private static final int UPDATE_PERMISSION_REQUEST = 13;
@@ -77,6 +82,8 @@ public final class PanelActivity extends Activity {
     private LinearLayout layout;
     private FrameLayout panelContent;
     private TextView panelMessage;
+    private LinearLayout offlinePanel;
+    private boolean webUpdateBusy;
     private WebView page;
     private String panelAddress;
     private volatile String panelTab;
@@ -102,6 +109,7 @@ public final class PanelActivity extends Activity {
             panelAddress = state.getString("panelAddress");
             panelTab = knownTab(state.getString("panelTab"));
         }
+        acceptNotificationRoute(getIntent());
         MonitorService.channels(getSystemService(NotificationManager.class));
 
         layout = new LinearLayout(this);
@@ -139,8 +147,18 @@ public final class PanelActivity extends Activity {
         panelMessage.setClickable(true);
         panelMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         panelMessage.setPadding(dp(24), dp(24), dp(24), dp(24));
-        panelMessage.setVisibility(View.GONE);
-        panelContent.addView(panelMessage, new FrameLayout.LayoutParams(
+        Button retry = new Button(this);
+        retry.setText("Reintentar");
+        retry.setOnClickListener(view -> refreshPanel());
+        offlinePanel = new LinearLayout(this);
+        offlinePanel.setOrientation(LinearLayout.VERTICAL);
+        offlinePanel.setGravity(Gravity.CENTER);
+        offlinePanel.setBackgroundColor(0xff101213);
+        offlinePanel.addView(panelMessage, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        offlinePanel.addView(retry);
+        offlinePanel.setVisibility(View.GONE);
+        panelContent.addView(offlinePanel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         layout.addView(panelContent, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(layout);
@@ -150,6 +168,23 @@ public final class PanelActivity extends Activity {
         } else {
             openConfiguredPanel(state == null);
         }
+    }
+
+    private boolean acceptNotificationRoute(Intent intent) {
+        if (intent == null || !settings.configured()
+                || !settings.serverUrl().equals(intent.getStringExtra(EXTRA_SERVER))) return false;
+        String route = knownTab(intent.getStringExtra(EXTRA_ROUTE));
+        if (route == null) return false;
+        panelTab = route;
+        intent.removeExtra(EXTRA_ROUTE);
+        return true;
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (!acceptNotificationRoute(intent)) return;
+        if (page == null) loadPanel();
+        else page.loadUrl(panelUrl());
     }
 
     private void openConfiguredPanel(boolean openSettingsIfNeeded) {
@@ -162,11 +197,12 @@ public final class PanelActivity extends Activity {
     }
 
     private void showMenu() {
-        String[] items = {"Ajustes", "Ayuda", "Buscar actualización", "Acerca de"};
+        String[] items = {"Ajustes", "Ayuda", "Buscar actualización de Android", "Actualizar panel web", "Acerca de"};
         new AlertDialog.Builder(this).setItems(items, (dialog, selected) -> {
             if (selected == 0) editSettings();
             else if (selected == 1) showHelp();
             else if (selected == 2) checkForUpdate();
+            else if (selected == 3) updateWebPanel();
             else showUseNotice(false);
         }).show();
     }
@@ -204,6 +240,82 @@ public final class PanelActivity extends Activity {
                     }
                 });
         dialog.show();
+    }
+
+    private void updateWebPanel() {
+        if (webUpdateBusy) return;
+        if (!settings.configured()) { editSettings(); return; }
+        final String root = settings.serverUrl();
+        webUpdateBusy = true;
+        panelProbe.execute(() -> {
+            try {
+                String password = settings.password();
+                JSONObject status = PanelHttp.json(root + "api/state", password, null);
+                JSONObject update = status.optJSONObject("update");
+                String version = update == null ? "" : update.optString("version");
+                panelHandler.post(() -> {
+                    webUpdateBusy = false;
+                    if (isFinishing() || isDestroyed() || !root.equals(settings.serverUrl())) return;
+                    if (!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+") || !status.optBoolean("update_idle")) {
+                        showStatus("El panel web no ofrece una actualización en este momento.");
+                        return;
+                    }
+                    new AlertDialog.Builder(this).setTitle("Actualizar panel web")
+                            .setMessage("Se instalará la versión " + version + " y el panel se reiniciará.")
+                            .setNegativeButton("Cancelar", null)
+                            .setPositiveButton("Actualizar", (dialog, button) -> startWebUpdate(root, password, version))
+                            .show();
+                });
+            } catch (Exception error) {
+                panelHandler.post(() -> {
+                    webUpdateBusy = false;
+                    if (!isFinishing() && !isDestroyed()) showStatus("No se pudo consultar la actualización del panel web.");
+                });
+            }
+        });
+    }
+
+    private void startWebUpdate(String root, String password, String version) {
+        if (webUpdateBusy || !root.equals(settings.serverUrl())) return;
+        webUpdateBusy = true;
+        panelProbe.execute(() -> {
+            String message;
+            boolean requested = false;
+            try {
+                JSONObject result = PanelHttp.json(root + "api/update", password, new JSONObject().put("version", version));
+                message = result.optString("message", "Preparando la actualización del panel web.");
+                requested = true;
+            } catch (Exception error) {
+                message = error.getMessage() == null ? "No se pudo actualizar el panel web." : error.getMessage();
+            }
+            final String feedback = message;
+            final boolean accepted = requested;
+            panelHandler.post(() -> {
+                webUpdateBusy = false;
+                if (isFinishing() || isDestroyed() || !root.equals(settings.serverUrl())) return;
+                showStatus(feedback);
+                if (accepted) watchWebUpdate(root, version, 18);
+            });
+        });
+    }
+
+    private void watchWebUpdate(String root, String version, int remaining) {
+        panelHandler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed() || !root.equals(settings.serverUrl())) return;
+            panelProbe.execute(() -> {
+                boolean installed = false;
+                try {
+                    installed = version.equals(PanelHttp.json(root + "healthz", "", null).optString("version"));
+                } catch (Exception ignored) { }
+                final boolean finished = installed;
+                panelHandler.post(() -> {
+                    if (isFinishing() || isDestroyed() || !root.equals(settings.serverUrl())) return;
+                    if (finished) refreshPanel();
+                    else if (remaining > 1) watchWebUpdate(root, version, remaining - 1);
+                    else showStatus("No se ha podido confirmar la actualización del panel web.");
+                });
+            });
+        }, 5000);
     }
 
     private void checkForUpdate() {
@@ -302,6 +414,7 @@ public final class PanelActivity extends Activity {
         MonitorService.Connections current = MonitorService.connections;
         if (current == lastConnections) return;
         lastConnections = current;
+        if (page != null && current.panel == MonitorService.Link.LOST) showPanelUnavailable();
         drawLink(panelIndicator, current.panel, R.drawable.ic_wifi_on, R.drawable.ic_wifi_off, current.detail);
         String modbus = "Modbus " + (current.modbus == MonitorService.Link.CONFIRMED ? "conectado"
                 : current.modbus == MonitorService.Link.LOST ? "desconectado" : "sin confirmar");
@@ -387,6 +500,7 @@ public final class PanelActivity extends Activity {
 
     static String knownTab(String fragment) {
         if (fragment == null) return null;
+        if (fragment.matches("history/[0-9a-f]{32}")) return fragment;
         switch (fragment) {
             case "curves": case "control": case "history":
             case "ayuda-curvas": case "ayuda-control": case "ayuda-cocciones":
@@ -422,19 +536,23 @@ public final class PanelActivity extends Activity {
     private void showPanelUnavailable() {
         if (panelUnavailable) return;
         panelUnavailable = true;
-        showPanelMessage("No se puede conectar con el panel.\nLa app volverá a intentarlo automáticamente.");
+        String reading = MonitorService.lastReading(settings);
+        showPanelMessage("No se puede conectar con el panel. Comprueba tu conexión, la VPN si la usas "
+                + "y que el equipo del panel esté encendido y accesible."
+                + (reading.isEmpty() ? "" : "\n\nÚltima lectura confirmada · Sin conexión\n" + reading)
+                + "\n\nLa app volverá a intentarlo automáticamente.");
         schedulePanelCheck(PANEL_RETRY_DELAY_MS);
     }
 
     private void showPanelMessage(String message) {
         page.setVisibility(View.INVISIBLE);
         panelMessage.setText(message);
-        panelMessage.setVisibility(View.VISIBLE);
+        offlinePanel.setVisibility(View.VISIBLE);
     }
 
     private void showPanelContent() {
         page.setVisibility(View.VISIBLE);
-        panelMessage.setVisibility(View.GONE);
+        offlinePanel.setVisibility(View.GONE);
     }
 
     private void schedulePanelCheck(long delay) {
@@ -480,10 +598,10 @@ public final class PanelActivity extends Activity {
         final String address = settings.url();
         final String root = PanelSettings.serverUrl(address);
         final Uri panelUri = Uri.parse(address);
-        if (panelAddress == null || !root.equals(PanelSettings.serverUrl(panelAddress))) panelTab = null;
+        if (panelAddress != null && !root.equals(PanelSettings.serverUrl(panelAddress))) panelTab = null;
         panelAddress = address;
         beginPanelLoad();
-        panelMessage.setVisibility(View.GONE);
+        offlinePanel.setVisibility(View.GONE);
         String savedPassword;
         try {
             savedPassword = settings.password();
@@ -506,8 +624,12 @@ public final class PanelActivity extends Activity {
                     return true;
                 }
                 pendingCsv = callback;
+                String type = "*/*";
+                for (String accepted : params.getAcceptTypes()) {
+                    if ("image/*".equals(accepted)) type = accepted;
+                }
                 Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType(type);
                 try {
                     startActivityForResult(picker, CSV_PICK_REQUEST);
                 } catch (android.content.ActivityNotFoundException error) {
@@ -528,7 +650,7 @@ public final class PanelActivity extends Activity {
             }
 
             @Override public void onPageFinished(WebView view, String url) {
-                if (view != page || panelUnavailable || panelMessage.getVisibility() != View.VISIBLE
+                if (view != page || panelUnavailable || offlinePanel.getVisibility() != View.VISIBLE
                         || !isPanelPage(Uri.parse(url))) return;
                 view.postVisualStateCallback(panelLoad, new WebView.VisualStateCallback() {
                     @Override public void onComplete(long load) {
@@ -556,7 +678,8 @@ public final class PanelActivity extends Activity {
                 if (request.isForMainFrame() && isPanelPage(panelUri, url)) {
                     // The WebView's network request may omit the page fragment.
                     String requestedTab = knownTab(url.getFragment());
-                    return PanelDocument.load(request, requestedTab == null ? panelTab : requestedTab);
+                    String tab = requestedTab == null ? panelTab : requestedTab;
+                    return PanelDocument.load(request, tab != null && tab.startsWith("history/") ? "history" : tab);
                 }
                 if (sameOrigin(panelUri, url) && "/app.js".equals(url.getPath())) {
                     return loadPanelScript(root, password);
@@ -619,7 +742,9 @@ public final class PanelActivity extends Activity {
                     + "\nif (typeof download === 'function') download = path => { location.assign('/api/' + path); };\n"
                     + "if (typeof navigate === 'function' && typeof pages !== 'undefined') {\n"
                     + "    const initialTab = location.hash.slice(1);\n"
-                    + "    if (pages.includes(initialTab)) safe(navigate)(initialTab);\n}\n";
+                    + "    if (pages.includes(initialTab)) safe(navigate)(initialTab);\n"
+                    + "    else if (initialTab.startsWith('history/') && typeof openPanelRoute !== 'function') "
+                    + "safe(navigate)('history');\n}\n";
             try (BufferedReader swipe = new BufferedReader(new InputStreamReader(
                     getResources().openRawResource(R.raw.tab_swipe), StandardCharsets.UTF_8))) {
                 script += "\n;" + swipe.lines().collect(Collectors.joining("\n"));

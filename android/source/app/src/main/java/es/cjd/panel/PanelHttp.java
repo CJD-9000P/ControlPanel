@@ -31,6 +31,38 @@ final class PanelHttp {
         }
     }
 
+    static JSONObject json(String address, String password, JSONObject data) throws Exception {
+        HttpURLConnection connection = open(address);
+        try {
+            authenticate(connection, password);
+            if (data != null) {
+                connection.setRequestMethod("POST");
+                connection.setRequestProperty("Content-Type", "application/json");
+                connection.setRequestProperty("X-CJD-Request", "1");
+                connection.setDoOutput(true);
+                try (java.io.OutputStream output = connection.getOutputStream()) {
+                    output.write(data.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            int code = connection.getResponseCode();
+            if (code == 401) throw new IOException("Revisa la contraseña del panel.");
+            if (code != 200) {
+                try (InputStream error = connection.getErrorStream()) {
+                    if (error != null) {
+                        JSONObject payload = new JSONObject(new String(readStream(error, 8192), StandardCharsets.UTF_8));
+                        if (payload.has("error")) throw new IOException(payload.optString("error"));
+                    }
+                } catch (JSONException ignored) {
+                    // Fall back to the HTTP status when the server does not return JSON.
+                }
+                throw new IOException("El panel ha respondido con un error (" + code + ").");
+            }
+            return new JSONObject(new String(read(connection, 512000), StandardCharsets.UTF_8));
+        } finally {
+            connection.disconnect();
+        }
+    }
+
     static boolean panelReady(String root) {
         HttpURLConnection connection = null;
         try {
@@ -47,7 +79,13 @@ final class PanelHttp {
     }
 
     static byte[] read(HttpURLConnection connection, int limit) throws IOException {
-        try (InputStream input = connection.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+        try (InputStream input = connection.getInputStream()) {
+            return readStream(input, limit);
+        }
+    }
+
+    private static byte[] readStream(InputStream input, int limit) throws IOException {
+        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] chunk = new byte[8192];
             int length;
             while ((length = input.read(chunk)) != -1) {
