@@ -201,14 +201,19 @@ async function runModeMemoryUITests(source) {
  sent=null;
  scheduleDialogChoice=async dialog=>{
   check(dialog===$('start-curve-dialog'),'Iniciar sin selección abre la ventana de curvas');
-  check($('start-curve').options.map(o=>o.value).join(',')===',sim,physical','La ventana ofrece toda la biblioteca');
+  const tiles=$('start-curve-choices').innerHTML;
+  check((tiles.match(/class="radio-memory"/g)||[]).length===2&&tiles.includes('value="sim"')&&tiles.includes('value="physical"')
+   &&tiles.includes('780 °C máx. · 42 min'),'La ventana ofrece toda la biblioteca con temperatura y duración');
   return 'cancel';
  };
  await $('run').onclick();
  check(!sent&&!$('control-curve').value,'Cancelar deja la selección vacía y no envía una orden');
 
  confirmAction=async()=>true;
- scheduleDialogChoice=async()=>{$('start-curve').value='sim';return 'continue';};
+ scheduleDialogChoice=async()=>{
+  $('start-curve-choices').querySelector=selector=>selector==='input:checked'?{value:'sim'}:null;
+  return 'continue';
+ };
  await $('run').onclick();
  check($('control-curve').value==='sim'&&sent.operation==='run_library'&&sent.payload.memory===4,
  'La elección de la ventana se refleja en Control y continúa al arranque');

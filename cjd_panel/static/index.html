@@ -111,8 +111,7 @@
 <dialog id="start-curve-dialog" aria-labelledby="start-curve-title">
   <form method="dialog">
     <h2 id="start-curve-title">Elegir curva para la cocción</h2>
-    <label for="start-curve">Curva de la biblioteca</label>
-    <select id="start-curve" required></select>
+    <div id="start-curve-choices" class="memory-grid" role="radiogroup" aria-labelledby="start-curve-title"></div>
     <div class="dialog-actions">
       <button id="cancel-start-curve" type="button" class="button secondary">Cancelar</button>
       <button value="continue" class="button accent">Continuar</button>

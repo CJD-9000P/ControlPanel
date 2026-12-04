@@ -167,6 +167,27 @@ main {padding-top:10px}
 .radio-memory input {
   flex-shrink: 0;
 }
+#start-curve-dialog {
+  max-width:640px;
+  max-height:calc(100dvh - 32px);
+  overflow:hidden;
+}
+#start-curve-dialog form {
+  display:flex;
+  flex-direction:column;
+  max-height:calc(100dvh - 90px);
+}
+#start-curve-dialog .dialog-actions {flex-shrink:0}
+#start-curve-choices {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  min-height:0;
+  max-height:320px;
+  overflow:auto;
+  padding:4px;
+  overscroll-behavior:contain;
+}
+#start-curve-choices .radio-memory:focus-within {outline:2px solid var(--green)}
+
 @media (max-width: 480px) {
   .radio-memory {
     gap: 8px;

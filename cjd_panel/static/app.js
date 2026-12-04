@@ -149,19 +149,22 @@ function profilePreviewStart(segments){
 }
 function matchingNames(matching){return [...new Set(matching.map(p=>p.name))];}
 function matchLabel(matching){return matching.length?matchingNames(matching).join(' / '):'Sin perfil coincidente';}
+function radioChoice(field,value,name,summary){
+ return `<label class="radio-memory">
+  <input type="radio" name="${field}" value="${escapeHTML(value)}" required>
+  <span class="memory-option-summary">
+   <strong>${escapeHTML(name)}</strong>
+   <small>${escapeHTML(summary)}</small>
+  </span>
+ </label>`;
+}
 function memoryOptions(ids, field){
  return ids.map(id=>{
   const segments=state.memories?.[id];
   const confirmed=state.online&&segments?.length===20;
   const name=confirmed?matchLabel(matches(segments)):'Contenido sin confirmar';
   const summary=confirmed?` · ${metrics(segments)}`:'';
-  return `<label class="radio-memory">
-   <input type="radio" name="${field}" value="${id}" required>
-   <span class="memory-option-summary">
-    <strong>${escapeHTML(name)}</strong>
-    <small>Memoria ${id}${summary}</small>
-   </span>
-  </label>`;
+  return radioChoice(field,id,name,`Memoria ${id}${summary}`);
  }).join('');
 }
 function memoryMarkup(){
@@ -1050,10 +1053,11 @@ async function prepareFiring(){
 
  let curve=selectedLibraryCurve();
  if(!curve){
-  const select=$('start-curve');
-  fillCurveOptions(select);
+  const choices=$('start-curve-choices');
+  choices.innerHTML=profiles.map(p=>radioChoice('start-curve',p.id,p.name,metrics(p.segments))).join('');
+  choices.scrollTop=0;
   if(await scheduleDialogChoice(startCurveDialog)!=='continue'||!available())return;
-  $('control-curve').value=select.value;
+  $('control-curve').value=choices.querySelector('input:checked')?.value??'';
   curve=selectedLibraryCurve();
   if(!curve)return;
   $('control-curve').onchange();

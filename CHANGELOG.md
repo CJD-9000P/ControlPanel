@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.44
+## 0.7.45
+
+- La ventana de inicio muestra las curvas de la biblioteca en dos columnas de tarjetas con su temperatura máxima y duración. Solo se desplaza la cuadrícula.
+
+## 0.7.44 — referencia histórica, sustituida
 
 - En escritorio, el selector de curvas de Control del horno se abre sobre el seguimiento de la cocción y deja visible la gráfica.
 - Al pulsar Iniciar sin selección, el panel abre una ventana con todas las curvas de la biblioteca.
