@@ -38,7 +38,7 @@ function toast(message,error=false){clearTimeout(toastTimer);$('toast').textCont
 function safe(fn){return async(...args)=>{try{await fn(...args);}catch(e){toast(e.message,true);}};}
 async function api(path,options={}){
  const headers={'X-CJD-Request':'1',...options.headers};if(token)headers.Authorization='Basic '+btoa(String.fromCharCode(...new TextEncoder().encode(':'+token)));
- if(options.body&&typeof options.body!=='string'){options.body=JSON.stringify(options.body);headers['Content-Type']='application/json';}
+ if(options.body&&typeof options.body!=='string'&&!(typeof Blob!=='undefined'&&options.body instanceof Blob)){options.body=JSON.stringify(options.body);headers['Content-Type']='application/json';}
  const method=options.method||'GET',route=path.split('?')[0];
  let timeoutMs=method==='GET'?12000:20000;
  let timeoutMessage='El servidor local no responde a tiempo; consulta el estado antes de repetir una orden.';
@@ -409,9 +409,17 @@ function renderState(){
  $('control-curve').disabled=busy||!profiles.length;
  syncCurvePicker();
  $('control-curve-help').textContent=profiles.length?'Elige una curva para revisar su programa antes de iniciar.':'Guarda una curva en Mis curvas para iniciar una cocción.';
+ const actions=completion?['run']:scheduled?[]:
+  ({0:['run'],1:['pause','stop'],2:['resume','stop']}[state.state]||[]);
+ $('program-commands').hidden=!actions.length;
+ for(const id of ['run','pause','resume','stop']){
+  const button=$(id);
+  button.hidden=!actions.includes(id);
+  button.disabled=button.hidden||(id==='run'
+   ?completion?busy||!!state.server_unavailable:scheduleLocked||!profiles.length
+   :busy||!online);
+ }
  $('run').textContent=completion?'OK':'▶ Iniciar';
- $('run').disabled=completion?busy||!!state.server_unavailable:scheduleLocked||!profiles.length;
- $('pause').disabled=busy||!online||state.state!==1;$('resume').disabled=busy||!online||state.state!==2;$('stop').disabled=busy||!online||state.state===0;
  renderMemories();renderProgram();renderSegmentTime();
  if(page==='curves'&&!$('curves-list-view').hidden)drawProfileCharts();
  if(!$('editor-view').hidden)previewCurve();
@@ -628,6 +636,7 @@ async function refresh({events=true}={}){
  if(request!==stateRequest)return;
  state=next;
  renderState();
+ void safe(maybeOfferUpdate)();
  if(events&&page==='control'&&!$('activity-content').hidden){try{
   const latest=await api('events');
   if(!activity.length)moreActivity=latest.length===eventBatchSize;
@@ -670,7 +679,7 @@ const helpPages=['ayuda-curvas','ayuda-control','ayuda-cocciones'];
 const pages=['control','curves','history',...helpPages];
 async function navigate(next){if(next===page||savingProfile)return;if(dirty&&!await confirmAction('¿Salir del editor?','Los cambios de la curva sin guardar se perderán.'))return;if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
  dirty=false;firingDirty=false;if(!$('editor-view').hidden){$('editor-view').hidden=true;$('curves-list-view').hidden=false;}
- if(page==='history')detailRequest++;
+ if(page==='history'){detailRequest++;for(const url of firingPhotoUrls)URL.revokeObjectURL(url);firingPhotoUrls.clear();$('firing-photo-list').innerHTML='';}
  closeCurvePicker();
  page=next;
  for(const name of pages)$('page-'+name).hidden=name!==page;
@@ -682,7 +691,7 @@ async function navigate(next){if(next===page||savingProfile)return;if(dirty&&!aw
  });
  location.hash=page;
  if(helpPages.includes(page))$('help-pages').scrollIntoView({block:'start'});
- if(page==='curves'){await loadProfiles();renderMemories();}if(page==='history')await loadHistory();}
+ if(page==='curves'){await loadProfiles();renderMemories();}if(page==='history'){await loadHistory();if(details.length)renderFiringPhotos();}}
 async function loadProfiles(){profiles=await api('profiles');renderProfileList();lastMemoryKey='';renderCurveSelect();renderState();}
 function renderProfileList(){
  const search=$('profile-search').value.toLocaleLowerCase();
@@ -692,7 +701,9 @@ function renderProfileList(){
   <div>
    <div class="profile-heading">
     <div class="profile-title">
-     <h2>${escapeHTML(p.name)}</h2>
+     <div class="profile-name"><h2>${escapeHTML(p.name)}</h2><button type="button" class="favorite-curve"
+      data-profile-action="favorite" data-id="${escapeHTML(p.id)}" aria-label="Favorita: ${escapeHTML(p.name)}"
+      aria-pressed="${!!p.favorite}" title="Marcar o quitar como favorita">${p.favorite?'★':'☆'}</button></div>
      <span class="profile-match" data-match-profile="${escapeHTML(p.id)}"></span>
     </div>
     <div class="profile-metrics">${metricPills(p.segments)}</div>
@@ -807,8 +818,22 @@ function openLoad(p){
  $('load-choices').innerHTML=memoryOptions([1,2,3,4],'load-memory');
  $('load-dialog').showModal();
 }
-function filteredHistory(){const search=$('history-search').value.toLocaleLowerCase(),status=$('history-state').value,from=$('history-from').value,to=$('history-to').value;return firings.filter(f=>{const d=new Date(f.started_at),day=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;return(!search||(f.name+' '+f.id+' '+f.curve_name).toLocaleLowerCase().includes(search))&&(!status||f.status===status)&&(!from||day>=from)&&(!to||day<=to);});}
-function historyRow(f){const elapsed=f.first_reading&&f.last_reading?(new Date(f.last_reading)-new Date(f.first_reading))/1000:null;return`<div class="history-item ${selectedFirings.has(f.id)?'selected':''}" data-select-firing="${f.id}"><input type="checkbox" data-compare="${f.id}" ${selectedFirings.has(f.id)?'checked':''} aria-label="Seleccionar ${escapeHTML(f.name)}"><div class="history-main"><strong>${escapeHTML(f.name)}${f.notes?' <span title="Observaciones guardadas" aria-label="Con observaciones">📝</span>':''}</strong><small>#${f.id.slice(0,10)} · ${date(f.started_at)} · ${states[f.status]||escapeHTML(f.status)} · ${f.samples} lecturas · memoria ${f.memory||'desconocida'}${f.status==='imported'?'':f.mode==='physical'?' · Horno físico':' · Simulación'}</small></div><div class="history-item-metric"><small>Máxima PV</small><strong>${fmt(f.pv_max)} °C</strong></div><div class="history-item-metric"><small>Duración entre lecturas</small><strong>${duration(elapsed)}</strong></div><button class="button secondary" data-firing="${f.id}">Ver detalle</button></div>`;}
+function firingElapsed(f){
+ return f.first_reading&&f.last_reading?(Date.parse(f.last_reading)-Date.parse(f.first_reading))/1000:null;
+}
+function compareHistory(a,b,field,direction){
+ if(field==='name')return direction*a.name.localeCompare(b.name,'es',{sensitivity:'base'});
+ const value=f=>field==='duration'?firingElapsed(f):field==='temperature'?f.pv_max:Date.parse(f.started_at);
+ const left=value(a),right=value(b);
+ if(!Number.isFinite(left))return Number.isFinite(right)?1:0;
+ if(!Number.isFinite(right))return -1;
+ return direction*(left-right);
+}
+function filteredHistory(){const search=$('history-search').value.toLocaleLowerCase(),status=$('history-state').value,from=$('history-from').value,to=$('history-to').value;return firings.filter(f=>{const d=new Date(f.started_at),day=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;return(!search||(f.name+' '+f.id+' '+f.curve_name).toLocaleLowerCase().includes(search))&&(!status||f.status===status)&&(!from||day>=from)&&(!to||day<=to);}).sort((a,b)=>{
+ const [field,order]=($('history-order').value||'date-desc').split('-');
+ return compareHistory(a,b,field,order==='asc'?1:-1);
+ });}
+function historyRow(f){const elapsed=firingElapsed(f);return`<div class="history-item ${selectedFirings.has(f.id)?'selected':''}" data-select-firing="${f.id}"><input type="checkbox" data-compare="${f.id}" ${selectedFirings.has(f.id)?'checked':''} aria-label="Seleccionar ${escapeHTML(f.name)}"><div class="history-main"><strong>${escapeHTML(f.name)}${f.notes?' <span title="Observaciones guardadas" aria-label="Con observaciones">📝</span>':''}</strong><small>#${f.id.slice(0,10)} · ${date(f.started_at)} · ${states[f.status]||escapeHTML(f.status)} · ${f.samples} lecturas · memoria ${f.memory||'desconocida'}${f.status==='imported'?'':f.mode==='physical'?' · Horno físico':' · Simulación'}</small></div><div class="history-item-metric"><small>Máxima PV</small><strong>${fmt(f.pv_max)} °C</strong></div><div class="history-item-metric"><small>Duración entre lecturas</small><strong>${duration(elapsed)}</strong></div><button class="button secondary" data-firing="${f.id}">Ver detalle</button></div>`;}
 function renderHistory(){const rows=filteredHistory();$('history-count').textContent=`Mostrando ${rows.length} de ${firings.length} cocciones. La selección se conserva al filtrar.`;let html='';if($('history-group').checked){const groups=new Map();for(const f of rows){const key=f.curve_key||'unknown';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(f);}html=[...groups].map(([key,items])=>`<section class="history-group"><h3>${key==='unknown'?'Sin snapshot de curva':escapeHTML(items[0].curve_name||'Programa registrado')} · ${items.length}</h3>${items.map(historyRow).join('')}</section>`).join('');}else html=rows.map(historyRow).join('');$('firings').innerHTML=html||'<div class="empty">No hay cocciones para estos filtros.</div>';$('selection-count').textContent=selectedFirings.size+' seleccionadas';$('compare').textContent=selectedFirings.size>1?'Comparar gráficas':'Ver gráfica';$('compare').disabled=!selectedFirings.size;$('delete-selected').disabled=!selectedFirings.size||[...selectedFirings].some(id=>!firings.find(f=>f.id===id)?.ended_at);}
 async function loadHistory(){firings=await api('firings');selectedFirings=new Set([...selectedFirings].filter(id=>firings.some(f=>f.id===id)));const key=JSON.stringify([firings,Array.from(selectedFirings),$('history-group').checked]);if(key!==historyListKey&&!pointerDown){renderHistory();historyListKey=key;}}
 function eventMarkers(f,color){return f.events.filter(e=>['state','started','offline','online','interrupted'].includes(e.kind)).map(e=>({minute:(new Date(e.timestamp)-new Date(f.started_at))/60000,label:`${f.name}: ${e.message}`,color}));}
@@ -882,10 +907,83 @@ function renderStatistics(){
  $('history-segments').innerHTML+='<p class="helper">Tiempo observado: solo intervalos consecutivos de hasta 5 s dentro del mismo tramo y memoria. Un mismo número puede representar temperaturas distintas en programas diferentes. La desviación no es una valoración de calidad. Sin snapshot no se inventa el programa.</p>';
 }
 function metricDelta(value,baseline,key){if(!Number.isFinite(value)||!Number.isFinite(baseline))return 'Δ —';const delta=value-baseline,sign=delta>=0?'+':'−';return `Δ ${sign}${key==='duration_seconds'?duration(Math.abs(delta)):fmt(Math.abs(delta))+(key==='continuity_percent'?' puntos porcentuales':' °C')}`;}
+const firingPhotoUrls=new Set();
+let photoUploadId=null,photoWriting=false;
+function renderFiringPhotos(){
+ for(const url of firingPhotoUrls)URL.revokeObjectURL(url);
+ firingPhotoUrls.clear();
+ const entries=details.filter(f=>f.has_photo||detailID===f.id&&f.ended_at);
+ $('firing-photos').hidden=!entries.length;
+ $('firing-photo-list').innerHTML=entries.map(f=>`<article class="note-preview" data-photo-card="${escapeHTML(f.id)}">
+  <strong>${escapeHTML(f.name)}</strong>
+  <div class="tool-buttons">
+   ${f.has_photo?'<button type="button" class="button secondary" data-photo-action="view" aria-expanded="false">Ver foto</button>':''}
+   ${detailID===f.id&&f.ended_at?`<button type="button" class="button secondary" data-photo-action="upload">${f.has_photo?'Sustituir foto':'Añadir foto'}</button>
+   ${f.has_photo?'<button type="button" class="button secondary" data-photo-action="delete">Quitar foto</button>':''}`:''}
+  </div>
+  <img alt="Foto de ${escapeHTML(f.name)}" hidden>
+ </article>`).join('');
+}
+async function resizeFiringPhoto(file){
+ if(file.size>25*1024*1024)throw Error('Elige una imagen de hasta 25 MB.');
+ const image=await createImageBitmap(file).catch(()=>{throw Error('No se pudo abrir la imagen. Prueba con JPEG o PNG.');});
+ const canvas=document.createElement('canvas'),scale=Math.min(1,1600/Math.max(image.width,image.height));
+ canvas.width=Math.max(1,Math.round(image.width*scale));
+ canvas.height=Math.max(1,Math.round(image.height*scale));
+ const context=canvas.getContext('2d',{alpha:false});
+ context.drawImage(image,0,0,canvas.width,canvas.height);
+ image.close();
+ for(const quality of [0.85,0.68,0.50,0.35]){
+  const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+  if(jpeg&&jpeg.size<=500000)return jpeg;
+ }
+ throw Error('No se pudo comprimir la foto a 500 KB. Prueba con una imagen más pequeña.');
+}
+async function updateFiringPhoto(id,method,body){
+ if(photoWriting)return;
+ photoWriting=true;
+ try{
+  const result=await api('firings/'+id+'/photo',{method,body,headers:body?{'Content-Type':'image/jpeg'}:{}});
+  const firing=details.find(f=>f.id===id);
+  if(firing){firing.has_photo=result.has_photo;renderFiringPhotos();}
+ }finally{photoWriting=false;}
+}
+$('firing-photo-list').onclick=safe(async event=>{
+ const button=event.target.closest('[data-photo-action]');
+ if(!button)return;
+ const card=button.closest('[data-photo-card]'),id=card.dataset.photoCard;
+ if(button.dataset.photoAction==='upload'){
+  photoUploadId=id;
+  $('firing-photo-file').click();
+ }else if(button.dataset.photoAction==='delete'){
+  if(await confirmAction('Quitar foto','Se eliminará la foto de esta cocción.'))await updateFiringPhoto(id,'DELETE');
+ }else{
+  const image=card.querySelector('img');
+  if(image.hidden&&!image.hasAttribute('src')){
+   button.disabled=true;
+   try{
+    const blob=await api('firings/'+id+'/photo',{download:true});
+    if(!card.isConnected)return;
+    const url=URL.createObjectURL(blob);
+    firingPhotoUrls.add(url);
+    image.src=url;
+   }finally{button.disabled=false;}
+  }
+  image.hidden=!image.hidden;
+  button.textContent=image.hidden?'Ver foto':'Ocultar foto';
+  button.setAttribute('aria-expanded',String(!image.hidden));
+ }
+});
+$('firing-photo-file').onchange=safe(async event=>{
+ const id=photoUploadId,file=event.target.files[0];
+ event.target.value='';
+ photoUploadId=null;
+ if(id&&file)await updateFiringPhoto(id,'PUT',await resizeFiringPhoto(file));
+});
 function renderFiringDetail(updateForms=true){
  const f=details[0];if(!f)return;$('history-detail').hidden=false;$('export-firing').hidden=!detailID;$('firing-form').hidden=!detailID;
  $('history-title').textContent=detailID?f.name:'Comparación de cocciones';$('history-subtitle').textContent=details.map(f=>`${f.name} · ${f.samples} lecturas · ${states[f.status]||f.status} · ${f.mode==='physical'?'Horno físico':'Simulación'}`).join(' | ');
- renderHistoryChart();renderStatistics();$('history-snapshot').textContent=(detailID?(f.snapshot.length?'Programa guardado: C01 inicial conservada.':'Cocción importada desde CSV.'):'Cada cocción comienza en su propio inicio.')+' La desviación se ajusta al tiempo registrado. PV usa línea continua, SV a rayas y el programa teórico punteado. Las franjas azules indican pausas registradas y las grises indican huecos de comunicación.';
+ renderHistoryChart();renderStatistics();if(updateForms)renderFiringPhotos();$('history-snapshot').textContent=(detailID?(f.snapshot.length?'Programa guardado: C01 inicial conservada.':'Cocción importada desde CSV.'):'Cada cocción comienza en su propio inicio.')+' La desviación se ajusta al tiempo registrado. PV usa línea continua, SV a rayas y el programa teórico punteado. Las franjas azules indican pausas registradas y las grises indican huecos de comunicación.';
  $('snapshot-detail').hidden=!detailID||!f.snapshot.length;$('snapshot-table').innerHTML=detailID?'<table><thead><tr><th>Punto</th><th>°C</th><th>Minutos</th></tr></thead><tbody>'+f.snapshot.map((s,i)=>`<tr><td>C${i+1}</td><td>${s.temperature}</td><td>${s.minutes}</td></tr>`).join('')+'</tbody></table>':'';
  if(detailID){if(updateForms){$('firing-name').value=f.name;$('firing-notes').value=f.notes||'';}$('delete-firing').disabled=!f.ended_at;}
  renderEvents($('history-events'),details.flatMap(f=>f.events.map(e=>({...e,message:details.length>1?f.name+': '+e.message:e.message}))).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)),10000);
@@ -920,9 +1018,8 @@ for(const link of document.querySelectorAll('[data-page]'))link.onclick=safe(asy
 });
 document.querySelector('.brand').onclick=safe(async e=>{e.preventDefault();await navigate('control');});
 $('mqtt-connection').onclick=()=>$('mqtt-dialog').showModal();
-$('update-program').onclick=safe(async()=>{
- const version=state.update?.version;
- if(!version||!await confirmAction('Actualizar programa',`Se instalará la versión ${version} y el panel se reiniciará. Guarda antes cualquier cambio pendiente.`))return;
+async function requestPanelUpdate(version){
+ if(!state.update_idle||state.update?.version!==version||requestedUpdate)return;
  requestedUpdate=version;
  lastUpdateError=null;
  try{
@@ -932,7 +1029,22 @@ $('update-program').onclick=safe(async()=>{
   requestedUpdate=null;
   throw error;
  }finally{await refresh();}
+}
+$('update-program').onclick=safe(async()=>{
+ const version=state.update?.version;
+ if(version&&await confirmAction('Actualizar programa',`Se instalará la versión ${version} y el panel se reiniciará. Guarda antes cualquier cambio pendiente.`)){
+  await requestPanelUpdate(version);
+ }
 });
+async function maybeOfferUpdate(){
+ const version=state.update?.version,dialog=$('update-offer');
+ if(!version||!state.update_idle||requestedUpdate||state.server_unavailable||busy||
+    dirty||firingDirty||savingProfile||document.hidden||document.body?.classList.contains('compact-panel')||
+    sessionStorage.getItem('cjd-update-offered')===version||document.querySelector('dialog[open]'))return;
+ $('update-offer-version').textContent=version;
+ sessionStorage.setItem('cjd-update-offered',version);
+ if(await scheduleDialogChoice(dialog)==='update')await requestPanelUpdate(version);
+}
 $('connection-mode').onchange=safe(async()=>{
  const choice=$('connection-mode').value;
  const selection=choice==='simulator'?{mode:'simulator'}:{mode:'physical',port:choice};
@@ -1093,7 +1205,12 @@ $('pause').onclick=safe(()=>command('pause'));$('resume').onclick=safe(()=>comma
 $('stop').onclick=safe(async()=>{if(await confirmAction('Parar la cocción','Se enviara la orden que detiene la cocción, ¿esta segur@?'))await command('stop');});
 $('new-profile').onclick=safe(()=>editProfile({name:'',notes:'',segments:Array.from({length:20},(_,i)=>({temperature:i?100:state.online?state.pv:0,minutes:i===0?10:0}))}));
 $('profile-search').oninput=renderProfileList;
-$('profile-list').onclick=safe(async e=>{const b=e.target.closest('[data-profile-action]');if(!b)return;const p=profiles.find(p=>p.id===b.dataset.id);if(!p)throw Error('Curva no disponible.');switch(b.dataset.profileAction){case'edit':await editProfile(p,p.id);break;case'load':openLoad(p);break;case'duplicate':{const copy=await api('profiles',{method:'POST',body:{...p,name:(p.name+' · copia').slice(0,120)}});await loadProfiles();toast('Curva duplicada: '+copy.name);break;}case'delete':if(await confirmAction('Eliminar '+p.name,'Se eliminará la curva de la biblioteca.')){await api('profiles/'+p.id,{method:'DELETE'});await loadProfiles();toast('Curva eliminada.');}break;}});
+$('profile-list').onclick=safe(async e=>{const b=e.target.closest('[data-profile-action]');if(!b)return;const p=profiles.find(p=>p.id===b.dataset.id);if(!p)throw Error('Curva no disponible.');switch(b.dataset.profileAction){case'favorite':{
+ b.disabled=true;
+ try{await api('profiles/'+p.id+'/favorite',{method:'PUT',body:{favorite:!p.favorite}});await loadProfiles();
+ $('profile-'+p.id)?.querySelector('.favorite-curve')?.focus();}finally{b.disabled=false;}
+ break;
+ }case'edit':await editProfile(p,p.id);break;case'load':openLoad(p);break;case'duplicate':{const copy=await api('profiles',{method:'POST',body:{...p,name:(p.name+' · copia').slice(0,120)}});await loadProfiles();toast('Curva duplicada: '+copy.name);break;}case'delete':if(await confirmAction('Eliminar '+p.name,'Se eliminará la curva de la biblioteca.')){await api('profiles/'+p.id,{method:'DELETE'});await loadProfiles();toast('Curva eliminada.');}break;}});
 $('profile-form').oninput=()=>{dirty=true;previewCurve();};
 $('profile-form').onsubmit=safe(saveProfile);
 $('back-curves').onclick=safe(leaveEditor);$('cancel-editor').onclick=safe(leaveEditor);
@@ -1101,7 +1218,7 @@ $('export-profile').onclick=safe(()=>download('profiles/'+selected+'/csv','curva
 $('memories').onclick=safe(async e=>{const b=e.target.closest('[data-copy-memory]');if(!b||b.disabled||busy||!state.online)return;const id=Number(b.dataset.copyMemory);const source=state.memories?.[id];if(!source)return;const match=matches(source)[0];if(match){$('profile-search').value='';renderProfileList();const card=$('profile-'+match.id);card.focus({preventScroll:true});card.scrollIntoView({behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});return;}await editProfile({name:'Copia de memoria '+id,notes:'Recuperada del programador; revisa y guarda para incorporarla a la biblioteca.',segments:source});});
 $('cancel-load').onclick=()=>$('load-dialog').close();
 $('load-form').onsubmit=safe(async e=>{e.preventDefault();const memory=Number(new FormData($('load-form')).get('load-memory'));if(![1,2,3,4].includes(memory))throw Error('Elige una memoria de destino.');$('confirm-load').disabled=true;try{await command('load',{memory,profile_id:loadProfileID});$('load-dialog').close();await loadProfiles();}finally{$('confirm-load').disabled=false;}});
-for(const id of ['history-search','history-state','history-from','history-to','history-group'])$(id).addEventListener(id==='history-search'?'input':'change',renderHistory);
+for(const id of ['history-search','history-state','history-from','history-to','history-group','history-order'])$(id).addEventListener(id==='history-search'?'input':'change',renderHistory);
 $('refresh-history').onclick=safe(loadHistory);
 $('firings').onchange=safe(async e=>{const id=e.target.dataset.compare;if(!id)return;if(e.target.checked){if(selectedFirings.size>=7){e.target.checked=false;throw Error('La comparación admite hasta 7 cocciones.');}selectedFirings.add(id);}else selectedFirings.delete(id);renderHistory();});
 $('firings').onclick=safe(async e=>{const b=e.target.closest('[data-firing]');if(b){await showFiring([b.dataset.firing]);return;}if(e.target.closest('input,button,a'))return;const row=e.target.closest('[data-select-firing]');if(row)toggleFiringSelection(row.dataset.selectFiring);});
@@ -1123,10 +1240,17 @@ $('delete-firing').onclick=safe(async()=>{if(await confirmAction('Eliminar esta 
 $('backup').onclick=safe(()=>download('backup','cjd-backup.sqlite3'));
 for(const[id,type]of[['import-profile','profiles'],['import-firing','firings']])$(id).onclick=()=>{importType=type;$('csv-file').value='';$('csv-file').click();};
 $('csv-file').onchange=safe(async()=>{const file=$('csv-file').files[0];if(!file)return;if(file.size>32*1024*1024)throw Error('El archivo supera 32 MiB.');const result=await api(importType+'/import',{method:'POST',headers:{'Content-Type':'text/csv'},body:await file.text()});if(importType==='profiles'){await loadProfiles();await editProfile(result,result.id);}else{await loadHistory();await showFiring([result.id]);}toast(importType==='profiles'?'Curva importada.':'Cocción añadida al historial.');});
-$('auth-form').onsubmit=safe(async e=>{e.preventDefault();token=$('access-token').value;await api('state');sessionStorage.setItem('cjd-token',token);$('access-token').value='';$('auth-dialog').close();await loadProfiles();await refresh();});
+$('auth-form').onsubmit=safe(async e=>{e.preventDefault();token=$('access-token').value;await api('state');sessionStorage.setItem('cjd-token',token);$('access-token').value='';$('auth-dialog').close();await loadProfiles();await refresh();await openPanelRoute();});
 window.addEventListener('beforeunload',e=>{if(dirty||firingDirty||savingProfile){e.preventDefault();e.returnValue='';}});
-window.addEventListener('hashchange',safe(async()=>{const next=location.hash.slice(1);if(pages.includes(next)&&next!==page)await navigate(next);}));
-async function init(){await refresh();try{await loadProfiles();const initial=location.hash.slice(1);if(pages.includes(initial))await navigate(initial);}catch(e){if(!$('auth-dialog').open)toast(e.message,true);}let nextEvents=performance.now()+2000,nextHistory=0,refreshingHistory=false;
+async function openPanelRoute(){
+ const route=location.hash.slice(1),firing=route.match(/^history\/([0-9a-f]{32})$/);
+ if(firing){
+  await navigate('history');
+  if(page==='history')await showFiring([firing[1]]);
+ }else if(pages.includes(route))await navigate(route);
+}
+window.addEventListener('hashchange',safe(openPanelRoute));
+async function init(){await refresh();try{await loadProfiles();await openPanelRoute();}catch(e){if(!$('auth-dialog').open)toast(e.message,true);}let nextEvents=performance.now()+2000,nextHistory=0,refreshingHistory=false;
  function refreshDelay(){
   return page==='control'&&state.mode==='simulator'&&state.online&&state.state===1?500:2000;
  }

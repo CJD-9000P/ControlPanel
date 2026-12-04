@@ -41,6 +41,14 @@ class HistoryOutboxFixture(unittest.TestCase):
 
 
 class HistoryOutboxTest(HistoryOutboxFixture):
+    def test_natural_finish_is_published_with_its_own_reason(self):
+        self.store.enable_mqtt_history()
+        ident = self.store.start('Ensayo', 1, snapshot(), 'mqtt')
+        self.store.record(ident, reading(1, 0))
+        self.store.finish(ident, reason='finalizado')
+        self.assertEqual(self.messages()[-1][1]['motivo'], 'finalizado')
+
+
     def test_full_cycle_has_same_run_id_snapshot_and_order(self):
         ident=self.cycle()
         messages=self.messages()
@@ -133,6 +141,24 @@ class HistoryOutboxTest(HistoryOutboxFixture):
 
 
 class HistoryPublisherTest(HistoryOutboxFixture):
+    def test_publish_finished_until_acknowledged(self):
+        state = dict(online=True, state=0, finish_pending=True, timestamp='2026-11-15T10:00:00+00:00',
+                     pv=30, sv=50, step=20, minutes=0, memory=1, cyc=0, dp=0, memories={})
+        bridge = MQTTBridge.__new__(MQTTBridge)
+        bridge.connected = bridge.ready = True
+        bridge.last_memories = None
+        bridge.worker = SimpleNamespace(snapshot=lambda **_:state)
+        messages = {}
+        bridge._publish = lambda topic, payload, **_:messages.update({topic:payload})
+        bridge.publish_state()
+        self.assertEqual(messages['state']['estado_texto'], 'FINALIZADO')
+        self.assertTrue(messages['state']['finalizado'])
+        self.assertEqual(messages['state']['estado'], 0)
+        state['finish_pending'] = False
+        bridge.publish_state()
+        self.assertEqual(messages['state']['estado_texto'], 'PARADO')
+        self.assertFalse(messages['state']['finalizado'])
+
     def test_delivery_removes_only_after_puback(self):
         self.cycle()
         client=FakeClient()

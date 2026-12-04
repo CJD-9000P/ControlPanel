@@ -12,8 +12,9 @@ from .model import profile, utcnow
 from .analysis import summarize, curve_key, chart_data
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 MAX_CLOSED_CHARTS = 12
+MAX_PHOTO_BYTES = 500_000
 
 
 class Store:
@@ -50,6 +51,9 @@ class Store:
           id TEXT PRIMARY KEY, name TEXT NOT NULL, started_at TEXT NOT NULL,
           ended_at TEXT, status TEXT NOT NULL, memory INTEGER NOT NULL,
           snapshot TEXT NOT NULL, origin TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS firing_photos (
+          firing_id TEXT PRIMARY KEY REFERENCES firings(id) ON DELETE CASCADE,
+          photo BLOB NOT NULL CHECK(length(photo) <= 500000));
         CREATE TABLE IF NOT EXISTS readings (
           id INTEGER PRIMARY KEY, firing_id TEXT REFERENCES firings(id),
           timestamp TEXT NOT NULL, pv REAL NOT NULL, sv REAL NOT NULL,
@@ -69,6 +73,9 @@ class Store:
         ''')
         # Migración aditiva del esquema inicial; no elimina perfiles ni lecturas.
         with self.lock, self.db:
+            profile_columns = {r['name'] for r in self.db.execute('PRAGMA table_info(profiles)')}
+            if 'favorite' not in profile_columns:
+                self.db.execute('ALTER TABLE profiles ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0')
             columns = {r['name'] for r in self.db.execute('PRAGMA table_info(firings)')}
             if 'notes' not in columns:
                 self.db.execute("ALTER TABLE firings ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
@@ -101,12 +108,13 @@ class Store:
 
     def profiles(self):
         with self.lock:
-            return [self._profile(r) for r in self.db.execute("SELECT * FROM profiles ORDER BY name COLLATE NOCASE")]
+            return [self._profile(r) for r in self.db.execute("SELECT * FROM profiles ORDER BY favorite DESC, name COLLATE NOCASE")]
 
     @staticmethod
     def _profile(row):
         result = dict(row)
         result["segments"] = json.loads(result["segments"])
+        result["favorite"] = bool(result["favorite"])
         return result
 
     def get_profile(self, ident):
@@ -125,10 +133,19 @@ class Store:
             if ident:
                 self.get_profile(ident)
             ident = ident or creation_id or uuid.uuid4().hex
-            self.db.execute('''INSERT INTO profiles VALUES (?,?,?,?,?) ON CONFLICT(id)
+            self.db.execute('''INSERT INTO profiles (id,name,notes,segments,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(id)
               DO UPDATE SET name=excluded.name,notes=excluded.notes,
               segments=excluded.segments,updated_at=excluded.updated_at''',
               (ident, clean["name"], clean["notes"], json.dumps(clean["segments"]), utcnow()))
+        return self.get_profile(ident)
+
+    def set_favorite(self, ident, favorite):
+        if type(favorite) is not bool:
+            raise ValueError('Indica si la curva es favorita.')
+        with self.lock, self.db:
+            changed = self.db.execute('UPDATE profiles SET favorite=? WHERE id=?', (favorite, ident))
+            if not changed.rowcount:
+                raise KeyError('Curva no encontrada.')
         return self.get_profile(ident)
 
     def delete_profile(self, ident):
@@ -163,14 +180,14 @@ class Store:
                 self._announce_firing(ident)
         return ident
 
-    def finish(self, ident):
+    def finish(self, ident, *, reason="parado"):
         with self.lock, self.db:
             row = self.db.execute('SELECT ended_at FROM firings WHERE id=?', (ident,)).fetchone()
             if row is None or row['ended_at'] is not None:
                 return
             stamp = utcnow()
             self.db.execute("UPDATE firings SET ended_at=?,status='ended' WHERE id=?", (stamp, ident))
-            self._queue_firing_end(ident, stamp, confirmed=True, reason='parado')
+            self._queue_firing_end(ident, stamp, confirmed=True, reason=reason)
 
     def record(self, firing, state):
         with self.lock, self.db:
@@ -274,6 +291,26 @@ class Store:
             self.db.execute('UPDATE firings SET name=?,notes=? WHERE id=?', (name.strip(), notes, ident))
         return {'id': ident, 'name': name.strip(), 'notes': notes}
 
+    def firing_photo(self, ident):
+        with self.lock:
+            row = self.db.execute('SELECT photo FROM firing_photos WHERE firing_id=?', (ident,)).fetchone()
+            if row is None:
+                raise KeyError('Esta cocción no tiene foto.')
+            return row['photo']
+
+    def change_firing_photo(self, ident, photo):
+        with self.lock, self.db:
+            row = self.db.execute('SELECT ended_at FROM firings WHERE id=?', (ident,)).fetchone()
+            if row is None:
+                raise KeyError('Cocción no encontrada.')
+            if row['ended_at'] is None:
+                raise ValueError('Puedes guardar la foto cuando acabe la cocción.')
+            if photo is None:
+                self.db.execute('DELETE FROM firing_photos WHERE firing_id=?', (ident,))
+            else:
+                self.db.execute("""INSERT INTO firing_photos(firing_id,photo) VALUES(?,?)
+                    ON CONFLICT(firing_id) DO UPDATE SET photo=excluded.photo""", (ident, photo))
+
     def delete_firing(self, ident):
         with self.lock, self.db:
             row = self.db.execute('SELECT ended_at FROM firings WHERE id=?', (ident,)).fetchone()
@@ -305,7 +342,9 @@ class Store:
 
     def firing(self, ident, chart=False, *, compact=False):
         with self._read_snapshot() as db:
-            row = db.execute("SELECT * FROM firings WHERE id=?", (ident,)).fetchone()
+            row = db.execute('''SELECT f.*, EXISTS(
+                SELECT 1 FROM firing_photos p WHERE p.firing_id=f.id
+                ) AS has_photo FROM firings f WHERE id=?''', (ident,)).fetchone()
             if row is None:
                 raise KeyError("Cocción no encontrada.")
             cacheable = compact and row['ended_at'] is not None and row['status'] in ('ended', 'interrupted', 'imported')
@@ -319,6 +358,7 @@ class Store:
                 all_rows = db.execute('SELECT * FROM readings WHERE firing_id=? ORDER BY id', (ident,)).fetchall()
             events = db.execute('SELECT * FROM events WHERE firing_id=? ORDER BY id DESC', (ident,)).fetchall()
         data = dict(row)
+        data['has_photo'] = bool(data['has_photo'])
         data["snapshot"] = json.loads(data["snapshot"])
         data['curve_key'] = curve_key(data['snapshot'])
         data["events"] = [dict(event) for event in events]

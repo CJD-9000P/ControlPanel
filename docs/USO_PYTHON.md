@@ -19,6 +19,10 @@ Mientras haya una cocción programada, pulsa **Gestionar programación** para ab
 
 El panel conserva cada programación en el simulador o en el puerto USB que elegiste. Si cambias de origen, verás un aviso con su fecha y hora. Vuelve al mismo origen para gestionarla o permitir el arranque a la hora prevista. Si llega la hora mientras ese origen sigue inactivo, el panel registra el vencimiento en **Actividad reciente**. Las programaciones se guardan en memoria mientras el servicio está en marcha.
 
+La estrella de **Mis curvas** ordena las favoritas primero en la biblioteca y al iniciar. En **Mis cocciones** puedes ordenar por fecha, duración, nombre o temperatura máxima.
+
+En el detalle de una cocción cerrada puedes añadir, sustituir o quitar una foto. El panel guarda una copia JPEG de hasta 500 KB en SQLite, incluida en la copia de seguridad. Las gráficas y comparativas muestran sus datos antes de descargar una foto. Pulsa **Ver foto** para cargarla.
+
 ## Lecturas, tiempos y CSV
 
 El programador conserva el control del horno. La tabla distingue los **minutos programados** del **tiempo real observado** en marcha. Los intervalos sin observación y las pausas no cuentan como tiempo confirmado. La hora de Actividad reciente se presenta en la zona horaria del dispositivo.

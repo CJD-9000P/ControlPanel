@@ -133,6 +133,7 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.assertEqual(self.worker.active_program[1:], saved['segments'][1:])
 
     def test_completed_firing_remains_visible_until_acknowledged(self):
+        self.store.enable_mqtt_history()
         self.worker._execute('cancel_start', {})
         self.adapter.registers[0xCA] = 1
         self.poll_and_check_schedule()
@@ -144,6 +145,8 @@ class ScheduledReconnectionTest(unittest.TestCase):
 
         finished = self.worker.snapshot()
         self.assertEqual(finished['state'], 0)
+        self.assertTrue(self.worker.snapshot(compact=True)['finish_pending'])
+        self.assertEqual(self.worker.snapshot(compact=True)['completed_firing_id'], started['active_firing'])
         self.assertEqual(finished['completed_firing'], {
             'id': started['active_firing'], 'memory': 1, 'program': started['active_program'],
         })
@@ -151,6 +154,8 @@ class ScheduledReconnectionTest(unittest.TestCase):
             self.worker._execute('acknowledge_finish', {'firing_id': 'anterior'})
         confirmed = self.worker._execute('acknowledge_finish', {'firing_id': started['active_firing']})
         self.assertIsNone(confirmed['state']['completed_firing'])
+        self.assertFalse(confirmed['state']['finish_pending'])
+        self.assertEqual(confirmed['state']['completed_firing_id'], started['active_firing'])
         self.assertEqual(confirmed['state']['completed_memory'], 1)
         self.assertEqual(self.adapter.writes, [])
 

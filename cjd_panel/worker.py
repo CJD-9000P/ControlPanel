@@ -45,6 +45,7 @@ class Worker:
         self.segment_run_seconds = {}
         self.completed_memory = None
         self.completed_firing = None
+        self.completed_firing_id = None
         self.active = None
         self.active_program = None
         self.command_origin = "app"
@@ -134,7 +135,9 @@ class Worker:
             age = None if self.last_success is None else max(0, time.monotonic()-self.last_success)
             result = copy.deepcopy({**self.state, "memories": self.memories,
                                     "active_firing": self.active,
-                                    "completed_memory": self.completed_memory})
+                                    "completed_memory": self.completed_memory,
+                                    "completed_firing_id": self.completed_firing_id,
+                                    "finish_pending": self.completed_firing is not None})
             if not compact:
                 result.update(recent=copy.deepcopy(list(self.recent)),
                               active_program=copy.deepcopy(self.active_program),
@@ -362,7 +365,7 @@ class Worker:
         values = self.adapter.read(MEMORIES[memory], 40)
         return [{"temperature": values[i], "minutes": values[i+1]} for i in range(0, 40, 2)]
 
-    def _poll(self, origin="observed", name=None, *, refresh_memories=True):
+    def _poll(self, origin="observed", name=None, *, refresh_memories=True, manual_stop=False):
         v = self.adapter.read(0xC9, 6)
         memory = self.adapter.read(0xA0)[0]
         cyc = self.adapter.read(0xA1)[0]
@@ -401,6 +404,7 @@ class Worker:
                 self.segment_run_seconds.clear()
                 self.completed_memory = None
                 self.completed_firing = None
+                self.completed_firing_id = None
                 self.active = self.store.start(name or f"Memoria {memory}", memory, memories[memory], origin, mode=self.mode)
                 self.active_program = copy.deepcopy(memories[memory])
                 self.store.event("started", origin, "Cocción observada y registrada.", self.active)
@@ -423,14 +427,15 @@ class Worker:
                 self.store.record(self.active, s)
                 if s["state"] == 0:
                     completed = getattr(self.adapter, "program_completed", None)
-                    if previous.get("memory") == memory and (
+                    if not manual_stop and previous.get("memory") == memory and (
                             s["step"] == 20 or (completed and completed(
                                 sum(segment["minutes"] for segment in self.active_program)))):
                         completion = {"id": self.active, "memory": memory, "program": self.active_program}
                     else:
                         completion = None
-                    self.store.finish(self.active)
+                    self.store.finish(self.active, reason='finalizado' if completion else 'parado')
                     if completion is not None:
+                        self.completed_firing_id = completion['id']
                         self.completed_memory = memory
                         self.completed_firing = completion
                     self.active = None
@@ -629,6 +634,7 @@ class Worker:
             self.segment_run_seconds.clear()
             self.completed_memory = None
             self.completed_firing = None
+            self.completed_firing_id = None
             self.previous = self.last_success = None
             self.offline_reported = False
             self._connection_prompt = None
@@ -795,7 +801,7 @@ class Worker:
             self._control("run")
         else:
             self._control(operation)
-        self._poll(origin=origin, name=name)
+        self._poll(origin=origin, name=name, manual_stop=operation=="stop")
         self.store.event("command", origin, f"{operation.upper()} confirmada por relectura.", self.active)
         return {"message": "Operación confirmada por el programador.", "state": self.snapshot()}
 

@@ -50,7 +50,7 @@ class PanelTest(unittest.TestCase):
             raw=json.dumps(body).encode()
             content_type='application/json'
         else:
-            raw=(body or '').encode()
+            raw=body if isinstance(body,bytes) else (body or '').encode()
             content_type='text/csv'
         env={'REQUEST_METHOD':method,'PATH_INFO':'/api/'+path,
              'HTTP_HOST':'127.0.0.1:8080','CONTENT_TYPE':content_type,
@@ -330,6 +330,39 @@ class PanelTest(unittest.TestCase):
             self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0],'ok')
             self.assertEqual(db.execute('SELECT id FROM profiles').fetchone()[0],p['id'])
             self.assertEqual(db.execute('SELECT count(*) FROM firings').fetchone()[0],1)
+
+    def test_favorite_changes_order_and_survives_profile_edits(self):
+        first = self.store.save_profile(sample('Alfa'))
+        last = self.store.save_profile(sample('Zeta'))
+        path = 'profiles/' + last['id'] + '/favorite'
+        response = self.request(path, 'PUT', {'favorite': True})
+        self.assertTrue(response['json']['favorite'])
+        self.assertEqual(self.store.profiles()[0]['id'], last['id'])
+        saved = self.store.save_profile(sample('Zeta editada'), last['id'])
+        self.assertTrue(saved['favorite'])
+        self.assertFalse(self.request(path, 'PUT', {'favorite': False})['json']['favorite'])
+        self.assertEqual(self.store.profiles()[0]['id'], first['id'])
+
+    def test_firing_photo_is_separate_and_included_in_backup(self):
+        saved = self.store.start('Foto', 1, sample()['segments'], 'app')
+        path = 'firings/'+saved+'/photo'
+        jpeg = bytes.fromhex('ffd8 ffc0 000b 08 0001 0001 01 011100 ffd9')
+        request = {'CONTENT_TYPE': 'image/jpeg'}
+        self.assertEqual(self.request(path, 'PUT', jpeg, request)['status'], 400)
+        self.store.finish(saved)
+        self.assertEqual(self.request(path, 'PUT', jpeg, request)['status'], 200)
+        detail = self.request('firings/'+saved, headers={'QUERY_STRING':'view=chart'})['json']
+        self.assertTrue(detail['has_photo'])
+        self.assertNotIn('photo', detail)
+        self.assertEqual(self.request(path)['body'], jpeg)
+        backup = Path(self.temp.name)/'backup.sqlite3'
+        self.store.backup(backup)
+        with closing(sqlite3.connect(backup)) as copied:
+            self.assertEqual(copied.execute('SELECT photo FROM firing_photos').fetchone()[0], jpeg)
+        self.assertEqual(self.request(path, 'PUT', b'bad', request)['status'], 400)
+        self.assertEqual(self.request(path, 'PUT', b'x'*500001, request)['status'], 413)
+        self.assertEqual(self.request(path, 'DELETE')['status'], 200)
+        self.assertEqual(self.request(path)['status'], 404)
 
     def test_terminal_point_and_empty_curve_rejected(self):
         p=sample();p['segments'][-1]['minutes']=1

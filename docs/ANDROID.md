@@ -17,3 +17,5 @@ El teléfono tiene que seguir teniendo acceso al panel para recibir sus cambios.
 ## Ayuda y actualizaciones
 
 **⋮ → Ayuda** resume los requisitos y la conexión. En **⋮ → Acerca de** puedes ver la versión y pulsar **Buscar actualización**. Si hay una nueva, la app descarga el APK de GitHub, verifica su integridad y firma y abre la confirmación de instalación de Android. Para autorizar la primera actualización desde la app puede ser necesario concederle permiso de instalación. La instalación sobre una versión firmada del mismo modo conserva la configuración.
+
+**Buscar actualización de Android** instala una versión de la app. **Actualizar panel web** consulta la versión que ofrece el servidor y usa las mismas condiciones que el navegador. Si se corta la conexión, puedes pulsar **Reintentar** y consultar la última lectura confirmada con su hora. Las alertas de temperatura abren **Control del horno** y las de final abren la cocción si el servidor dispone de su detalle.

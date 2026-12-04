@@ -124,14 +124,18 @@ async function runModeMemoryUITests(source) {
  check(startsAt('program-chart',0)&&startsAt('mini-sim',0),'Una lectura confirmada de 0 °C sustituye la referencia');
  await receiveState({...physical,pv:73,sv:73});
  check(startsAt('program-chart',73)&&startsAt('mini-sim',73),'Una nueva PV actualiza ambas vistas en la misma conexión');
+ check(!$('run').hidden&&$('pause').hidden&&$('resume').hidden&&$('stop').hidden,'Parado solo muestra Iniciar');
  const running={...physical,state:1,active_firing:'ensayo',active_program:physicalCurve,pv:89,sv:130};
  await receiveState(running);
+ check($('run').hidden&&!$('pause').hidden&&$('resume').hidden&&!$('stop').hidden,'En marcha solo muestra Pausar y Parar');
  check(startsAt('program-chart',88)&&!startsAt('program-chart',89),'La cocción activa mantiene la C01 registrada');
  check(startsAt('mini-physical',88)&&$('mini-physical').innerHTML.includes('C01 registrada'),'La biblioteca muestra la C01 guardada en la sesión');
  check(startsAt('mini-sim',25)&&$('mini-sim').innerHTML.includes('referencia'),'Un perfil ajeno no hereda la PV de la cocción activa');
  await receiveState({...running,state:2,pv:240,memories:{4:curve(200,780,42)}});
+ check($('run').hidden&&$('pause').hidden&&!$('resume').hidden&&!$('stop').hidden,'En pausa solo muestra Reanudar y Parar');
  check(startsAt('mini-physical',88),'Una pausa y una lectura posterior no cambian la C01 registrada');
  await receiveState({...running,online:false});
+ check($('pause').disabled&&$('stop').disabled,'Un corte bloquea los mandos visibles');
  check(startsAt('program-chart',88)&&!startsAt('program-chart',25),'Un corte durante la cocción conserva la C01 observada');
  check(startsAt('mini-physical',88),'Mis curvas conserva la C01 registrada durante un corte');
  await receiveState(physical);

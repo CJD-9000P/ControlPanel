@@ -1,6 +1,14 @@
 # Cambios del producto
 
-## 0.7.45
+## 0.7.46
+
+- Favoritas en Mis curvas y en la selección de arranque, y orden por fecha, duración, nombre y máxima PV en Mis cocciones.
+- Mandos visibles según el estado del horno y paneles de actividad y lecturas más compactos.
+- Una foto JPEG comprimida por cocción, disponible bajo demanda también en comparativas y guardada en SQLite.
+- Aviso de actualización cuando el horno está disponible y enlaces de Android al detalle de una cocción.
+- MQTT publica FINALIZADO hasta confirmar con OK y distingue el fin natural de una parada manual en el historial.
+
+## 0.7.45 — referencia histórica, sustituida
 
 - La ventana de inicio muestra las curvas de la biblioteca en dos columnas de tarjetas con su temperatura máxima y duración. Solo se desplaza la cuadrícula.
 

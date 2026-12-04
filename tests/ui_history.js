@@ -16,6 +16,12 @@ async function runHistoryUITests(source) {
  const snapshot=Array.from({length:20},(_,i)=>({temperature:20+i*20,minutes:i<3?10:0}));
  const stats={pv_max:40,duration_seconds:60,mean_abs_deviation:2.5,mean_deviation:-2.5,continuity_percent:80,gaps:1,duplicate_or_reversed:0,segments:[{memory:1,step:1,observed_seconds:3667,mean_abs_deviation:2,mean_deviation:-2,samples:5,pv_min:20,pv_max:40}]};
  const f={id:'f1',name:'Cocción <uno>',notes:'Original',curve_name:'Curva',curve_key:'same',started_at:'2026-11-15T10:00:00Z',ended_at:null,status:'running',memory:1,samples:2,snapshot,statistics:stats,events:[{kind:'state',timestamp:'2026-11-15T10:00:30Z',message:'Estado confirmado: PAUSADO',origin:'observed'}],readings:[{timestamp:'2026-11-15T10:00:00Z',pv:20,sv:20,memory:1,step:1,plot_group:0},{timestamp:'2026-11-15T10:01:00Z',pv:40,sv:45,memory:1,step:2,plot_group:1}],timeline:{segments:[{timestamp:'2026-11-15T10:00:00Z',memory:1,step:1},{timestamp:'2026-11-15T10:00:01Z',memory:1,step:2}],gaps:[{start:'2026-11-15T10:00:00Z',end:'2026-11-15T10:01:00Z',seconds:60}],pauses:[{start:'2026-11-15T10:00:00Z',end:'2026-11-15T10:01:00Z',open:false}]}};
+ firings=[{...f,name:'Zeta',pv_max:40},{...f,id:'f2',name:'Ágata',pv_max:200},
+  {...f,id:'f3',name:'Otro',pv_max:null}];
+ $('history-order').value='temperature-desc';
+ check(filteredHistory().map(f=>f.id).join(',')==='f2,f1,f3','Ordena por máxima PV y deja al final los valores ausentes');
+ $('history-order').value='name-asc';
+ check(filteredHistory().map(f=>f.id).join(',')==='f2,f3,f1','Ordena nombres');
  details=[f];detailID='f1';page='history';renderFiringDetail();
  const domain=()=>el=>el.innerHTML.match(/data-time-max="([^"]+)"/)[1];
  check(+domain()($('history-chart'))===30&&+domain()($('deviation-chart'))===1,'La desviación usa tiempo registrado con el programa visible');

@@ -331,8 +331,11 @@ class MQTTBridge:
             self._publish('controls/'+action+'/availability', 'online' if state in allowed else 'offline', retain=True)
         if not online:
             return
+        finished = state == 0 and bool(s.get('finish_pending'))
         self._publish('state', dict(timestamp=s['timestamp'], pv=s['pv'], sv=s['sv'],
-            segmento=s['step'], estado=state, estado_texto=['PARADO','FUNCIONANDO','PAUSADO'][state],
+            segmento=s['step'], estado=state,
+            estado_texto='FINALIZADO' if finished else ['PARADO','FUNCIONANDO','PAUSADO'][state],
+            finalizado=finished,
             tiempo_cjd=s['minutes'], memoria=s['memory'], mode=s.get('mode','simulator'), version=__version__), qos=0)
         self._publish('config', dict(curva=s['memory'], spc=s['memory'], cyc=s['cyc'], dp=s['dp'], mode=s.get('mode','simulator'), version=__version__), retain=True)
         memories = dict(version=__version__, memoria_activa=s['memory'], mode=s.get('mode','simulator'),

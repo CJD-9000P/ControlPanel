@@ -20,6 +20,7 @@ from . import __version__
 from .auth import PasswordVerifier, supplied_password
 from .model import integer, utcnow
 from .modbus import CommunicationError
+from .store import MAX_PHOTO_BYTES
 
 STATIC = Path(__file__).parent / "static"
 MAX_BODY = 32 * 1024 * 1024
@@ -33,6 +34,26 @@ def csv_bytes(fields, rows):
     writer.writeheader()
     writer.writerows(rows)
     return out.getvalue().encode("utf-8-sig")
+
+
+def valid_firing_jpeg(data):
+    if not data.startswith(b'\xff\xd8') or not data.endswith(b'\xff\xd9'):
+        return False
+    offset = 2
+    while offset + 4 < len(data) and data[offset] == 255:
+        marker = data[offset + 1]
+        size = int.from_bytes(data[offset + 2:offset + 4], 'big')
+        if size < 2 or offset + 2 + size > len(data):
+            return False
+        if marker in (0xC0, 0xC1, 0xC2):
+            if size < 8:
+                return False
+            sides = (int.from_bytes(data[i:i + 2], 'big') for i in (offset + 5, offset + 7))
+            return all(1 <= side <= 1600 for side in sides)
+        if marker == 0xDA:
+            return False
+        offset += size + 2
+    return False
 
 
 def accepts_gzip(header):
@@ -87,7 +108,7 @@ class Application:
         length = os.fstat(body.fileno()).st_size if streamed else len(body)
         headers += [("Content-Length", str(length)), ("Cache-Control", "no-store"),
                     ("X-Content-Type-Options", "nosniff"),
-                    ("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
+                    ("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
                     ("Referrer-Policy", "no-referrer")]
         try:
             start_response(f"{status} { {200:'OK',201:'Created',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',413:'Payload Too Large',500:'Internal Server Error',503:'Service Unavailable',504:'Gateway Timeout'}.get(status,'Error')}", headers)
@@ -138,6 +159,8 @@ class Application:
                 candidate is not None and hmac.compare_digest(candidate.encode('utf-8'),self.token.encode('utf-8')))
             if not authorized:
                 return self.error(401, "Introduce la clave de acceso del servicio.")
+        parts = path.strip("/").split("/")
+        photo_route = len(parts) == 4 and parts[1] == 'firings' and parts[3] == 'photo'
         data = None
         if method != "GET":
             if env.get("HTTP_X_CJD_REQUEST") != "1":
@@ -148,15 +171,18 @@ class Application:
             length = int(env.get("CONTENT_LENGTH") or 0)
             if not 0 <= length <= MAX_BODY:
                 return self.error(413, "El archivo supera 32 MiB.")
+            if photo_route and length > MAX_PHOTO_BYTES:
+                return self.error(413, "La foto debe ocupar como máximo 500 KB.")
             raw = env["wsgi.input"].read(length)
             if method != "DELETE":
-                if "application/json" in env.get("CONTENT_TYPE", ""):
+                if photo_route:
+                    data = raw
+                elif "application/json" in env.get("CONTENT_TYPE", ""):
                     data = json.loads(raw)
                     if not isinstance(data, dict):
                         raise ValueError("Se esperaba un objeto JSON.")
                 else:
                     data = raw.decode("utf-8-sig")
-        parts = path.strip("/").split("/")
         updates_allowed = self.updater and (
             self.token or self.password_verifier or (
                 private_update_address(env.get('REMOTE_ADDR'))
@@ -206,6 +232,10 @@ class Application:
             return self.json(result, 201)
         if len(parts) >= 3 and parts[1] == "profiles":
             ident = parts[2]
+            if len(parts) == 4 and parts[3] == "favorite" and method == "PUT":
+                if not isinstance(data, dict):
+                    raise ValueError("Se esperaba un objeto JSON.")
+                return self.json(self.store.set_favorite(ident, data.get('favorite')))
             if len(parts) == 4 and parts[3] == "csv" and method == "GET":
                 p = self.store.get_profile(ident)
                 rows = [{"name": p["name"], "notes": p["notes"], "segment": i, **s} for i,s in enumerate(p["segments"], 1)]
@@ -231,6 +261,17 @@ class Application:
             return self.json(self.store.firings())
         if path == "/api/firings/import" and method == "POST":
             return self.json(self.import_firing(data), 201)
+        if photo_route:
+            if method == 'GET':
+                return 200, [("Content-Type", "image/jpeg")], self.store.firing_photo(parts[2])
+            if method == 'PUT':
+                if env.get('CONTENT_TYPE') != 'image/jpeg' or not valid_firing_jpeg(data):
+                    return self.error(400, 'La foto debe ser JPEG y medir hasta 1600 píxeles por lado.')
+                self.store.change_firing_photo(parts[2], data)
+                return self.json({'has_photo': True})
+            if method == 'DELETE':
+                self.store.change_firing_photo(parts[2], None)
+                return self.json({'has_photo': False})
         if len(parts) == 3 and parts[1] == 'firings':
             if method == 'PUT':
                 return self.json(self.store.update_firing(parts[2], data))

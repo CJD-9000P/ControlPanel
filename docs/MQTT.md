@@ -162,3 +162,5 @@ IP (`host`), puerto (`port`), usuario (`username`) y contraseña (`password`) se
 ## Origen físico seleccionable
 
 El desplegable Conexión permite seleccionar el adaptador físico descrito en `MODBUS_USB.md`. MQTT conserva temas, credenciales y el único worker. La telemetría/resultados publican el modo actual y el historial conserva el origen guardado de cada sesión; no etiqueta como simulados los datos físicos ni transforma sesiones antiguas en físicas. La generación del transporte impide que una orden encolada para el simulador actúe después sobre el puerto físico. Los indicadores MQTT/Modbus siguen siendo independientes.
+
+Cuando el panel confirma el término natural de una cocción, `state` publica `estado_texto: FINALIZADO` y `finalizado: true` hasta que se pulsa **OK**. El campo numérico `estado` conserva la lectura del controlador, 0 durante ese periodo. El historial publica el evento `FIN` con motivo `finalizado` para el fin natural y `parado` para una detención manual.
