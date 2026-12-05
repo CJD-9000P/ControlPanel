@@ -384,7 +384,6 @@ function renderState(){
  $('state-text').textContent=completion?'FINALIZADO':pendingStart?'INICIO PROGRAMADO':label;
  const stateClass=online?({0:'stopped',1:'running',2:'paused'}[state.state]||''):'';
  $('programmer-state').className='state-metric '+(completion?'finished':pendingStart?'scheduled':stateClass);
- $('step').textContent=online?(state.step<=19?`${state.step} / 19`:'C20 · fin'):'—';
  const updated=$('updated');
  updated.dateTime=state.timestamp||'';
  updated.title=state.timestamp?date(state.timestamp):'Esperando sincronización';
@@ -525,8 +524,12 @@ function renderProgram(){
  const memory=completion?.memory??scheduled?.memory??state.memory;
  const memoryProgram=running||scheduled?state.memories?.[memory]:null;
  const source=completion?.program??(running?state.active_program:null)??preview?.segments??memoryProgram;
+ const rawStep=state.step;
+ const confirmedStep=active&&Number.isInteger(rawStep)&&rawStep>=1&&rawStep<=19;
+ const stepLabel=$('step');
  $('program-card').dataset.empty=String(!source);
  if(!source){
+  stepLabel.textContent=confirmedStep?rawStep:'—';
   $('program-title').textContent='Programa del horno';
   $('program-metrics').innerHTML='';
   $('program-summary').textContent=running||scheduled?'Esperando el programa del horno.':'Selecciona una curva para revisar su programa.';
@@ -541,12 +544,15 @@ function renderProgram(){
  const observed=running||completed;
  const segments=observed?source:previewSegments(source);
  const points=curvePoints(segments),namedProfiles=matchingNames(matches(source));
+ const programmedSteps=Math.max(0,points.length-1);
+ const currentStep=confirmedStep&&rawStep<=programmedSteps;
+ const shownStep=completed?programmedSteps:currentStep?rawStep:'—';
+ stepLabel.textContent=state.online&&programmedSteps?`${shownStep} / ${programmedSteps}`:'—';
  $('program-title').textContent=preview?.name||(namedProfiles.length===1?namedProfiles[0]:'Programa del horno');
  $('program-metrics').innerHTML=metricPills(source);
  const programStatus=active?'programa activo':completed?'programa completado':observed
   ?'último recorrido observado':`vista previa · ${previewStartLabel()}`;
  $('program-summary').textContent=programStatus;
- const rawStep=state.step;
  let fraction=0;
  if(active&&rawStep>=1&&rawStep<=19){const start=source[rawStep-1].temperature,end=source[rawStep].temperature,t=source[rawStep-1].minutes;fraction=end!==start?(state.sv-start)/(end-start):t>0?state.minutes/t:0;fraction=Math.max(0,Math.min(1,fraction));
   if(journey.active!==state.active_firing||journey.memory!==memory)journey={memory,step:rawStep,fraction,active:state.active_firing};else journey={...journey,step:rawStep,fraction};
@@ -580,7 +586,6 @@ function renderProgram(){
  }else drawProgress(confirmed.fraction);
  const key=JSON.stringify([memory,source]);
  if(key!==lastTableKey){
-  const programmedSteps=Math.max(0,points.length-1);
   $('control-segments').innerHTML=source.slice(0,programmedSteps).map((s,i)=>
    `<tr data-control-step="${i+1}"><td>${i+1}</td><td>${i===0?'C01 · ':''}<span data-control-start="${i}">${fmt(segments[i].temperature,0)}</span> °C</td><td>${s.minutes} min</td><td data-run-duration>—</td><td>${source[i+1].temperature} °C</td></tr>`
   ).join('')||'<tr><td colspan="5">Sin tramos programados.</td></tr>';
@@ -593,7 +598,7 @@ function renderProgram(){
   row.classList.toggle('segment-active',active&&n===rawStep);
   row.classList.toggle('segment-completed',completed?source[n-1].minutes>0:active&&journey.memory===memory&&n<journey.step);
   if(active&&n===rawStep)row.setAttribute('aria-current','step');else row.removeAttribute('aria-current');});
- $('segment-target').textContent=active&&rawStep<=19?`Objetivo: ${source[rawStep].temperature} °C`:'Sin tramo activo';
+ $('segment-target').textContent=currentStep?`Objetivo: ${source[rawStep].temperature} °C`:'Sin tramo activo';
  $('progress-method').textContent=!state.online?'Sin comunicación: el avance no está confirmado.':active?'Avance visual calculado con la temperatura objetivo en rampas y el contador de minutos en mesetas.':'';
 }
 function updatePhysicalBadges(){

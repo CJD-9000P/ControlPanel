@@ -76,6 +76,7 @@ async function runModeMemoryUITests(source) {
    &&!$('control-segments').innerHTML&&!$('program-metrics').innerHTML,'Sin curva seleccionada, la vista de programa está vacía');
  }
  checkProgramEmpty();
+ check($('step').textContent==='—','Sin una cocción ni un programa seleccionado, no se muestra un tramo activo');
  check($('control-library').dataset.awaitingCurve==='true','El selector vacío queda resaltado');
  check(startsAt('mini-sim',34),'PV inicial confirmada en la biblioteca');
  const savedLibrary=$('profile-list').innerHTML;
@@ -118,12 +119,18 @@ async function runModeMemoryUITests(source) {
  const shortProgram=Array.from({length:20},(_,i)=>({
   temperature:i===0?25:i<=17?200:0,minutes:i<17&&i!==8?5:0
  }));
- state={...physical,state:1,active_firing:'termoformado',active_program:shortProgram,step:17};
+ state={...physical,state:1,active_firing:'termoformado',active_program:shortProgram,step:1};
  renderProgram();
+ check($('step').textContent==='1 / 17','El tramo actual usa el total del programa activo');
+ state={...state,step:17};renderProgram();
+ check($('step').textContent==='17 / 17','El último tramo coincide con el total');
  const programmedRows=$('control-segments').innerHTML;
  check((programmedRows.match(/data-control-step=/g)||[]).length===17
   &&programmedRows.includes('data-control-step="17"')
   &&programmedRows.includes('data-control-step="9"'),'La tabla termina en el último tramo de la gráfica y conserva la numeración');
+ state={...physical,step:20,completed_firing:{memory:4,program:shortProgram}};
+ renderProgram();
+ check($('step').textContent==='17 / 17','Finalizado conserva el total de la cocción y omite el registro final');
  state=physical;renderProgram();
  check(startsAt('mini-sim',88),'La miniatura recalcula C01 con la PV del programador');
  check($('profile-list').innerHTML===savedLibrary,'La biblioteca común conserva sus curvas');

@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.56
+## 0.7.57
+
+- Tramo actual usa el número de tramos de la gráfica y la tabla del programa.
+
+## 0.7.56 — referencia histórica, sustituida
 
 - El actualizador vuelve a descargar el paquete si la conexión se interrumpe o la respuesta llega incompleta. Si se agotan los intentos, muestra un aviso en español.
 
