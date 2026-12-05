@@ -10,7 +10,7 @@ import queue
 import threading
 import time
 import uuid
-from .analysis import chart_items, grouped_chart_indices
+from .analysis import chart_items, curve_key, grouped_chart_indices
 from .model import integer, profile, utcnow
 from .modbus import CommunicationError, MEMORIES
 
@@ -38,6 +38,7 @@ class Worker:
         self.lock = threading.RLock()
         self.state = {"online": False, "mode": self.mode, "error": "Conectando con el programador…"}
         self.memories = {}
+        self.next_memory_observation = 0
         self._schedules = {}
         self.recent = deque(maxlen=600)
         self.live_samples = deque(maxlen=LIVE_MINUTES[-1] * 60 + 1)
@@ -72,6 +73,22 @@ class Worker:
         port = (getattr(self.adapter, 'port', None) or self.selected_port or self.default_port
                 if self.mode == 'physical' else None)
         return self.mode, port
+
+    def _memory_source(self):
+        return json.dumps(self._schedule_origin(), separators=(',', ':'))
+
+    def _memory_updates_allowed(self, state):
+        return (state['online'] and state.get('state') == 0 and not self.active
+                and self.scheduled is None and self.completed_firing is None
+                and time.monotonic() >= self.update_until)
+
+    def profile_memory_targets(self, ident):
+        with self.lock:
+            selected = self.store.get_profile(ident)
+            state = self.snapshot(compact=True)
+            return dict(version=selected['updated_at'], generation=self.generation,
+                        available=self._memory_updates_allowed(state), online=state['online'],
+                        targets=self.store.memory_targets(self._memory_source(), selected))
 
     @property
     def scheduled(self):
@@ -162,6 +179,8 @@ class Worker:
                 and not self._schedules and not pending
             ))
             if not compact:
+                result['memory_updates_available'] = self._memory_updates_allowed(result)
+                result['memory_proposals'] = self.store.memory_proposals(self._memory_source())
                 result['inactive_scheduled_starts'] = [self._schedule_summary(schedule)
                     for origin, schedule in self._schedules.items() if origin != self._schedule_origin()]
             return result
@@ -375,7 +394,9 @@ class Worker:
         s = {"online": True, "mode": self.mode, "timestamp": utcnow(), "pv": v[4], "sv": v[5],
              "step": v[0], "state": v[1], "minutes": v[3], "memory": memory, "cyc": cyc, "dp": dp, "error": None}
         memories = self.memories.copy()
-        if refresh_memories or not self.state.get("online"):
+        reconnected = not self.state.get("online")
+        observe_idle = s['state'] == 0 and self.scheduled is None and time.monotonic() >= self.next_memory_observation
+        if refresh_memories or reconnected or observe_idle:
             to_read = MEMORIES
         elif memory != self.state.get("memory") or (s["state"] in (1, 2) and not self.active):
             to_read = (memory,)
@@ -397,6 +418,11 @@ class Worker:
             self._cancel_due_start_without_communication()
             self.store.event("online", "observed", "Comunicación y cuatro memorias sincronizadas.", self.active)
         with self.lock:
+            if to_read:
+                self.store.observe_memories(self._memory_source(), {i: memories[i] for i in to_read},
+                                            s['timestamp'], reconnected=reconnected)
+                if to_read is MEMORIES:
+                    self.next_memory_observation = time.monotonic() + 20
             if self.completed_memory is not None and (
                     self.memories.get(self.completed_memory) != memories.get(self.completed_memory)):
                 self.completed_memory = None
@@ -662,6 +688,45 @@ class Worker:
             raise ValueError("La memoria de destino cambió. Vuelve a revisar su contenido.")
         return {"name": selected['name'], "segments": selected['segments']}
 
+    def _resolve_memory_proposal(self, data, *, apply):
+        source = self._memory_source()
+        if data.get('generation') != self.generation:
+            raise ValueError('Cambió el origen de conexión. Vuelve a revisar la actualización.')
+        proposal = next((p for p in self.store.memory_proposals(source) if p['id'] == data.get('id')), None)
+        if proposal is None:
+            raise ValueError('La actualización pendiente ya cambió. Vuelve a consultar la lista.')
+        if not apply:
+            self.store.discard_memory_proposal(source, proposal['id'])
+            return {'message': 'Propuesta descartada. Se conserva la memoria actual.', 'state': self.snapshot()}
+        self._poll()
+        if not self._memory_updates_allowed(self.state):
+            raise ValueError('El horno debe estar parado y comunicado, sin inicio programado.')
+        memory = proposal['memory']
+        actual = self._memory(memory)
+        if curve_key(actual) != curve_key(proposal['program']):
+            if actual != data.get('expected'):
+                raise ValueError('La memoria cambió. Revisa el contenido antes de actualizar.')
+            self.command_adapter_epoch = getattr(self.adapter, 'epoch', 0)
+            self._load(memory, proposal['program'], expected=actual)
+            self._poll()
+            if curve_key(self.memories[memory]) != curve_key(proposal['program']):
+                raise CommunicationError('La relectura no confirma la curva propuesta.')
+        self.store.discard_memory_proposal(source, proposal['id'])
+        return {'message': f'Memoria {memory} actualizada y verificada.', 'state': self.snapshot()}
+
+    def _save_edited_profile(self, data):
+        body = data['profile']
+        requested = body.get('memory_updates')
+        sync = None
+        if requested is not None:
+            if body.get('mode_generation') != self.generation:
+                raise ValueError('Cambió el origen de conexión. Vuelve a revisar el guardado.')
+            if (not isinstance(requested, list) or not requested or len(requested) > 4
+                    or any(type(slot) is not int or not 1 <= slot <= 4 for slot in requested)):
+                raise ValueError('Elige las memorias que quieres actualizar.')
+            sync = (self._memory_source(), sorted(set(requested)), body.get('expected_profile_version'))
+        return self.store.save_profile(body, data['id'], sync=sync)
+
     def _execute(self, operation, data, *, origin="app", deadline=None, guard=None, scheduled=None):
         library_run = operation == 'run_library'
         if library_run:
@@ -684,6 +749,10 @@ class Worker:
             return None
         if time.monotonic() < self.update_until and operation not in ('read', 'stop'):
             raise ValueError('Actualización del programa en curso.')
+        if operation == 'save_edited_profile':
+            return self._save_edited_profile(data)
+        if operation in ('apply_memory_proposal', 'discard_memory_proposal'):
+            return self._resolve_memory_proposal(data, apply=operation=='apply_memory_proposal')
         if operation == 'acknowledge_finish':
             with self.lock:
                 if self.completed_firing is None or self.completed_firing['id'] != data.get('firing_id'):

@@ -364,6 +364,28 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.request(path, 'DELETE')['status'], 200)
         self.assertEqual(self.request(path)['status'], 404)
 
+    def test_edit_can_update_a_matching_memory_without_starting_the_oven(self):
+        saved = self.store.save_profile(sample("Curva enlazada"))
+        self.order('load', memory=2, profile_id=saved['id'])
+        path = 'profiles/'+saved['id']
+        options = self.request(path+'/memory-targets')['json']
+        self.assertTrue(options['available'])
+        self.assertIn(2, [item['memory'] for item in options['targets']])
+        modified = sample('Curva enlazada')
+        modified['segments'][0]['minutes'] = 35
+        edited = self.request(path, 'PUT', dict(modified, memory_updates=[2],
+                             expected_profile_version=options['version'], mode_generation=options['generation']))
+        self.assertEqual(edited['status'], 200)
+        item = edited['json']['queued_memory_updates'][0]
+        self.assertEqual(self.worker.snapshot()['memories'][2][0]['minutes'], 10)
+        result = self.request('commands', 'POST', dict(operation='apply_memory_proposal', id=item['id'],
+                              generation=options['generation'], expected=item['expected']))
+        self.assertEqual(result['status'], 200)
+        state = result['json']['state']
+        self.assertEqual(state['state'], 0)
+        self.assertEqual(state['memories']['2'][0]['minutes'], 35)
+        self.assertEqual(state['memory_proposals'], [])
+
     def test_terminal_point_and_empty_curve_rejected(self):
         p=sample();p['segments'][-1]['minutes']=1
         with self.assertRaises(ValueError): profile(p)

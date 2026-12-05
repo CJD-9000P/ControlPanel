@@ -363,7 +363,8 @@ function renderState(){
   $('control-curve').value='';
   journey={memory:null,step:0,fraction:0,active:null};
   lastMemoryKey=lastTableKey='';
-  for(const id of ['load-dialog','start-curve-dialog','schedule-firing-dialog','manage-schedule-dialog']){
+  for(const id of ['load-dialog','start-curve-dialog','schedule-firing-dialog','manage-schedule-dialog',
+   'save-memory-sync','review-memory-sync-dialog']){
    const dialog=$(id);
    if(dialog.open)dialog.close('cancel');
   }
@@ -428,6 +429,16 @@ function renderState(){
  document.querySelectorAll('[data-profile-action="load"]').forEach(b=>b.disabled=busy||!online||state.state!==0);
  updatePhysicalBadges();
  renderConnectionPrompt();
+ const proposals=state.memory_proposals||[];
+ const count=proposals.length;
+ $('memory-sync-notice').hidden=!count;
+ $('memory-sync-count').textContent=count===1?'Una memoria pendiente de actualizar':`${count} memorias pendientes de actualizar`;
+ const choices=$('memory-sync-list'),key=proposals.map(p=>p.id).join(',');
+ if(choices.dataset.proposals!==key){
+  choices.dataset.proposals=key;
+  choices.innerHTML=proposals.map(p=>
+   `<button type="button" class="button secondary" data-proposal="${escapeHTML(p.id)}">Revisar memoria ${p.memory}</button>`).join('');
+ }
 }
 let liveRequest=0,nextLive=0,livePending=false;
 function renderLiveReadings(minutes,points){
@@ -638,6 +649,7 @@ async function refresh({events=true}={}){
  if(request!==stateRequest)return;
  state=next;
  renderState();
+ void safe(maybeReviewMemorySync)();
  void safe(maybeOfferUpdate)();
  if(events&&page==='control'&&!$('activity-content').hidden){try{
   const latest=await api('events');
@@ -773,6 +785,27 @@ function previewCurve(){
  drawChart($('profile-chart'),[{color:colors[0],points:curvePoints(preview),nodes:true}],{axis:'Minutos programados'});
 }
 async function leaveEditor(){if(savingProfile||dirty&&!await confirmAction('¿Descartar cambios?','La curva guardada no se modificará.'))return;dirty=false;selected=null;draft=null;$('editor-view').hidden=true;$('curves-list-view').hidden=false;await loadProfiles();}
+async function chooseProfileMemorySync(body){
+ if(!selected||!draft||sameProgram(draft.segments,body.segments))return {action:'library'};
+ const offer=await api('profiles/'+selected+'/memory-targets');
+ if(!offer.targets.length)return {action:'library'};
+ const immediate=offer.available&&offer.targets.every(t=>sameProgram(t.program,t.baseline));
+ const targets=$('save-memory-sync-targets');
+ targets.innerHTML='<legend>Memorias que quieres actualizar</legend>'+offer.targets.map(t=>
+  `<label><input type="checkbox" value="${t.memory}" checked> Memoria ${t.memory} · lectura ${escapeHTML(date(t.read_at))}</label>`).join('');
+ $('save-memory-sync-message').textContent=immediate
+  ?'El programa anterior coincide con estas memorias. Puedes actualizar las seleccionadas al guardar.'
+  :'La biblioteca se guardará ahora. Podrás revisar y confirmar la actualización de las memorias cuando el programador esté disponible.';
+ $('save-memory-sync-accept').textContent=immediate?'Guardar y actualizar':'Guardar y dejar pendiente';
+ const action=await scheduleDialogChoice($('save-memory-sync'));
+ if(action!=='sync')return {action};
+ const slots=Array.from(targets.querySelectorAll('input:checked'),input=>Number(input.value));
+ if(!slots.length)throw Error('Selecciona al menos una memoria o pulsa Solo biblioteca.');
+ Object.assign(body,{memory_updates:slots,mode_generation:offer.generation,
+  expected_profile_version:draft.updated_at});
+ return {action,immediate,offer};
+}
+
 async function saveProfile(event){
  event.preventDefault();
  if(savingProfile)return;
@@ -787,8 +820,13 @@ async function saveProfile(event){
  button.disabled=savingProfile=true;
  dirty=false;
  try{
-  let saved;
+  let saved,sync;
   try{
+   sync=await chooseProfileMemorySync(body);
+   if(sync.action==='cancel'){
+    dirty ||= wasDirty;
+    return;
+   }
    saved=await api(path,{method,body});
   }catch(error){
    dirty ||= wasDirty;
@@ -805,8 +843,21 @@ async function saveProfile(event){
   else profiles[index]=saved;
   try{
    await loadProfiles();
+   if(saved.queued_memory_updates?.length){
+    if(sync.immediate){
+     for(const proposal of saved.queued_memory_updates){
+      const target=sync.offer.targets.find(item=>item.memory===proposal.memory);
+      await command('apply_memory_proposal',{id:proposal.id,generation:sync.offer.generation,expected:target.program});
+     }
+     toast('Curva guardada y memorias verificadas.');
+    }else{
+     await refresh({events:false});
+     toast('Curva guardada. La actualización de memoria queda pendiente.');
+    }
+    return;
+   }
   }catch(error){
-   toast('Curva guardada. No se pudo refrescar la biblioteca: '+error.message,true);
+   toast('La curva se guardó. '+error.message,true);
    return;
   }
   toast(dirty?'Curva guardada. Quedan cambios por guardar.':'Curva guardada en la biblioteca');
@@ -1041,6 +1092,49 @@ $('update-program').onclick=safe(async()=>{
  if(version&&await confirmAction('Actualizar programa',`Se instalará la versión ${version} y el panel se reiniciará. Guarda antes cualquier cambio pendiente.`)){
   await requestPanelUpdate(version);
  }
+});
+const reviewedMemoryProposals=new Set();
+function memoryProgramChanges(current,proposed){
+ const changes=[];
+ for(let i=0;i<19;i++){
+  const before=current[i],after=proposed[i];
+  const values=[];
+  if(current[i+1].temperature!==proposed[i+1].temperature){
+   values.push(`objetivo ${current[i+1].temperature} → ${proposed[i+1].temperature} °C`);
+  }
+  if(before.minutes!==after.minutes)values.push(`duración ${before.minutes} → ${after.minutes} min`);
+  if(values.length)changes.push(`Tramo ${i+1} · ${values.join(' · ')}`);
+ }
+ return changes;
+}
+async function reviewMemorySync(proposal){
+ const generation=state.mode_generation;
+ const observed=state.online?state.memories?.[proposal.memory]:null;
+ const conflicting=observed&&!sameProgram(observed,proposal.baseline);
+ const dialog=$('review-memory-sync-dialog');
+ $('review-memory-sync-title').textContent=`Memoria ${proposal.memory} · ${proposal.name}`;
+ $('review-memory-sync-message').textContent=conflicting
+  ?'La memoria también cambió en el programador. Revisa las diferencias antes de decidir.'
+  :observed?'Estos son los cambios que se cargarán.':'La propuesta está guardada. Se podrá revisar contra la memoria al recuperar la comunicación.';
+ $('review-memory-sync-changes').innerHTML=memoryProgramChanges(observed||proposal.baseline,proposal.program)
+  .map(text=>`<li>${escapeHTML(text)}</li>`).join('');
+ $('apply-memory-sync').disabled=!observed||!state.memory_updates_available;
+ reviewedMemoryProposals.add(proposal.id);
+ const action=await scheduleDialogChoice(dialog);
+ if(action==='apply'||action==='discard'){
+  await command(action==='apply'?'apply_memory_proposal':'discard_memory_proposal',
+   {id:proposal.id,generation,expected:observed});
+ }
+}
+async function maybeReviewMemorySync(){
+ if(!state.memory_updates_available||busy||savingProfile||dirty||firingDirty||document.hidden||document.querySelector('dialog[open]'))return;
+ const proposal=state.memory_proposals?.find(item=>!reviewedMemoryProposals.has(item.id));
+ if(proposal)await reviewMemorySync(proposal);
+}
+$('memory-sync-list').onclick=safe(async event=>{
+ const button=event.target.closest('[data-proposal]');
+ const proposal=state.memory_proposals?.find(item=>item.id===button?.dataset.proposal);
+ if(proposal)await reviewMemorySync(proposal);
 });
 async function maybeOfferUpdate(){
  const version=state.update?.version,dialog=$('update-offer');

@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.48
+## 0.7.49
+
+- Al editar una curva que coincide con una memoria, el panel permite guardar solo en la biblioteca, actualizar la memoria o dejarla pendiente hasta recuperar la conexión. Las lecturas confirmadas y las propuestas se guardan por separado.
+
+## 0.7.48 — referencia histórica, sustituida
 
 - Android puede pedir al servidor una consulta inmediata de la versión web publicada.
 

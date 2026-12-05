@@ -238,6 +238,8 @@ class Application:
             return self.json(result, 201)
         if len(parts) >= 3 and parts[1] == "profiles":
             ident = parts[2]
+            if len(parts) == 4 and parts[3] == "memory-targets" and method == "GET":
+                return self.json(self.worker.profile_memory_targets(ident))
             if len(parts) == 4 and parts[3] == "favorite" and method == "PUT":
                 if not isinstance(data, dict):
                     raise ValueError("Se esperaba un objeto JSON.")
@@ -250,7 +252,14 @@ class Application:
                 if method == "GET":
                     return self.json(self.store.get_profile(ident))
                 if method == "PUT":
-                    return self.json(self.store.save_profile(data, ident))
+                    if not isinstance(data, dict):
+                        raise ValueError('Se esperaba un objeto JSON.')
+                    future = self.worker.submit('save_edited_profile', {'id': ident, 'profile': data})
+                    try:
+                        return self.json(future.result(timeout=15))
+                    except TimeoutError:
+                        future.cancel()
+                        raise
                 if method == "DELETE":
                     self.store.delete_profile(ident)
                     return self.json({"message": "Curva eliminada."})

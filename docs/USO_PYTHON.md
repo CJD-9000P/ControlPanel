@@ -23,6 +23,12 @@ La estrella de **Mis curvas** ordena las favoritas primero en la biblioteca y al
 
 En el detalle de una cocción cerrada puedes añadir, sustituir o quitar una foto. El panel guarda una copia JPEG de hasta 500 KB en SQLite, incluida en la copia de seguridad. Las gráficas y comparativas muestran sus datos antes de descargar una foto. Pulsa **Ver foto** para cargarla.
 
+## Actualizar memorias al editar una curva
+
+Si el programa anterior coincide con una memoria del origen seleccionado, **Guardar curva** permite actualizarla, guardar solo en la biblioteca o dejar la carga pendiente si el programador está apagado o no admite escrituras. La última lectura registrada y la propuesta se guardan por separado en SQLite. El simulador y cada conexión USB tienen sus propias memorias.
+
+Cuando el programador vuelve a estar comunicado y disponible, el panel muestra las diferencias. Si alguien modificó esa memoria, puedes conservarla o confirmar la carga de la curva de la biblioteca. El panel verifica el destino y el resultado por relectura. Puedes volver a abrir las propuestas desde **Control del horno**.
+
 ## Lecturas, tiempos y CSV
 
 El programador conserva el control del horno. La tabla distingue los **minutos programados** del **tiempo real observado** en marcha. Los intervalos sin observación y las pausas no cuentan como tiempo confirmado. La hora de Actividad reciente se presenta en la zona horaria del dispositivo.

@@ -12,7 +12,7 @@ from .model import profile, utcnow
 from .analysis import summarize, curve_key, chart_data
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 MAX_CLOSED_CHARTS = 12
 MAX_PHOTO_BYTES = 500_000
 
@@ -47,6 +47,14 @@ class Store:
         CREATE TABLE IF NOT EXISTS simulator_memories (
           memory INTEGER PRIMARY KEY CHECK(memory BETWEEN 1 AND 4),
           segments TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS memory_observations (
+          source TEXT NOT NULL, memory INTEGER NOT NULL, program TEXT NOT NULL, read_at TEXT NOT NULL,
+          PRIMARY KEY(source, memory));
+        CREATE TABLE IF NOT EXISTS memory_proposals (
+          id TEXT PRIMARY KEY, source TEXT NOT NULL, memory INTEGER NOT NULL,
+          profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          name TEXT NOT NULL, baseline TEXT NOT NULL, program TEXT NOT NULL,
+          UNIQUE(source, memory));
         CREATE TABLE IF NOT EXISTS firings (
           id TEXT PRIMARY KEY, name TEXT NOT NULL, started_at TEXT NOT NULL,
           ended_at TEXT, status TEXT NOT NULL, memory INTEGER NOT NULL,
@@ -124,20 +132,82 @@ class Store:
                 raise KeyError("Curva no encontrada.")
             return self._profile(row)
 
-    def save_profile(self, data, ident=None, *, creation_id=None):
+    def observe_memories(self, source, readings, timestamp, *, reconnected=False):
+        with self.lock, self.db:
+            for memory, program in readings.items():
+                self.db.execute("""INSERT INTO memory_observations VALUES (?,?,?,?)
+                    ON CONFLICT(source,memory) DO UPDATE SET program=excluded.program, read_at=excluded.read_at
+                    WHERE memory_observations.program<>excluded.program OR ?
+                       OR julianday(excluded.read_at)-julianday(memory_observations.read_at)>=1.0/1440""",
+                    (source, memory, json.dumps(program), timestamp, reconnected))
+                proposal = self.db.execute('SELECT id,program FROM memory_proposals WHERE source=? AND memory=?',
+                                           (source, memory)).fetchone()
+                if proposal and curve_key(json.loads(proposal['program'])) == curve_key(program):
+                    self.db.execute('DELETE FROM memory_proposals WHERE id=?', (proposal['id'],))
+
+    def memory_targets(self, source, selected):
+        signature = curve_key(selected['segments'])
+        with self.lock:
+            rows = self.db.execute("""SELECT o.*, p.profile_id, p.baseline, p.program AS desired
+                FROM memory_observations o LEFT JOIN memory_proposals p
+                ON p.source=o.source AND p.memory=o.memory WHERE o.source=? ORDER BY o.memory""", (source,))
+            targets = []
+            for row in rows:
+                current = json.loads(row['program'])
+                if row['profile_id'] == selected['id'] and curve_key(json.loads(row['desired'])) == signature:
+                    baseline = json.loads(row['baseline'])
+                elif row['profile_id'] is None and curve_key(current) == signature:
+                    baseline = current
+                else:
+                    continue
+                targets.append(dict(memory=row['memory'], read_at=row['read_at'], program=current, baseline=baseline))
+            return targets
+
+    def memory_proposals(self, source):
+        with self.lock:
+            rows = self.db.execute('SELECT * FROM memory_proposals WHERE source=? ORDER BY memory', (source,))
+            return [{**dict(row), 'program': json.loads(row['program']), 'baseline': json.loads(row['baseline'])}
+                    for row in rows]
+
+    def discard_memory_proposal(self, source, ident):
+        with self.lock, self.db:
+            self.db.execute('DELETE FROM memory_proposals WHERE source=? AND id=?', (source, ident))
+
+    def save_profile(self, data, ident=None, *, creation_id=None, sync=None):
         clean = profile(data)
         if creation_id is not None and (not isinstance(creation_id, str)
                                         or not re.fullmatch('[0-9a-f]{32}', creation_id)):
             raise ValueError('Identificador de la nueva curva no válido.')
         with self.lock, self.db:
-            if ident:
-                self.get_profile(ident)
+            previous = self.get_profile(ident) if ident else None
+            changed = previous and curve_key(previous['segments']) != curve_key(clean['segments'])
+            targets = []
+            if sync:
+                source, requested, version = sync
+                if not changed or previous['updated_at'] != version:
+                    raise ValueError('La curva cambió mientras la editabas. Vuelve a abrirla.')
+                candidates = {item['memory']: item for item in self.memory_targets(source, previous)}
+                if not set(requested).issubset(candidates):
+                    raise ValueError('Cambiaron las memorias coincidentes. Revisa las opciones de guardado.')
+                targets = [candidates[slot] for slot in requested]
             ident = ident or creation_id or uuid.uuid4().hex
             self.db.execute('''INSERT INTO profiles (id,name,notes,segments,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(id)
               DO UPDATE SET name=excluded.name,notes=excluded.notes,
               segments=excluded.segments,updated_at=excluded.updated_at''',
               (ident, clean["name"], clean["notes"], json.dumps(clean["segments"]), utcnow()))
-        return self.get_profile(ident)
+            if changed:
+                self.db.execute('DELETE FROM memory_proposals WHERE profile_id=?', (ident,))
+            proposals = []
+            for target in targets:
+                proposal_id = uuid.uuid4().hex
+                self.db.execute('INSERT INTO memory_proposals VALUES (?,?,?,?,?,?,?)',
+                    (proposal_id, source, target['memory'], ident, clean['name'],
+                     json.dumps(target['baseline']), json.dumps(clean['segments'])))
+                proposals.append(dict(id=proposal_id,memory=target['memory'],expected=target['program']))
+            result = self.get_profile(ident)
+            if proposals:
+                result['queued_memory_updates'] = proposals
+            return result
 
     def set_favorite(self, ident, favorite):
         if type(favorite) is not bool:

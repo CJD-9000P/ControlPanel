@@ -1,5 +1,6 @@
 """Ejercita el inicio programado con un reloj manual y registros Modbus en memoria."""
 
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -111,6 +112,66 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.assertIsNone(self.worker.snapshot()['scheduled_start'])
         self.assertEqual(self.adapter.writes, [])
         self.assertEqual(len(self.cancelled_events()), 1)
+
+    def queue_memory_edit(self, *, minutes=30):
+        self.worker._execute('cancel_start', {})
+        self.poll_and_check_schedule()
+        baseline = self.worker.memories[2]
+        saved = self.store.save_profile({'name':'Ensayo diferido','segments':baseline})
+        self.adapter.connected = False
+        self.poll_and_check_schedule()
+        targets = self.worker.profile_memory_targets(saved['id'])
+        self.assertFalse(targets['online'])
+        self.assertEqual([item['memory'] for item in targets['targets']], [1,2,3,4])
+        proposal = [dict(segment) for segment in baseline]
+        proposal[0]['minutes'] = minutes
+        edited = self.worker._execute('save_edited_profile', {'id':saved['id'],'profile':{
+            'name':saved['name'],'segments':proposal,'memory_updates':[2],
+            'expected_profile_version':saved['updated_at'],'mode_generation':self.worker.generation,
+        }})
+        item = edited['queued_memory_updates'][0]
+        self.assertEqual(item['expected'], baseline)
+        self.assertEqual(self.adapter.writes, [])
+        return item, proposal
+
+    def test_offline_proposal_survives_restart_and_requires_review_after_external_change(self):
+        item, proposed = self.queue_memory_edit()
+        source = self.worker._memory_source()
+        with closing(Store(self.store.path)) as restored:
+            pending = restored.memory_proposals(source)
+            self.assertEqual(pending[0]['program'], proposed)
+            self.assertEqual(pending[0]['baseline'][0]['minutes'], 10)
+            self.assertEqual(restored.memory_proposals('["simulator",null]'), [])
+        self.adapter.registers[MEMORIES[2]+1] = 20
+        self.recover_connection()
+        selection = dict(id=item['id'],generation=self.worker.generation,expected=item['expected'])
+        with self.assertRaisesRegex(ValueError, 'memoria cambió'):
+            self.worker._execute('apply_memory_proposal', selection)
+        self.assertEqual(self.adapter.writes, [])
+        self.assertEqual(self.store.memory_proposals(source)[0]['baseline'][0]['minutes'],10)
+        selection['expected'] = self.worker.memories[2]
+        self.worker._execute('apply_memory_proposal', selection)
+        self.assertEqual(self.worker.memories[2][0]['minutes'],30)
+        self.assertEqual(self.store.memory_proposals(source),[])
+        self.assertEqual([address for address,_ in self.adapter.writes],[MEMORIES[2]])
+
+    def test_confirmed_target_is_resolved_without_writing(self):
+        self.queue_memory_edit()
+        self.adapter.registers[MEMORIES[2]+1] = 30
+        self.recover_connection()
+        self.assertEqual(self.store.memory_proposals(self.worker._memory_source()),[])
+        self.assertEqual(self.adapter.writes,[])
+
+    def test_scheduled_firing_blocks_memory_update(self):
+        item, _ = self.queue_memory_edit()
+        self.recover_connection()
+        future = datetime.fromtimestamp(self.clock.time()+120,timezone.utc).isoformat()
+        self.worker._execute('schedule_start',{'memory':4,'start_at':future})
+        with self.assertRaisesRegex(ValueError,'sin inicio programado'):
+            self.worker._execute('apply_memory_proposal',
+                dict(id=item['id'],generation=self.worker.generation,expected=item['expected']))
+        self.assertEqual(self.adapter.writes,[])
+        self.assertTrue(self.store.memory_proposals(self.worker._memory_source()))
 
     def test_library_schedule_loads_the_confirmed_curve_at_start(self):
         self.worker._execute('cancel_start', {})
