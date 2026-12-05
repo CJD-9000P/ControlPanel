@@ -147,7 +147,7 @@ class Worker:
             for i in sorted(indices)
         ]}
 
-    def snapshot(self, *, compact=False):
+    def snapshot(self, *, compact=False, include_recent=True):
         with self.lock:
             age = None if self.last_success is None else max(0, time.monotonic()-self.last_success)
             result = copy.deepcopy({**self.state, "memories": self.memories,
@@ -156,8 +156,9 @@ class Worker:
                                     "completed_firing_id": self.completed_firing_id,
                                     "finish_pending": self.completed_firing is not None})
             if not compact:
-                result.update(recent=copy.deepcopy(list(self.recent)),
-                              active_program=copy.deepcopy(self.active_program),
+                if include_recent:
+                    result["recent"] = copy.deepcopy(list(self.recent))
+                result.update(active_program=copy.deepcopy(self.active_program),
                               completed_firing=copy.deepcopy(self.completed_firing),
                               segment_run_seconds=copy.deepcopy(self.segment_run_seconds),
                               connection_prompt=copy.deepcopy(

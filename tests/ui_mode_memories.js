@@ -64,7 +64,7 @@ async function runModeMemoryUITests(source) {
   return new RegExp('Inicio C01[^<]* · 0 min · '+temperature+' °C').test($(id).innerHTML);
  }
  async function receiveState(snapshot){
-  request('/api/state').resolve(snapshot);
+  request('/api/state?view=web').resolve(snapshot);
   await refresh({events:false});
  }
 
@@ -86,10 +86,10 @@ async function runModeMemoryUITests(source) {
  check($('program-chart').innerHTML.includes('780 °C')&&$('program-title').textContent==='Curva del programador','Previsualiza una curva sin cargarla');
  openLoad(simProfile);
  windowPointer('pointerdown',$('connection-mode'));
- const pollBeforeSwitch=request('/api/state');
+ const pollBeforeSwitch=request('/api/state?view=web');
  const stalePoll=refresh({events:false});
  request('/api/commands').resolve({state:awaitingUSB,message:'Modo físico seleccionado'});
- request('/api/state').resolve(awaitingUSB);
+ request('/api/state?view=web').resolve(awaitingUSB);
  await command('set_mode',{mode:'physical',port:'/dev/ttyUSB0'});
  pollBeforeSwitch.resolve(simulator);
  await stalePoll;
@@ -160,13 +160,13 @@ async function runModeMemoryUITests(source) {
  await receiveState(physical);
  check(startsAt('mini-sim',88),'En reposo la biblioteca vuelve a mostrar la vista previa con PV');
 
- const staleUSB=request('/api/state');
+ const staleUSB=request('/api/state?view=web');
  const usbPoll=refresh({events:false});
  const resumedSimulator={...simulator,mode_generation:2,pv:31,sv:31};
  $('schedule-firing-dialog').showModal();
  windowPointer('pointerdown',$('connection-mode'));
  request('/api/commands').resolve({state:resumedSimulator,message:'Simulador activado'});
- request('/api/state').resolve(resumedSimulator);
+ request('/api/state?view=web').resolve(resumedSimulator);
  await command('set_mode',{mode:'simulator'});
  staleUSB.reject(Error('Fallo de la consulta del origen anterior'));
  await usbPoll;
@@ -197,7 +197,7 @@ async function runModeMemoryUITests(source) {
  check($('state-text').textContent==='FINALIZADO'&&$('run').textContent==='OK'&&!$('run').disabled,'Fin confirmado con botón OK');
  check($('program-chart').innerHTML.includes('stroke="#11a77c"')&&rowClasses.get('segment-completed'),'Gráfica y tramo en verde');
  request('/api/commands').resolve({state:physical,message:'Fin de cocción confirmado.'});
- request('/api/state').resolve(physical);
+ request('/api/state?view=web').resolve(physical);
  await $('run').onclick();
  check($('state-text').textContent==='PARADO'&&$('run').textContent==='▶ Iniciar','OK devuelve el panel a reposo');
  checkProgramEmpty();
@@ -240,6 +240,18 @@ async function runModeMemoryUITests(source) {
  await $('run').onclick();
  check($('control-curve').value==='sim'&&sent.operation==='run_library'&&sent.payload.memory===4,
  'La elección de la ventana se refleja en Control y continúa al arranque');
+ page='control';
+ const firstPoll=request('/api/state?view=web');
+ const retry=request('/api/state?view=web');
+ const pendingEvents=request('/api/events');
+ const polling=refresh();
+ firstPoll.reject(new TypeError('conexión restablecida'));
+ retry.resolve(physical);
+ await polling;
+ check(state.online&&activityPending,'El estado se recupera y no espera a una consulta lenta de eventos');
+ await receiveState({...physical,pv:91});
+ check(state.pv===91,'El estado sigue actualizándose con la actividad pendiente');
+ pendingEvents.resolve([]);
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  const stubs={
   document,window,sessionStorage,fetch,request,calls,rowClasses,

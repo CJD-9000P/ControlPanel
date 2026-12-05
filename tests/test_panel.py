@@ -52,7 +52,7 @@ class PanelTest(unittest.TestCase):
         else:
             raw=body if isinstance(body,bytes) else (body or '').encode()
             content_type='text/csv'
-        env={'REQUEST_METHOD':method,'PATH_INFO':'/api/'+path,
+        env={'REQUEST_METHOD':method,'PATH_INFO':path if path.startswith('/') else '/api/'+path,
              'HTTP_HOST':'127.0.0.1:8080','CONTENT_TYPE':content_type,
              'CONTENT_LENGTH':str(len(raw)),'wsgi.input':io.BytesIO(raw),
              'HTTP_X_CJD_REQUEST':'1',**(headers or {})}
@@ -79,6 +79,40 @@ class PanelTest(unittest.TestCase):
         self.assertNotIn('segment_run_seconds', compact['json'])
         for key in ('online', 'pv', 'sv', 'memories', 'completed_memory', 'active_firing', 'mqtt'):
             self.assertEqual(compact['json'][key], normal[key], key)
+
+    def test_web_state_keeps_controls_without_recent_samples(self):
+        full = self.request('state')['json']
+        web = self.request('state', headers={'QUERY_STRING': 'view=web'})['json']
+        self.assertTrue(full['recent'])
+        self.assertEqual(full.keys() - web.keys(), {'recent'})
+        for key in ('memories', 'serial_ports', 'segment_run_seconds', 'memory_proposals'):
+            self.assertEqual(web[key], full[key])
+
+    def test_static_gzip_revalidates_per_representation(self):
+        compressed = self.request('/app.js', headers={'HTTP_ACCEPT_ENCODING': 'gzip'})
+        plain = self.request('/app.js')
+        self.assertEqual(gzip.decompress(compressed['body']), plain['body'])
+        self.assertEqual(compressed['headers']['Vary'], 'Accept-Encoding')
+        self.assertNotEqual(compressed['headers']['ETag'], plain['headers']['ETag'])
+        self.assertEqual(compressed['headers']['Cache-Control'], 'private, no-cache')
+        seen = {'HTTP_IF_NONE_MATCH': compressed['headers']['ETag']}
+        revalidated = self.request('/app.js', headers={**seen, 'HTTP_ACCEPT_ENCODING': 'gzip'})
+        self.assertEqual((revalidated['status'], revalidated['body']), (304, b''))
+        self.assertEqual(self.request('/app.js', headers=seen)['status'], 200)
+        compact = self.request('/movil')
+        self.assertIn(b'<body class="compact-panel">', compact['body'])
+        self.assertNotEqual(compact['headers']['ETag'], self.request('/')['headers']['ETag'])
+
+    def test_events_after_cursor_and_older_pages(self):
+        for number in range(3):
+            self.store.event('test', 'app', str(number))
+        newest, middle, oldest = self.request('events')['json'][:3]
+        def page(query):
+            return self.request('events', headers={'QUERY_STRING': query})
+        self.assertEqual(page(f'after={oldest["id"]}')['json'], [middle, newest])
+        self.assertEqual(page(f'after={newest["id"]}')['json'], [])
+        self.assertEqual(page(f'before={newest["id"]}')['json'][:2], [middle, oldest])
+        self.assertEqual(page('before=2&after=1')['status'], 400)
 
     def test_live_readings_uses_selected_window_and_preserves_gaps(self):
         self.worker.close()

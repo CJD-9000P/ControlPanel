@@ -7,6 +7,8 @@ import hmac
 import io
 from ipaddress import ip_address, ip_network
 from http.client import HTTPException
+from functools import lru_cache
+from hashlib import sha256
 import json
 import mimetypes
 import os
@@ -69,6 +71,30 @@ def accepts_gzip(header):
     return False
 
 
+def compress_response(headers, body, accept_encoding):
+    headers.append(("Vary", "Accept-Encoding"))
+    if len(body) >= 4096 and accepts_gzip(accept_encoding):
+        body = gzip.compress(body, compresslevel=3, mtime=0)
+        headers.append(("Content-Encoding", "gzip"))
+    return headers, body
+
+
+@lru_cache(maxsize=10)
+def static_response(filename, compact, compressed):
+    content_type = mimetypes.guess_type(filename)[0]
+    body = (STATIC / filename).read_bytes()
+    if filename != "logo-cjd.png":
+        content_type += "; charset=utf-8"
+    if compact:
+        body = body.replace(b"<body>", b'<body class="compact-panel">', 1)
+    headers = [("Content-Type", content_type), ("Cache-Control", "private, no-cache")]
+    if filename != "logo-cjd.png":
+        headers, body = compress_response(headers, body, "gzip" if compressed else "")
+    etag = '"' + sha256(body).hexdigest() + '"'
+    headers.append(("ETag", etag))
+    return headers, etag, body
+
+
 PRIVATE_UPDATE_NETWORKS = tuple(map(ip_network, (
     '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', 'fc00::/7',
 )))
@@ -107,12 +133,16 @@ class Application:
             status, headers, body = self.error(500, "Error interno. Consulta el registro del servicio.")
         streamed = not isinstance(body, bytes)
         length = os.fstat(body.fileno()).st_size if streamed else len(body)
-        headers += [("Content-Length", str(length)), ("Cache-Control", "no-store"),
-                    ("X-Content-Type-Options", "nosniff"),
+        headers = list(headers)
+        if not any(name == "Cache-Control" for name, _ in headers):
+            headers.append(("Cache-Control", "no-store"))
+        if status != 304:
+            headers.append(("Content-Length", str(length)))
+        headers += [("X-Content-Type-Options", "nosniff"),
                     ("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
                     ("Referrer-Policy", "no-referrer")]
         try:
-            start_response(f"{status} { {200:'OK',201:'Created',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',413:'Payload Too Large',500:'Internal Server Error',503:'Service Unavailable',504:'Gateway Timeout'}.get(status,'Error')}", headers)
+            start_response(f"{status} { {200:'OK',201:'Created',304:'Not Modified',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',413:'Payload Too Large',500:'Internal Server Error',503:'Service Unavailable',504:'Gateway Timeout'}.get(status,'Error')}", headers)
         except BaseException:
             if streamed:
                 body.close()
@@ -147,13 +177,14 @@ class Application:
             filename = "index.html" if path == "/" or compact else path.removeprefix("/")
             if filename not in {"index.html", "app.js", "style.css", "logo-cjd.png"}:
                 raise KeyError("Recurso no encontrado.")
-            content_type = mimetypes.guess_type(filename)[0]
-            if filename != "logo-cjd.png":
-                content_type += "; charset=utf-8"
-            body = (STATIC / filename).read_bytes()
-            if compact:
-                body = body.replace(b"<body>", b'<body class="compact-panel">', 1)
-            return 200, [("Content-Type", content_type)], body
+            compressed = filename != "logo-cjd.png" and accepts_gzip(env.get("HTTP_ACCEPT_ENCODING", ""))
+            headers, etag, body = static_response(filename, compact, compressed)
+            validators = env.get("HTTP_IF_NONE_MATCH", "").split(",")
+            if any(value.strip().removeprefix("W/") in (etag, "*") for value in validators):
+                validators = [(name, value) for name, value in headers
+                              if name in ("ETag", "Cache-Control", "Vary")]
+                return 304, validators + [("Content-Length", str(len(body)))], b""
+            return 200, headers, body
         if self.token or self.password_verifier:
             candidate=supplied_password(env.get('HTTP_AUTHORIZATION',''))
             authorized=(self.password_verifier.verify(candidate) if self.password_verifier else
@@ -192,11 +223,14 @@ class Application:
             )
         )
         if path == "/api/state" and method == "GET":
-            compact = parse_qs(env.get("QUERY_STRING", "")).get("view") == ["monitor"]
-            state = self.worker.snapshot(compact=compact)
-            return self.json({**state, "version": __version__,
+            view = parse_qs(env.get("QUERY_STRING", "")).get("view")
+            compact = view == ["monitor"]
+            state = self.worker.snapshot(compact=compact, include_recent=view != ["web"])
+            status, headers, body = self.json({**state, "version": __version__,
                 "update": self.updater.snapshot(state) if updates_allowed and not compact else {},
                 "mqtt": self.mqtt_bridge.snapshot() if self.mqtt_bridge else {"enabled": False, "connected": False}})
+            headers, body = compress_response(headers, body, env.get("HTTP_ACCEPT_ENCODING", ""))
+            return status, headers, body
         if path == "/api/live-readings" and method == "GET":
             minutes = parse_qs(env.get("QUERY_STRING", "")).get("minutes", ["3"])
             return self.json(self.worker.live_readings(int(minutes[0])))
@@ -213,9 +247,14 @@ class Application:
             self.updater.start(data.get('version'))
             return self.json({'message': 'Preparando la actualización del programa.'})
         if path == "/api/events" and method == "GET":
-            cursor = parse_qs(env.get("QUERY_STRING", ""), keep_blank_values=True).get("before")
-            before = None if cursor is None else integer(int(cursor[0]), "Evento", 1, 2**63-1)
-            return self.json(self.store.events(before=before))
+            query = parse_qs(env.get("QUERY_STRING", ""), keep_blank_values=True)
+            cursors = {key: integer(int(query[key][0]), "Evento", 1, 2**63-1)
+                       for key in ("before", "after") if key in query}
+            if len(cursors) > 1:
+                return self.error(400, "Usa un solo cursor de actividad.")
+            status, headers, body = self.json(self.store.events(**cursors))
+            headers, body = compress_response(headers, body, env.get("HTTP_ACCEPT_ENCODING", ""))
+            return status, headers, body
         if path == "/api/profiles":
             if method == "GET":
                 return self.json(self.store.profiles())
@@ -302,10 +341,7 @@ class Application:
                 return self.export_firing_csv(ident)
             compact = parse_qs(env.get("QUERY_STRING", "")).get("view") == ["chart"]
             status, headers, body = self.json(self.store.firing(ident, chart=True, compact=compact))
-            headers.append(("Vary", "Accept-Encoding"))
-            if len(body) >= 4096 and accepts_gzip(env.get("HTTP_ACCEPT_ENCODING", "")):
-                body = gzip.compress(body, compresslevel=3, mtime=0)
-                headers.append(("Content-Encoding", "gzip"))
+            headers, body = compress_response(headers, body, env.get("HTTP_ACCEPT_ENCODING", ""))
             return status, headers, body
         if path == "/api/backup" and method == "GET":
             with tempfile.TemporaryDirectory() as directory:

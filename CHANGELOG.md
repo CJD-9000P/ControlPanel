@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.57
+## 0.7.58
+
+- El navegador pide un estado más ligero, recibe solo los eventos nuevos y reutiliza recursos estáticos y gráficas que no han cambiado.
+- Una consulta de estado que falla por un corte breve se reintenta una vez.
+
+## 0.7.57 — referencia histórica, sustituida
 
 - Tramo actual usa el número de tramos de la gráfica y la tabla del programa.
 

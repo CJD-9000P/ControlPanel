@@ -57,7 +57,12 @@ async function api(path,options={}){
   if(!$('auth-dialog').open)$('auth-dialog').showModal();
   throw Error('Se necesita la clave de acceso.');
  }
- if(!response.ok){const data=await response.json();throw Error(data.error||'No se pudo completar la operación.');}
+ if(!response.ok){
+  const data=await response.json().catch(()=>({}));
+  const error=Error(data?.error||'No se pudo completar la operación.');
+  error.status=response.status;
+  throw error;
+ }
  return await (options.download?response.blob():response.json());
  }catch(e){if(e.name==='AbortError')throw Error(timeoutMessage);throw e;}finally{clearTimeout(timeout);}
 }
@@ -511,7 +516,7 @@ function segmentDuration(seconds){
  if(!minutes)return `${remaining} s`;
  return `${minutes} min${remaining?' '+remaining+' s':''}`;
 }
-let programFrame = 0;
+let programFrame=0,lastProgramChart='';
 function renderProgram(){
  cancelAnimationFrame(programFrame);
  const previous = journey;
@@ -533,7 +538,7 @@ function renderProgram(){
   $('program-title').textContent='Programa del horno';
   $('program-metrics').innerHTML='';
   $('program-summary').textContent=running||scheduled?'Esperando el programa del horno.':'Selecciona una curva para revisar su programa.';
-  $('program-chart').innerHTML='';
+  if(lastProgramChart){$('program-chart').innerHTML='';lastProgramChart='';}
   $('control-segments').innerHTML='';
   $('segment-target').textContent='Sin programa';
   $('progress-method').textContent='';
@@ -569,7 +574,11 @@ function renderProgram(){
    const dot=[from[0]+(to[0]-from[0])*fraction,from[1]+(to[1]-from[1])*fraction];
    series.push({color:colors[0],points:[...points.slice(0,i+1),dot],dot:colors[1],width:3});
   }
-  drawChart(chart,series,{plotWidth,plotHeight:200,axis:'minutos virtuales programados',empty:'Programa sin tramos con tiempo positivo.'});
+  const chartKey=JSON.stringify([plotWidth,series]);
+  if(chartKey!==lastProgramChart){
+   drawChart(chart,series,{plotWidth,plotHeight:200,axis:'minutos virtuales programados',empty:'Programa sin tramos con tiempo positivo.'});
+   lastProgramChart=chartKey;
+  }
  };
  const animate=state.mode==='simulator'&&active&&state.state===1&&page==='control'
   &&!$('program-chart-panel').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -627,7 +636,7 @@ function eventMessage(event) {
 }
 function renderEvents(target,events,limit=15){const origins={app:'Aplicación',mqtt:'Home Assistant',observed:'Observado',system:'Sistema',import:'Importado'};target.innerHTML=events.length?events.slice(0,limit).map(e=>`<div class="event-row"><time>${escapeHTML(date(e.timestamp))}</time><span>${escapeHTML(eventMessage(e))}</span><span class="event-origin">${origins[e.origin]||escapeHTML(e.origin)}</span></div>`).join(''):'<div class="empty">Sin eventos registrados.</div>';}
 const activityPageSize=15, eventBatchSize=100;
-let activity=[], activityLimit=activityPageSize, moreActivity=true;
+let activity=[],activityLimit=activityPageSize,moreActivity=true,activityPending=false;
 function mergeActivity(events){
  const byId=new Map(activity.map(event=>[event.id,event]));
  for(const event of events)byId.set(event.id,event);
@@ -653,26 +662,37 @@ $('more-events').onclick=safe(async()=>{
   renderActivity();
  }finally{button.disabled=false;}
 });
+async function refreshActivity(){
+ if(activityPending||page!=='control'||$('activity-content').hidden)return;
+ activityPending=true;
+ try{
+  const cursor=activity[0]?.id;
+  const latest=await api(cursor?'events?after='+cursor:'events');
+  if(!cursor)moreActivity=latest.length===eventBatchSize;
+  if(latest.length||!cursor){mergeActivity(latest);renderActivity();}
+ }catch(e){if(!activity.length)$('events').textContent='No se pudo actualizar la actividad: '+e.message;}
+ finally{activityPending=false;}
+}
+const webStatePath='state?view=web';
 async function refresh({events=true}={}){
  const request=++stateRequest;
  let next;
- try{next=await api('state');}catch(e){
-  if(request!==stateRequest)return;
-  state={...state,online:false,server_unavailable:true,error:'Sin comunicación con el servidor local: '+e.message};
-  renderState();
-  return;
+ for(let attempt=0;attempt<2;attempt++){
+  try{next=await api(webStatePath);break;}
+  catch(e){
+   if(request!==stateRequest)return;
+   if(attempt===0&&(e instanceof TypeError||[502,503,504].includes(e.status)))continue;
+   state={...state,online:false,server_unavailable:true,error:'Sin comunicación con el servidor local: '+e.message};
+   renderState();
+   return;
+  }
  }
  if(request!==stateRequest)return;
  state=next;
  renderState();
  void safe(maybeReviewMemorySync)();
  void safe(maybeOfferUpdate)();
- if(events&&page==='control'&&!$('activity-content').hidden){try{
-  const latest=await api('events');
-  if(!activity.length)moreActivity=latest.length===eventBatchSize;
-  mergeActivity(latest);
-  renderActivity();
- }catch(e){$('events').textContent='No se pudo actualizar la actividad: '+e.message;}}
+ if(events)void refreshActivity();
 }
 function commandNotification(operation,extra,result){
  switch(operation){
@@ -721,8 +741,8 @@ async function navigate(next){if(next===page||savingProfile)return;if(dirty&&!aw
  });
  location.hash=page;
  if(helpPages.includes(page))$('help-pages').scrollIntoView({block:'start'});
- if(page==='curves'){await loadProfiles();renderMemories();}if(page==='history'){await loadHistory();if(details.length)renderFiringPhotos();}}
-async function loadProfiles(){profiles=await api('profiles');renderProfileList();lastMemoryKey='';renderCurveSelect();renderState();}
+ if(page==='curves')await loadProfiles();if(page==='history'){await loadHistory();if(details.length)renderFiringPhotos();}}
+async function loadProfiles(){profiles=await api('profiles');lastMemoryKey='';renderCurveSelect();renderProfileList();}
 function renderProfileList(){
  const search=$('profile-search').value.toLocaleLowerCase();
  const filtered=profiles.filter(p=>(p.name+' '+p.notes).toLocaleLowerCase().includes(search));
@@ -1178,7 +1198,7 @@ async function showFiring(ids){if(firingDirty&&!await confirmAction('¿Cambiar d
  details=loaded;firingDirty=false;detailID=ids.length===1?ids[0]:null;renderFiringDetail();$('history-detail').scrollIntoView({behavior:'smooth',block:'start'});
 }
 async function refreshOpenFiring(){if($('history-detail').hidden||!details.some(f=>!f.ended_at))return;const current=details,request=detailRequest;
- try{const loaded=await Promise.all(current.map(f=>fetchFiringDetail(f.id)));if(request!==detailRequest||current!==details||page!=='history')return;details=loaded;renderFiringDetail(!firingDirty);}catch(e){if(request===detailRequest&&current===details&&page==='history')$('detail-update-status').textContent='No se pudo actualizar el detalle: '+e.message;}
+ try{const loaded=await Promise.all(current.map(f=>f.ended_at?f:fetchFiringDetail(f.id)));if(request!==detailRequest||current!==details||page!=='history')return;details=loaded;renderFiringDetail(!firingDirty);}catch(e){if(request===detailRequest&&current===details&&page==='history')$('detail-update-status').textContent='No se pudo actualizar el detalle: '+e.message;}
 }
 for(const link of document.querySelectorAll('[data-page]'))link.onclick=safe(async event=>{
  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
@@ -1452,7 +1472,7 @@ $('delete-firing').onclick=safe(async()=>{if(await confirmAction('Eliminar esta 
 $('backup').onclick=safe(()=>download('backup','cjd-backup.sqlite3'));
 for(const[id,type]of[['import-profile','profiles'],['import-firing','firings']])$(id).onclick=()=>{importType=type;$('csv-file').value='';$('csv-file').click();};
 $('csv-file').onchange=safe(async()=>{const file=$('csv-file').files[0];if(!file)return;if(file.size>32*1024*1024)throw Error('El archivo supera 32 MiB.');const result=await api(importType+'/import',{method:'POST',headers:{'Content-Type':'text/csv'},body:await file.text()});if(importType==='profiles'){await loadProfiles();await editProfile(result,result.id);}else{await loadHistory();await showFiring([result.id]);}toast(importType==='profiles'?'Curva importada.':'Cocción añadida al historial.');});
-$('auth-form').onsubmit=safe(async e=>{e.preventDefault();token=$('access-token').value;await api('state');sessionStorage.setItem('cjd-token',token);$('access-token').value='';$('auth-dialog').close();await loadProfiles();await refresh();await openPanelRoute();});
+$('auth-form').onsubmit=safe(async e=>{e.preventDefault();token=$('access-token').value;await api(webStatePath);sessionStorage.setItem('cjd-token',token);$('access-token').value='';$('auth-dialog').close();await loadProfiles();await refresh();await openPanelRoute();});
 window.addEventListener('beforeunload',e=>{if(dirty||firingDirty||savingProfile){e.preventDefault();e.returnValue='';}});
 async function openPanelRoute(){
  const route=location.hash.slice(1),firing=route.match(/^history\/([0-9a-f]{32})$/);
@@ -1462,7 +1482,7 @@ async function openPanelRoute(){
  }else if(pages.includes(route))await navigate(route);
 }
 window.addEventListener('hashchange',safe(openPanelRoute));
-async function init(){await refresh();try{await loadProfiles();await openPanelRoute();}catch(e){if(!$('auth-dialog').open)toast(e.message,true);}let nextEvents=performance.now()+2000,nextHistory=0,refreshingHistory=false;
+async function init(){await refresh();try{await loadProfiles();await openPanelRoute();}catch(e){if(!$('auth-dialog').open)toast(e.message,true);}let nextEvents=performance.now()+2000,nextHistory=0,lastHistoryFiring=null,refreshingHistory=false;
  function refreshDelay(){
   return page==='control'&&state.mode==='simulator'&&state.online&&state.state===1?500:2000;
  }
@@ -1473,8 +1493,9 @@ async function init(){await refresh();try{await loadProfiles();await openPanelRo
    if(events)nextEvents=now+2000;
    await refresh({events});
    if(page==='control'&&$('live-readings').open&&now>=nextLive)void refreshLiveReadings();
-   if(page==='history'&&now>=nextHistory&&!refreshingHistory){
-    nextHistory=now+10000;
+   if(page==='history'&&!refreshingHistory&&(now>=nextHistory||state.active_firing!==lastHistoryFiring)){
+    lastHistoryFiring=state.active_firing;
+    nextHistory=now+(state.active_firing?10000:30000);
     refreshingHistory=true;
     loadHistory().then(()=>page==='history'&&refreshOpenFiring()).catch(()=>{}).finally(()=>{refreshingHistory=false;});
    }
