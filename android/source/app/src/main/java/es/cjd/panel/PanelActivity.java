@@ -250,14 +250,20 @@ public final class PanelActivity extends Activity {
         panelProbe.execute(() -> {
             try {
                 String password = settings.password();
-                JSONObject status = PanelHttp.json(root + "api/state", password, null);
-                JSONObject update = status.optJSONObject("update");
-                String version = update == null ? "" : update.optString("version");
+                JSONObject result = checkWebUpdate(root, password);
+                String version = result.optString("version", "");
+                boolean canInstall = result.optBoolean("update_idle");
+                boolean legacy = result.optBoolean("legacy");
                 panelHandler.post(() -> {
                     webUpdateBusy = false;
                     if (isFinishing() || isDestroyed() || !root.equals(settings.serverUrl())) return;
-                    if (!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+") || !status.optBoolean("update_idle")) {
-                        showStatus("El panel web no ofrece una actualización en este momento.");
+                    if (!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+")) {
+                        showStatus(legacy ? "Este panel aún no admite la consulta inmediata."
+                                : "El panel web ya está actualizado.");
+                        return;
+                    }
+                    if (!canInstall) {
+                        showStatus("Disponible la versión " + version + ". El horno aún no permite instalarla.");
                         return;
                     }
                     new AlertDialog.Builder(this).setTitle("Actualizar panel web")
@@ -269,10 +275,23 @@ public final class PanelActivity extends Activity {
             } catch (Exception error) {
                 panelHandler.post(() -> {
                     webUpdateBusy = false;
-                    if (!isFinishing() && !isDestroyed()) showStatus("No se pudo consultar la actualización del panel web.");
+                    if (!isFinishing() && !isDestroyed()) showStatus(error instanceof IOException && error.getMessage() != null
+                            ? error.getMessage() : "No se pudo consultar la actualización del panel web.");
                 });
             }
         });
+    }
+
+    private JSONObject checkWebUpdate(String root, String password) throws Exception {
+        try {
+            return PanelHttp.json(root + "api/update/check", password, new JSONObject(), 18000);
+        } catch (PanelHttp.HttpError error) {
+            if (error.code != 404) throw error;
+            JSONObject status = PanelHttp.json(root + "api/state", password, null);
+            JSONObject update = status.optJSONObject("update");
+            return new JSONObject().put("version", update == null ? "" : update.optString("version", ""))
+                    .put("update_idle", status.optBoolean("update_idle")).put("legacy", true);
+        }
     }
 
     private void startWebUpdate(String root, String password, String version) {

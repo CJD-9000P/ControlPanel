@@ -31,8 +31,18 @@ final class PanelHttp {
         }
     }
 
+    static final class HttpError extends IOException {
+        final int code;
+        HttpError(int code, String message) { super(message); this.code = code; }
+    }
+
     static JSONObject json(String address, String password, JSONObject data) throws Exception {
+        return json(address, password, data, 3000);
+    }
+
+    static JSONObject json(String address, String password, JSONObject data, int readTimeout) throws Exception {
         HttpURLConnection connection = open(address);
+        connection.setReadTimeout(readTimeout);
         try {
             authenticate(connection, password);
             if (data != null) {
@@ -50,12 +60,12 @@ final class PanelHttp {
                 try (InputStream error = connection.getErrorStream()) {
                     if (error != null) {
                         JSONObject payload = new JSONObject(new String(readStream(error, 8192), StandardCharsets.UTF_8));
-                        if (payload.has("error")) throw new IOException(payload.optString("error"));
+                        if (payload.has("error")) throw new HttpError(code, payload.optString("error"));
                     }
                 } catch (JSONException ignored) {
                     // Fall back to the HTTP status when the server does not return JSON.
                 }
-                throw new IOException("El panel ha respondido con un error (" + code + ").");
+                throw new HttpError(code, "El panel ha respondido con un error (" + code + ").");
             }
             return new JSONObject(new String(read(connection, 512000), StandardCharsets.UTF_8));
         } finally {
