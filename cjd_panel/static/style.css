@@ -66,23 +66,21 @@
 #segment-progress::-moz-progress-bar{background:var(--green);border-radius:99px}
 
 .oven-overview {display:grid;gap:10px}
-.oven-status {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px}
-.oven-status #updated {font-size:11px;color:var(--muted)}
-.state-metric {padding:4px 9px;border:1px solid var(--line);border-radius:8px;font-size:12px;background:var(--raised);color:var(--muted)}
-.oven-readings {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.oven-reading-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;padding:7px 10px;background:var(--raised);border:1px solid var(--line);border-radius:8px}
-.oven-reading-pair:first-child {align-content:center}
-.oven-reading {min-width:0;overflow-wrap:anywhere}
-.oven-reading > span,.oven-reading-pair small {display:block;font-size:11px;color:var(--muted)}
+.oven-status {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.oven-overview > #updated {font-size:11px;color:var(--muted);justify-self:end}
+.state-metric {min-width:0;overflow-wrap:anywhere;padding:4px 9px;border:1px solid var(--line);border-radius:8px;font-size:12px;background:var(--raised);color:var(--muted)}
+.oven-readings {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.oven-reading {min-width:0;overflow-wrap:anywhere;padding:7px 10px;background:var(--raised);border:1px solid var(--line);border-radius:8px}
+.oven-reading > span,.oven-reading small {display:block;font-size:11px;color:var(--muted)}
 .oven-reading > strong {display:block;font-size:20px;line-height:1.25;font-variant-numeric:tabular-nums}
 .oven-reading strong small {display:inline;font-size:12px}
-.oven-reading-pair > :is(progress,small) {grid-column:1/-1}
-.command-buttons {display:flex;flex-wrap:wrap;gap:8px}
-.command-buttons .button {flex:1 1 105px;max-width:180px;min-height:40px}
+.command-buttons {display:flex;gap:6px;flex-shrink:0}
+.command-buttons .button {min-height:36px;padding-inline:12px}
 .oven-overview > :is(#scheduled-start,#connection-error,#inactive-schedules) {margin:0}
 .oven-overview #control-curve-label {margin-top:0}
-@media (max-width:600px) {
-  .oven-readings {grid-template-columns:minmax(0,1fr)}
+@media (max-width:750px) {
+  .oven-readings {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .command-buttons .button {padding-inline:8px}
   #segment-time {font-size:17px}
 }
 .program-info,#program-chart-panel {min-width:0}

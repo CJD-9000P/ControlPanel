@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.53
+## 0.7.54
+
+- El estado y los mandos comparten la fila superior de Control del horno. Las cuatro lecturas vuelven a tener recuadros propios y la última lectura aparece debajo.
+
+## 0.7.53 — referencia histórica, sustituida
 
 - Control del horno reúne el estado, las lecturas y los mandos en una tarjeta compacta con la PV y la SV juntas y el tiempo junto al tramo.
 
