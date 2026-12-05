@@ -383,7 +383,7 @@ function renderState(){
  const label=online?['PARADO','FUNCIONANDO','PAUSADO'][state.state]:'SIN COMUNICACIÓN';
  $('state-text').textContent=completion?'FINALIZADO':pendingStart?'INICIO PROGRAMADO':label;
  const stateClass=online?({0:'stopped',1:'running',2:'paused'}[state.state]||''):'';
- $('programmer-state').className='metric state-metric '+(completion?'finished':pendingStart?'scheduled':stateClass);
+ $('programmer-state').className='state-metric '+(completion?'finished':pendingStart?'scheduled':stateClass);
  $('step').textContent=online?(state.step<=19?`${state.step} / 19`:'C20 · fin'):'—';$('updated').textContent=state.timestamp?'Lectura '+date(state.timestamp):'Esperando sincronización';
  $('connection-error').hidden=online;$('connection-error').textContent=state.error||'Esperando respuesta.';
  if(online&&state.state===0&&lastState!==null&&lastState!==0)$('control-curve').value='';
@@ -479,6 +479,7 @@ function renderSegmentTime(){
   segmentClock=null;
   $('segment-time').textContent='—';
   progress.value=0;
+  progress.hidden=true;
   progress.setAttribute('aria-valuetext','Sin tramo activo');
   caption.hidden=true;
   return;
@@ -498,6 +499,7 @@ function renderSegmentTime(){
  $('segment-time').textContent=`${minutes}:${String(seconds).padStart(2,'0')} / ${total>0?total+':00':'—'}`;
  const percent=total>0?Math.min(100,(minutes*60+seconds)/(total*60)*100):0;
  progress.value=percent;
+ progress.hidden=total<=0;
  caption.hidden=total<=0;
  caption.textContent=`${fmt(percent,0)} % · segundos estimados`;
  progress.setAttribute('aria-valuetext',total>0?caption.textContent:'Sin duración programada');

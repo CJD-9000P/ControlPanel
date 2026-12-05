@@ -7,9 +7,33 @@
   <strong id="memory-sync-count"></strong>
   <div id="memory-sync-list" class="tool-buttons"></div>
 </div>
-<article class="card controls"><div class="card-heading"><h2>Mandos del programador</h2></div><div id="program-commands" class="control-toolbar" hidden><div class="command-buttons"><button id="run" class="button accent" disabled>▶ Iniciar</button><button id="pause" class="button secondary" disabled>Ⅱ Pausar</button><button id="resume" class="button secondary" disabled>▷ Reanudar</button><button id="stop" class="button danger" disabled>■ Parar</button></div></div>
-<div id="scheduled-start" hidden><div class="schedule-info"><strong id="start-summary"></strong><span id="start-countdown"></span></div><button id="cancel-start" type="button" class="button schedule-action">Gestionar programación</button></div><p id="inactive-schedules" class="helper" hidden></p><div id="connection-error" class="inline-error" hidden></div></article>
-<article class="card tracking"><div class="card-heading"><h2>Seguimiento de la cocción</h2><span id="updated">Esperando sincronización</span></div><div class="metrics"><div class="metric"><span>Temperatura real (PV)</span><strong><span id="pv">—</span><small> °C</small></strong></div><div class="metric"><span>Consigna (SV)</span><strong><span id="sv">—</span><small> °C</small></strong></div><div id="programmer-state" class="metric state-metric"><span>Estado del programador</span><strong id="state-text">—</strong></div><div class="metric"><span>Tramo actual</span><strong id="step">—</strong><small id="segment-target">Sin programa</small></div><div class="metric"><span>Tiempo del tramo</span><strong id="segment-time">—</strong><progress id="segment-progress" max="100" value="0" aria-label="Progreso del tiempo del tramo"></progress><small id="segment-percentage" hidden></small></div></div><div id="control-library"><label id="control-curve-label" for="control-curve">Curva de la biblioteca</label><select id="control-curve" aria-describedby="control-curve-help"><option value="">Selecciona una curva</option></select>
+<article class="card oven-overview" aria-label="Estado y mandos del horno">
+  <div class="oven-status">
+    <div id="programmer-state" class="state-metric"><strong id="state-text">—</strong></div>
+    <span id="updated">Esperando sincronización</span>
+  </div>
+  <div class="oven-readings">
+    <div class="oven-reading-pair" role="group" aria-label="Temperaturas">
+      <div class="oven-reading"><span>Temperatura real (PV)</span><strong><span id="pv">—</span><small> °C</small></strong></div>
+      <div class="oven-reading"><span>Consigna (SV)</span><strong><span id="sv">—</span><small> °C</small></strong></div>
+    </div>
+    <div class="oven-reading-pair" role="group" aria-label="Progreso del tramo">
+      <div class="oven-reading"><span>Tramo actual</span><strong id="step">—</strong><small id="segment-target">Sin programa</small></div>
+      <div class="oven-reading"><span>Tiempo del tramo</span><strong id="segment-time">—</strong></div>
+      <progress id="segment-progress" max="100" value="0" aria-label="Progreso del tiempo del tramo" hidden></progress>
+      <small id="segment-percentage" hidden></small>
+    </div>
+  </div>
+  <div id="program-commands" class="command-buttons" role="group" aria-label="Mandos del horno" hidden>
+    <button id="run" class="button accent" disabled>▶ Iniciar</button>
+    <button id="pause" class="button secondary" disabled>Ⅱ Pausar</button>
+    <button id="resume" class="button secondary" disabled>▷ Reanudar</button>
+    <button id="stop" class="button danger" disabled>■ Parar</button>
+  </div>
+  <div id="scheduled-start" hidden><div class="schedule-info"><strong id="start-summary"></strong><span id="start-countdown"></span></div><button id="cancel-start" type="button" class="button schedule-action">Gestionar programación</button></div>
+  <p id="inactive-schedules" class="helper" hidden></p>
+  <div id="connection-error" class="inline-error" hidden></div>
+<div id="control-library"><label id="control-curve-label" for="control-curve">Curva de la biblioteca</label><select id="control-curve" aria-describedby="control-curve-help"><option value="">Selecciona una curva</option></select>
 <div id="desktop-curve-picker" class="desktop-curve-picker">
   <button id="desktop-curve-button" type="button" class="desktop-curve-button" aria-haspopup="listbox" aria-expanded="false" aria-controls="desktop-curve-options" aria-labelledby="control-curve-label desktop-curve-value" aria-describedby="control-curve-help" disabled>
     <span id="desktop-curve-value">Selecciona una curva</span><span aria-hidden="true">▴</span>

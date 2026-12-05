@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.52
+## 0.7.53
+
+- Control del horno reúne el estado, las lecturas y los mandos en una tarjeta compacta con la PV y la SV juntas y el tiempo junto al tramo.
+
+## 0.7.52 — referencia histórica, sustituida
 
 - La tabla de Control del horno termina en el último tramo programado. El editor muestra un guion en la temperatura inicial de los tramos vacíos al final de la curva.
 
