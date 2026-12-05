@@ -943,7 +943,7 @@ function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];
  for(const id of ['history-chart','deviation-chart']){
   const chart=$(id),plot=historyPlots[id];
   if(id==='deviation-chart'&&$('deviation-panel').hidden)continue;
-  drawChart(chart,plot.series,{...plot.options,plotWidth:chartContentWidth(chart)});
+  drawChart(chart,plot.series,{...plot.options,plotWidth:chartContentWidth(chart),plotHeight:220});
  }
  const legend=details.map((f,i)=>`<span class="series-${i}">${i+1}. ${escapeHTML(f.name)}${!f.snapshot.length?' · sin programa guardado':''}</span>`).join('');$('history-legend').innerHTML=legend;$('deviation-legend').innerHTML=legend;
  if(enlargedHistoryPlot)renderEnlargedHistoryChart();

@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.50
+## 0.7.51
+
+- Las gráficas de temperatura y desviación de Mis cocciones tienen una altura más cercana a las del resto del panel.
+
+## 0.7.50 — referencia histórica, sustituida
 
 - Las gráficas de temperatura y desviación de Mis cocciones se pueden ampliar a pantalla completa con zoom de dos dedos en móvil.
 

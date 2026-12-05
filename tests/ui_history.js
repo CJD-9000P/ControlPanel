@@ -45,10 +45,10 @@ async function runHistoryUITests(source) {
  $('history-chart').clientWidth=$('deviation-chart').clientWidth=1600;
  renderHistoryChart();
  check(+domain()($('history-chart'))===636&&+domain()($('deviation-chart'))===50,'44 minutos se dibujan en una escala de 50 minutos, aun con un programa de 10,6 h');
- check($('deviation-chart').innerHTML.includes('viewBox="0 0 1576 340"'),'El trazado usa todo el ancho disponible');
+ check($('deviation-chart').innerHTML.includes('viewBox="0 0 1576 220"'),'El trazado usa todo el ancho disponible');
  $('history-chart').clientWidth=$('deviation-chart').clientWidth=360;
  setWidth('history-detail',360);
- check($('deviation-chart').innerHTML.includes('viewBox="0 0 336 340"'),'El trazado se adapta al cambiar el ancho');
+ check($('deviation-chart').innerHTML.includes('viewBox="0 0 336 220"'),'El trazado se adapta al cambiar el ancho');
  details=[live,{...live,id:'f2',points:[[0,20,20,0],[90*60,40,45,0]]}];renderHistoryChart();
  check(+domain()($('deviation-chart'))===90,'Una comparación usa la mayor duración registrada en las series superpuestas');
  const closed={...live,ended_at:'2026-11-16T00:02:26Z',points:[[0,20,20,0],[50546,40,45,0]]};
