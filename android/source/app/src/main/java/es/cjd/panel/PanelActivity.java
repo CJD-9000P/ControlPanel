@@ -17,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Html;
 import android.text.InputType;
 import android.text.method.LinkMovementMethod;
@@ -88,6 +89,8 @@ public final class PanelActivity extends Activity {
     private String panelAddress;
     private volatile String panelTab;
     private int panelLoad;
+    private boolean panelRendered;
+    private final PanelConnectionGrace panelGrace = new PanelConnectionGrace();
     private boolean resumed, panelUnavailable, panelProbeRunning;
     private final Handler panelHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService panelProbe = Executors.newSingleThreadExecutor();
@@ -419,6 +422,7 @@ public final class PanelActivity extends Activity {
     }
 
     @Override public void onPause() {
+        panelGrace.reset();
         resumed = false;
         panelHandler.removeCallbacks(retryPanel);
         layout.removeCallbacks(indicators);
@@ -431,9 +435,15 @@ public final class PanelActivity extends Activity {
 
     private void refreshIndicators() {
         MonitorService.Connections current = MonitorService.connections;
+        if (page != null) {
+            if (panelGrace.expired(current.panel == MonitorService.Link.LOST, SystemClock.elapsedRealtime())) {
+                showPanelUnavailable();
+            } else if (panelRendered && panelUnavailable && current.panel == MonitorService.Link.CONFIRMED) {
+                showPanelContent();
+            }
+        }
         if (current == lastConnections) return;
         lastConnections = current;
-        if (page != null && current.panel == MonitorService.Link.LOST) showPanelUnavailable();
         drawLink(panelIndicator, current.panel, R.drawable.ic_wifi_on, R.drawable.ic_wifi_off, current.detail);
         String modbus = "Modbus " + (current.modbus == MonitorService.Link.CONFIRMED ? "conectado"
                 : current.modbus == MonitorService.Link.LOST ? "desconectado" : "sin confirmar");
@@ -548,6 +558,8 @@ public final class PanelActivity extends Activity {
 
     private void beginPanelLoad() {
         panelLoad++;
+        panelRendered = false;
+        panelGrace.reset();
         panelUnavailable = false;
         panelHandler.removeCallbacks(retryPanel);
     }
@@ -570,8 +582,16 @@ public final class PanelActivity extends Activity {
     }
 
     private void showPanelContent() {
+        panelGrace.reset();
+        panelUnavailable = false;
+        panelHandler.removeCallbacks(retryPanel);
         page.setVisibility(View.VISIBLE);
         offlinePanel.setVisibility(View.GONE);
+    }
+
+    private void panelLoadFailed() {
+        panelRendered = false;
+        showPanelUnavailable();
     }
 
     private void schedulePanelCheck(long delay) {
@@ -592,7 +612,8 @@ public final class PanelActivity extends Activity {
                 panelProbeRunning = false;
                 if (isFinishing() || isDestroyed()) return;
                 if (resumed && panelUnavailable && load == panelLoad && ready) {
-                    refreshPanel();
+                    if (panelRendered) showPanelContent();
+                    else refreshPanel();
                 } else {
                     schedulePanelCheck(PANEL_RETRY_DELAY_MS);
                 }
@@ -665,12 +686,16 @@ public final class PanelActivity extends Activity {
             }
 
             @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
-                if (view == page) rememberTab(url);
+                if (view != page) return;
+                panelRendered = false;
+                panelGrace.reset();
+                rememberTab(url);
             }
 
             @Override public void onPageFinished(WebView view, String url) {
-                if (view != page || panelUnavailable || offlinePanel.getVisibility() != View.VISIBLE
-                        || !isPanelPage(Uri.parse(url))) return;
+                if (view != page || panelUnavailable || !isPanelPage(Uri.parse(url))) return;
+                panelRendered = true;
+                if (offlinePanel.getVisibility() != View.VISIBLE) return;
                 view.postVisualStateCallback(panelLoad, new WebView.VisualStateCallback() {
                     @Override public void onComplete(long load) {
                         if (view == page && load == panelLoad && !panelUnavailable) showPanelContent();
@@ -710,7 +735,7 @@ public final class PanelActivity extends Activity {
                 if (view != page || !isPanelResource(request)) return;
                 switch (error.getErrorCode()) {
                     case ERROR_UNKNOWN: case ERROR_HOST_LOOKUP: case ERROR_CONNECT: case ERROR_IO: case ERROR_TIMEOUT:
-                        showPanelUnavailable();
+                        panelLoadFailed();
                         break;
                     default:
                         if (request.isForMainFrame() && !panelUnavailable) showPanelContent();
@@ -720,7 +745,7 @@ public final class PanelActivity extends Activity {
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request,
                                                       WebResourceResponse error) {
                 if (view == page && isPanelResource(request) && error.getStatusCode() >= 500) {
-                    showPanelUnavailable();
+                    panelLoadFailed();
                 }
             }
 
