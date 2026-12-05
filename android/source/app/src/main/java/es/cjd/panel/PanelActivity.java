@@ -25,6 +25,8 @@ import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -81,6 +83,9 @@ public final class PanelActivity extends Activity {
             + "derivados de su instalación o uso.";
     private PanelSettings settings;
     private LinearLayout layout;
+    private View fullscreenView;
+    private WebChromeClient.CustomViewCallback fullscreenCallback;
+    private int previousSystemUi;
     private FrameLayout panelContent;
     private TextView panelMessage;
     private LinearLayout offlinePanel;
@@ -621,7 +626,53 @@ public final class PanelActivity extends Activity {
         });
     }
 
+    private void showFullscreen(View view, WebChromeClient.CustomViewCallback callback) {
+        if (fullscreenView != null) {
+            callback.onCustomViewHidden();
+            return;
+        }
+        fullscreenView = view;
+        fullscreenCallback = callback;
+        layout.setVisibility(View.INVISIBLE);
+        getWindow().addContentView(view, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController() != null) {
+            WindowInsetsController insets = getWindow().getInsetsController();
+            insets.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            insets.hide(WindowInsets.Type.systemBars());
+        } else {
+            View decor = getWindow().getDecorView();
+            previousSystemUi = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(previousSystemUi | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+
+    private void hideFullscreen(boolean notifyPage) {
+        View view = fullscreenView;
+        if (view == null) return;
+        fullscreenView = null;
+        WebChromeClient.CustomViewCallback callback = fullscreenCallback;
+        fullscreenCallback = null;
+        if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+        layout.setVisibility(View.VISIBLE);
+        if (Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController() != null) {
+            WindowInsetsController insets = getWindow().getInsetsController();
+            insets.show(WindowInsets.Type.systemBars());
+            insets.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(previousSystemUi);
+        }
+        if (notifyPage) callback.onCustomViewHidden();
+    }
+
+    @Override public void onBackPressed() {
+        if (fullscreenView != null) hideFullscreen(true);
+        else super.onBackPressed();
+    }
+
     private void loadPanel() {
+        hideFullscreen(true);
         if (!settings.configured()) {
             editSettings();
             return;
@@ -657,6 +708,13 @@ public final class PanelActivity extends Activity {
         page.getSettings().setAllowFileAccess(false);
         page.getSettings().setAllowContentAccess(false);
         page.setWebChromeClient(new WebChromeClient() {
+            @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+                showFullscreen(view, callback);
+            }
+
+            @Override public void onHideCustomView() {
+                hideFullscreen(false);
+            }
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                                         FileChooserParams params) {
                 if (pendingCsv != null) {
@@ -991,6 +1049,7 @@ public final class PanelActivity extends Activity {
     }
 
     @Override public void onDestroy() {
+        hideFullscreen(true);
         panelHandler.removeCallbacks(retryPanel);
         panelProbe.shutdownNow();
         if (pendingCsv != null) {
