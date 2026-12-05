@@ -115,6 +115,16 @@ async function runModeMemoryUITests(source) {
  check(/viewBox="0 0 [0-9]+ 200"/.test($('program-chart').innerHTML),'La gráfica de control usa la altura de Mis curvas');
  check($('program-chart').innerHTML.includes('780 °C')&&!$('program-chart').innerHTML.includes('130 °C'),'La gráfica contiene el programa físico');
  check($('control-segments').innerHTML.includes('42 min')&&!$('control-segments').innerHTML.includes('18 min'),'Se muestran los tramos del programa físico');
+ const shortProgram=Array.from({length:20},(_,i)=>({
+  temperature:i===0?25:i<=17?200:0,minutes:i<17&&i!==8?5:0
+ }));
+ state={...physical,state:1,active_firing:'termoformado',active_program:shortProgram,step:17};
+ renderProgram();
+ const programmedRows=$('control-segments').innerHTML;
+ check((programmedRows.match(/data-control-step=/g)||[]).length===17
+  &&programmedRows.includes('data-control-step="17"')
+  &&programmedRows.includes('data-control-step="9"'),'La tabla termina en el último tramo de la gráfica y conserva la numeración');
+ state=physical;renderProgram();
  check(startsAt('mini-sim',88),'La miniatura recalcula C01 con la PV del programador');
  check($('profile-list').innerHTML===savedLibrary,'La biblioteca común conserva sus curvas');
 

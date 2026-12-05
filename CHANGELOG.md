@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.51
+## 0.7.52
+
+- La tabla de Control del horno termina en el último tramo programado. El editor muestra un guion en la temperatura inicial de los tramos vacíos al final de la curva.
+
+## 0.7.51 — referencia histórica, sustituida
 
 - Las gráficas de temperatura y desviación de Mis cocciones tienen una altura más cercana a las del resto del panel.
 

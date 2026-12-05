@@ -574,7 +574,14 @@ function renderProgram(){
   };
   programFrame=requestAnimationFrame(frame);
  }else drawProgress(confirmed.fraction);
- const key=JSON.stringify([memory,source]);if(key!==lastTableKey){$('control-segments').innerHTML=source.slice(0,19).map((s,i)=>`<tr data-control-step="${i+1}"><td>${i+1}</td><td>${i===0?'C01 · ':''}<span data-control-start="${i}">${fmt(segments[i].temperature,0)}</span> °C</td><td>${s.minutes} min</td><td data-run-duration>—</td><td>${source[i+1].temperature} °C</td></tr>`).join('');lastTableKey=key;}
+ const key=JSON.stringify([memory,source]);
+ if(key!==lastTableKey){
+  const programmedSteps=Math.max(0,points.length-1);
+  $('control-segments').innerHTML=source.slice(0,programmedSteps).map((s,i)=>
+   `<tr data-control-step="${i+1}"><td>${i+1}</td><td>${i===0?'C01 · ':''}<span data-control-start="${i}">${fmt(segments[i].temperature,0)}</span> °C</td><td>${s.minutes} min</td><td data-run-duration>—</td><td>${source[i+1].temperature} °C</td></tr>`
+  ).join('')||'<tr><td colspan="5">Sin tramos programados.</td></tr>';
+  lastTableKey=key;
+ }
  const initial=document.querySelector('[data-control-start="0"]');if(initial)initial.textContent=fmt(segments[0].temperature,0);
  document.querySelectorAll('[data-control-step]').forEach(row=>{const n=Number(row.dataset.controlStep);
   const elapsed=observed?state.segment_run_seconds?.[memory]?.[n]:null;
@@ -767,7 +774,7 @@ for(const [id,render] of [['profile-list',drawProfileCharts],['program-chart',re
  }).observe($(id));
 }
 async function editProfile(p,ident=null){if(savingProfile||dirty&&!await confirmAction('¿Cambiar de curva?','Los cambios sin guardar se perderán.'))return;selected=ident;profileCreationId=null;draft=structuredClone(p);dirty=false;$('curves-list-view').hidden=true;$('editor-view').hidden=false;$('editor-title').textContent=ident?'Editar curva':'Nueva curva';$('profile-name').value=p.name;$('profile-notes').value=p.notes||'';$('export-profile').disabled=!ident;
- $('segments').innerHTML=p.segments.slice(0,19).map((s,i)=>`<tr><td>${i+1}</td><td>${i===0?'<strong class="initial-pv" id="initial-pv">PV · —</strong>':`<span data-start="${i}">${s.temperature}</span> °C`}</td><td><input type="number" min="0" max="32767" step="1" required value="${s.minutes}" data-minutes="${i}" aria-label="Duración del tramo ${i+1}"></td><td><input type="number" min="0" max="1200" step="1" required value="${p.segments[i+1].temperature}" data-temperature="${i+1}" aria-label="Temperatura final C${i+2}"></td></tr>`).join('');previewCurve();$('profile-name').focus();}
+ $('segments').innerHTML=p.segments.slice(0,19).map((s,i)=>`<tr><td>${i+1}</td><td>${i===0?'<strong class="initial-pv" id="initial-pv">PV · —</strong>':`<span data-start="${i}"></span>`}</td><td><input type="number" min="0" max="32767" step="1" required value="${s.minutes}" data-minutes="${i}" aria-label="Duración del tramo ${i+1}"></td><td><input type="number" min="0" max="1200" step="1" required value="${p.segments[i+1].temperature}" data-temperature="${i+1}" aria-label="Temperatura final C${i+2}"></td></tr>`).join('');previewCurve();$('profile-name').focus();}
 function formProfile(){
  const fallback=draft?.segments?.[0]?.temperature??0;
  const initial=state.active_firing?fallback:(confirmedPV()??fallback);
@@ -780,9 +787,15 @@ function previewCurve(){
  const p=formProfile(),start=profilePreviewStart(p.segments);
  $('editor-pv').textContent=start.label;
  $('initial-pv').textContent=start.label;
- for(let i=1;i<19;i++){const el=document.querySelector(`[data-start="${i}"]`);if(el)el.textContent=fmt(p.segments[i].temperature,0);}
  const preview=previewSegments(p.segments,start.temperature);
- drawChart($('profile-chart'),[{color:colors[0],points:curvePoints(preview),nodes:true}],{axis:'Minutos programados'});
+ const points=curvePoints(preview),programmedSteps=Math.max(0,points.length-1);
+ for(let i=1;i<19;i++){
+  const el=document.querySelector(`[data-start="${i}"]`);
+  if(!el)continue;
+  const unused=i>=programmedSteps&&p.segments[i].minutes===0&&p.segments[i+1].temperature===0;
+  el.textContent=unused?'—':`${fmt(p.segments[i].temperature,0)} °C`;
+ }
+ drawChart($('profile-chart'),[{color:colors[0],points,nodes:true}],{axis:'Minutos programados'});
 }
 async function leaveEditor(){if(savingProfile||dirty&&!await confirmAction('¿Descartar cambios?','La curva guardada no se modificará.'))return;dirty=false;selected=null;draft=null;$('editor-view').hidden=true;$('curves-list-view').hidden=false;await loadProfiles();}
 async function chooseProfileMemorySync(body){
