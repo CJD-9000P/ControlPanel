@@ -1,6 +1,6 @@
 """Update an installed user service from the project's published branches."""
 import ast
-from http.client import HTTPException
+from http.client import HTTPException, IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -44,21 +44,39 @@ def published_version(*, fresh=False):
     return version if version_key(version) > version_key(__version__) else None
 
 
+def download_archive(version, archive):
+    deadline = time.monotonic() + 120
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('La descarga de la actualización ha tardado demasiado.')
+        try:
+            with urllib.request.urlopen(ARCHIVE + version, timeout=min(remaining, 15)) as response:
+                length = response.headers.get('Content-Length', '')
+                with archive.open('wb') as output:
+                    for block in iter(lambda: response.read(128 * 1024), b''):
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError('La descarga de la actualización ha tardado demasiado.')
+                        if output.tell() + len(block) > ARCHIVE_LIMIT:
+                            raise ValueError('El paquete publicado supera el tamaño permitido.')
+                        output.write(block)
+                    if length.isdecimal() and output.tell() < int(length):
+                        raise IncompleteRead(b'', int(length) - output.tell())
+            return
+        except (IncompleteRead, ConnectionError) as exc:
+            if attempt == 2:
+                raise RuntimeError(
+                    'La descarga de la actualización se interrumpió. Vuelve a intentarlo.'
+                ) from exc
+
+
 def unpack_release(version, directory):
     if not re.fullmatch(VERSION, version):
         raise ValueError('Versión de actualización no válida.')
     archive = directory / 'release.tar.gz'
     source = directory / 'source'
     source.mkdir()
-    deadline = time.monotonic() + 120
-    with urllib.request.urlopen(ARCHIVE + version, timeout=15) as response:
-        with archive.open('wb') as output:
-            for block in iter(lambda: response.read(128 * 1024), b''):
-                if time.monotonic() >= deadline:
-                    raise TimeoutError('La descarga de la actualización ha tardado demasiado.')
-                if output.tell() + len(block) > ARCHIVE_LIMIT:
-                    raise ValueError('El paquete publicado supera el tamaño permitido.')
-                output.write(block)
+    download_archive(version, archive)
     total = 0
     with tarfile.open(archive, 'r:gz') as package:
         for member in package:

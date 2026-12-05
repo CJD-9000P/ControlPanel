@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.55
+## 0.7.56
+
+- El actualizador vuelve a descargar el paquete si la conexión se interrumpe o la respuesta llega incompleta. Si se agotan los intentos, muestra un aviso en español.
+
+## 0.7.55 — referencia histórica, sustituida
 
 - El tiempo del tramo muestra el porcentaje dentro de la barra y la hora de la última lectura queda entre el estado y los mandos.
 

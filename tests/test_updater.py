@@ -1,15 +1,46 @@
+from http.client import IncompleteRead
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from cjd_panel.modbus import SimulatedRTU
 from cjd_panel.store import Store
 from cjd_panel.worker import Worker
-from cjd_panel.updater import ProgramUpdater
+from cjd_panel.updater import ProgramUpdater, download_archive
 from scripts import apply_update
+
+
+class DownloadTests(unittest.TestCase):
+    def test_interrupted_and_short_downloads_restart_from_zero(self):
+        interrupted = Mock(headers={})
+        interrupted.read.side_effect = [b'partial', IncompleteRead(b'')]
+        interrupted.__enter__ = Mock(return_value=interrupted)
+        interrupted.__exit__ = Mock(return_value=False)
+        short = BytesIO(b'short')
+        short.headers = {'Content-Length': '10'}
+        complete = BytesIO(b'complete')
+        complete.headers = {'Content-Length': '8'}
+
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'release.tar.gz'
+            with patch('cjd_panel.updater.urllib.request.urlopen',
+                       side_effect=[interrupted, short, complete]) as request:
+                download_archive('1.2.3', target)
+            self.assertEqual(target.read_bytes(), b'complete')
+            self.assertEqual(request.call_count, 3)
+
+    def test_repeated_interruptions_report_readable_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'release.tar.gz'
+            with patch('cjd_panel.updater.urllib.request.urlopen',
+                       side_effect=IncompleteRead(b'')) as request:
+                with self.assertRaisesRegex(RuntimeError, 'La descarga de la actualización se interrumpió'):
+                    download_archive('1.2.3', target)
+            self.assertEqual(request.call_count, 3)
 
 
 class UpdateWorkerTests(unittest.TestCase):
