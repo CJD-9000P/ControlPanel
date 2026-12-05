@@ -693,7 +693,7 @@ const helpPages=['ayuda-curvas','ayuda-control','ayuda-cocciones'];
 const pages=['control','curves','history',...helpPages];
 async function navigate(next){if(next===page||savingProfile)return;if(dirty&&!await confirmAction('¿Salir del editor?','Los cambios de la curva sin guardar se perderán.'))return;if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
  dirty=false;firingDirty=false;if(!$('editor-view').hidden){$('editor-view').hidden=true;$('curves-list-view').hidden=false;}
- if(page==='history'){detailRequest++;for(const url of firingPhotoUrls)URL.revokeObjectURL(url);firingPhotoUrls.clear();$('firing-photo-list').innerHTML='';}
+ if(page==='history'){if(chartDialog.open)chartDialog.close();detailRequest++;for(const url of firingPhotoUrls)URL.revokeObjectURL(url);firingPhotoUrls.clear();$('firing-photo-list').innerHTML='';}
  closeCurvePicker();
  page=next;
  for(const name of pages)$('page-'+name).hidden=name!==page;
@@ -916,6 +916,7 @@ function historyPoints(f,value){
  }
  return points;
 }
+const historyPlots={};
 function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];let observedEnd=0,programEnd=0;const key=[];
  for(const [i,f] of details.entries()){
  const origin=new Date(f.started_at),color=colors[i],minute=stamp=>(new Date(stamp)-origin)/60000;
@@ -935,13 +936,102 @@ function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];
  const inProgress=details.some(f=>!f.ended_at);
  const observedScale=timeScale(observedEnd,{roundUp:inProgress,exactEnd:!inProgress});
  const historyScale=programEnd>observedScale.max?timeScale(programEnd,{exactEnd:!inProgress}):observedScale;
- const historyChart=$('history-chart'),deviationChart=$('deviation-chart');
- drawChart(historyChart,series,{markers,bands,scale:historyScale,plotWidth:chartContentWidth(historyChart),axis:'Tiempo desde el inicio'});
+ historyPlots['history-chart']={series,options:{markers,bands,scale:historyScale,axis:'Tiempo desde el inicio'}};
+ historyPlots['deviation-chart']={series:deviations,options:{bands,scale:observedScale,
+  deviation:true,axis:'Tiempo registrado desde el inicio'}};
  $('deviation-panel').hidden=!$('show-deviation').checked;
- if(!$('deviation-panel').hidden)drawChart(deviationChart,deviations,{bands,scale:observedScale,
-  plotWidth:chartContentWidth(deviationChart),deviation:true,axis:'Tiempo registrado desde el inicio'});
+ for(const id of ['history-chart','deviation-chart']){
+  const chart=$(id),plot=historyPlots[id];
+  if(id==='deviation-chart'&&$('deviation-panel').hidden)continue;
+  drawChart(chart,plot.series,{...plot.options,plotWidth:chartContentWidth(chart)});
+ }
  const legend=details.map((f,i)=>`<span class="series-${i}">${i+1}. ${escapeHTML(f.name)}${!f.snapshot.length?' · sin programa guardado':''}</span>`).join('');$('history-legend').innerHTML=legend;$('deviation-legend').innerHTML=legend;
+ if(enlargedHistoryPlot)renderEnlargedHistoryChart();
  $('history-marker-key').innerHTML=key.length?'<summary>Inicios observados de tramo ('+key.length+')</summary><p class="helper">Cada marca indica cuándo se vio comenzar un tramo, contando desde el inicio de la cocción. Las duraciones de cada tramo están en la tabla.</p><div class="segment-key">'+key.join('')+'</div>':'';
+}
+let enlargedHistoryPlot=null,chartWasFullscreen=false;
+let zoom=1,chartLeft=0,chartTop=0,chartSize=[],chartGesture=null;
+const chartPointers=new Map();
+const viewingChart=$('firing-chart-viewport'),chartDialog=$('firing-chart-dialog');
+const fullscreenChart=$('firing-chart-fullscreen');
+
+function setChartView(scale,left,top){
+ const [width,height]=chartSize;
+ if(!width||!height)return;
+ zoom=Math.max(1,Math.min(8,scale));
+ const visibleWidth=width/zoom,visibleHeight=height/zoom;
+ chartLeft=Math.max(0,Math.min(width-visibleWidth,left));
+ chartTop=Math.max(0,Math.min(height-visibleHeight,top));
+ viewingChart.querySelector('svg')?.setAttribute('viewBox',
+  `${chartLeft} ${chartTop} ${visibleWidth} ${visibleHeight}`);
+}
+function renderEnlargedHistoryChart(){
+ if(!enlargedHistoryPlot||!chartDialog.open)return;
+ const plot=historyPlots[enlargedHistoryPlot],width=viewingChart.clientWidth,height=viewingChart.clientHeight;
+ if(!width||!height)return;
+ if(chartSize[0]!==width||chartSize[1]!==height){
+  chartPointers.clear();chartGesture=null;
+  chartSize=[width,height];zoom=1;chartLeft=chartTop=0;
+ }
+ $('firing-chart-legend').innerHTML=$(plot.options.deviation?'deviation-legend':'history-legend').innerHTML;
+ drawChart(viewingChart,plot.series,{...plot.options,plotWidth:width,plotHeight:Math.max(height,100)});
+ setChartView(zoom,chartLeft,chartTop);
+}
+function openHistoryChart(id){
+ if(chartDialog.open||!historyPlots[id]||!$(id).querySelector('svg'))return;
+ enlargedHistoryPlot=id;
+ $('firing-chart-title').textContent=id==='history-chart'?'Temperatura de la cocción':'Desviación PV − SV';
+ chartDialog.showModal();
+ renderEnlargedHistoryChart();
+ if(document.fullscreenEnabled&&window.matchMedia?.('(pointer:coarse)').matches){
+  fullscreenChart.requestFullscreen()?.catch(()=>{});
+ }
+}
+function chartPoint(){
+ const points=Array.from(chartPointers.values());
+ if(!points.length)return null;
+ const [first,second=first]=points,box=viewingChart.getBoundingClientRect();
+ return {x:(first.x+second.x)/2-box.left,y:(first.y+second.y)/2-box.top,
+  distance:Math.hypot(first.x-second.x,first.y-second.y)};
+}
+function resetChartGesture(){
+ const point=chartPoint();
+ chartGesture=point?{...point,zoom,left:chartLeft,top:chartTop}:null;
+}
+viewingChart.onpointerdown=event=>{
+ if(event.pointerType==='mouse'&&event.button!==0)return;
+ chartPointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+ viewingChart.setPointerCapture(event.pointerId);
+ resetChartGesture();
+};
+viewingChart.onpointermove=event=>{
+ if(!chartGesture||!chartPointers.has(event.pointerId))return;
+ chartPointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+ const point=chartPoint(),start=chartGesture;
+ const scale=Math.max(1,Math.min(8,start.zoom*(start.distance?point.distance/start.distance:1)));
+ setChartView(scale,start.left+start.x/start.zoom-point.x/scale,start.top+start.y/start.zoom-point.y/scale);
+};
+viewingChart.onpointerup=viewingChart.onpointercancel=viewingChart.onlostpointercapture=event=>{
+ if(chartPointers.delete(event.pointerId))resetChartGesture();
+};
+$('reset-firing-chart').onclick=()=>{setChartView(1,0,0);resetChartGesture();};
+$('close-firing-chart').onclick=()=>chartDialog.close();
+chartDialog.addEventListener('close',()=>{
+ if(document.fullscreenElement===fullscreenChart)document.exitFullscreen().catch(()=>{});
+ chartWasFullscreen=false;enlargedHistoryPlot=null;
+ chartPointers.clear();chartGesture=null;chartSize=[];
+ viewingChart.innerHTML='';
+});
+window.addEventListener('fullscreenchange',()=>{
+ if(document.fullscreenElement===fullscreenChart)chartWasFullscreen=true;
+ else if(chartWasFullscreen&&chartDialog.open)chartDialog.close();
+});
+new ResizeObserver(renderEnlargedHistoryChart).observe(viewingChart);
+for(const id of ['history-chart','deviation-chart']){
+ $(id).onclick=()=>openHistoryChart(id);
+ $(id).onkeydown=event=>{
+  if(event.key==='Enter'||event.key===' '){event.preventDefault();openHistoryChart(id);}
+ };
 }
 function seriesHeading(f,i){return `<span class="series-heading series-${i}">${escapeHTML(f.name)}</span>`;}
 function observedCell(f,number){const groups=f.statistics.segments.filter(s=>s.step===number);return groups.length?groups.map(s=>`<div class="segment-observation"><strong>${Number.isFinite(s.observed_seconds)?fmt(s.observed_seconds/60,2)+' min':'—'}</strong><small>Memoria ${s.memory||'desconocida'} · |PV − SV| ${fmt(s.mean_abs_deviation)} °C</small><small>${s.samples} muestras · PV ${fmt(s.pv_min)}–${fmt(s.pv_max)} °C</small><small>Media firmada PV − SV: ${fmt(s.mean_deviation)} °C</small></div>`).join(''):'—';}

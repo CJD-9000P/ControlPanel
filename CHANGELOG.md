@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.49
+## 0.7.50
+
+- Las gráficas de temperatura y desviación de Mis cocciones se pueden ampliar a pantalla completa con zoom de dos dedos en móvil.
+
+## 0.7.49 — referencia histórica, sustituida
 
 - Al editar una curva que coincide con una memoria, el panel permite guardar solo en la biblioteca, actualizar la memoria o dejarla pendiente hasta recuperar la conexión. Las lecturas confirmadas y las propuestas se guardan por separado.
 
