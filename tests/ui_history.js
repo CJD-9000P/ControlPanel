@@ -22,7 +22,11 @@ async function runHistoryUITests(source) {
  check(filteredHistory().map(f=>f.id).join(',')==='f2,f1,f3','Ordena por máxima PV y deja al final los valores ausentes');
  $('history-order').value='name-asc';
  check(filteredHistory().map(f=>f.id).join(',')==='f2,f3,f1','Ordena nombres');
- details=[f];detailID='f1';page='history';renderFiringDetail();
+ const metadata={...f,id:'0123456789abcdef',memory:2,samples:544};
+ check(!/0123456789|memoria 2|544 lecturas/i.test(historyRow(metadata).replace(/<[^>]+>/g,'')),'La lista omite el ID visible, la memoria y las lecturas');
+ details=[metadata];detailID=metadata.id;page='history';renderFiringDetail();
+ check($('history-subtitle').textContent.includes('ID 0123456789 · Memoria 2 · 544 lecturas'),'El detalle conserva los datos técnicos');
+ details=[f];detailID='f1';renderFiringDetail();
  const domain=()=>el=>el.innerHTML.match(/data-time-max="([^"]+)"/)[1];
  check(+domain()($('history-chart'))===30&&+domain()($('deviation-chart'))===1,'La desviación usa tiempo registrado con el programa visible');
  check($('history-chart').innerHTML.includes('>T1<')&&$('history-chart').innerHTML.includes('>T2<'),'etiquetas visibles, incluido tramo inicial/breve');

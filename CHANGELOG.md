@@ -1,6 +1,12 @@
 # Cambios del producto
 
-## 0.7.46
+## 0.7.47
+
+- Las pestañas aprovechan la cabecera de navegación. Las acciones de curvas y cocciones aparecen junto a sus contadores.
+- Control del horno unifica títulos, márgenes y fondos y destaca el selector de curvas mientras esté vacío.
+- La lista de cocciones muestra la información esencial. El ID, la memoria y el número de lecturas se consultan en el detalle.
+
+## 0.7.46 — referencia histórica, sustituida
 
 - Favoritas en Mis curvas y en la selección de arranque, y orden por fecha, duración, nombre y máxima PV en Mis cocciones.
 - Mandos visibles según el estado del horno y paneles de actividad y lecturas más compactos.

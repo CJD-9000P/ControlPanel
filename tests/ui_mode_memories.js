@@ -76,6 +76,7 @@ async function runModeMemoryUITests(source) {
    &&!$('control-segments').innerHTML&&!$('program-metrics').innerHTML,'Sin curva seleccionada, la vista de programa está vacía');
  }
  checkProgramEmpty();
+ check($('control-library').dataset.awaitingCurve==='true','El selector vacío queda resaltado');
  check(startsAt('mini-sim',34),'PV inicial confirmada en la biblioteca');
  const savedLibrary=$('profile-list').innerHTML;
 
@@ -106,6 +107,7 @@ async function runModeMemoryUITests(source) {
  checkProgramEmpty();
  $('control-curve').value='physical';$('control-curve').onchange();
  check($('program-card').dataset.empty==='false','La selección hace visible la vista de programa');
+ check($('control-library').dataset.awaitingCurve==='false','El resaltado se retira al seleccionar');
  check($('program-title').textContent==='Curva del programador','Muestra el nombre sin indicar coincidencias de memoria');
  check($('program-metrics').innerHTML.includes('♨︎')&&$('program-metrics').innerHTML.includes('◷')
   &&$('program-metrics').innerHTML.includes('780 °C máx.')&&$('program-metrics').innerHTML.includes('42 min programados'),
