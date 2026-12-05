@@ -384,7 +384,11 @@ function renderState(){
  $('state-text').textContent=completion?'FINALIZADO':pendingStart?'INICIO PROGRAMADO':label;
  const stateClass=online?({0:'stopped',1:'running',2:'paused'}[state.state]||''):'';
  $('programmer-state').className='state-metric '+(completion?'finished':pendingStart?'scheduled':stateClass);
- $('step').textContent=online?(state.step<=19?`${state.step} / 19`:'C20 · fin'):'—';$('updated').textContent=state.timestamp?'Lectura '+date(state.timestamp):'Esperando sincronización';
+ $('step').textContent=online?(state.step<=19?`${state.step} / 19`:'C20 · fin'):'—';
+ const updated=$('updated');
+ updated.dateTime=state.timestamp||'';
+ updated.title=state.timestamp?date(state.timestamp):'Esperando sincronización';
+ updated.textContent=state.timestamp?new Date(state.timestamp).toLocaleTimeString('es-ES'):'—';
  $('connection-error').hidden=online;$('connection-error').textContent=state.error||'Esperando respuesta.';
  if(online&&state.state===0&&lastState!==null&&lastState!==0)$('control-curve').value='';
  if(online)lastState=state.state;
@@ -474,14 +478,13 @@ $('live-range').onchange=()=>refreshLiveReadings(true);
 function renderSegmentTime(){
  const {online,state:runState,active_firing,memory,step,minutes,mode_generation}=state;
  const total=step>=1&&step<=19?state.memories?.[memory]?.[step-1]?.minutes:null;
- const progress=$('segment-progress'),caption=$('segment-percentage');
+ const progress=$('segment-progress'),display=$('segment-progress-display'),caption=$('segment-percentage');
  if(!online||![1,2].includes(runState)||!Number.isInteger(minutes)||minutes<0||total==null){
   segmentClock=null;
   $('segment-time').textContent='—';
   progress.value=0;
-  progress.hidden=true;
+  display.hidden=true;
   progress.setAttribute('aria-valuetext','Sin tramo activo');
-  caption.hidden=true;
   return;
  }
  // El registro del programador aporta minutos enteros. Los segundos se estiman
@@ -499,9 +502,8 @@ function renderSegmentTime(){
  $('segment-time').textContent=`${minutes}:${String(seconds).padStart(2,'0')} / ${total>0?total+':00':'—'}`;
  const percent=total>0?Math.min(100,(minutes*60+seconds)/(total*60)*100):0;
  progress.value=percent;
- progress.hidden=total<=0;
- caption.hidden=total<=0;
- caption.textContent=`${fmt(percent,0)} % · segundos estimados`;
+ display.hidden=total<=0;
+ caption.textContent=`${fmt(percent,0)} %`;
  progress.setAttribute('aria-valuetext',total>0?caption.textContent:'Sin duración programada');
 }
 function segmentDuration(seconds){

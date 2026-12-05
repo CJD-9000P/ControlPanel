@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.54
+## 0.7.55
+
+- El tiempo del tramo muestra el porcentaje dentro de la barra y la hora de la última lectura queda entre el estado y los mandos.
+
+## 0.7.54 — referencia histórica, sustituida
 
 - El estado y los mandos comparten la fila superior de Control del horno. Las cuatro lecturas vuelven a tener recuadros propios y la última lectura aparece debajo.
 

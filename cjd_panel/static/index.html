@@ -10,6 +10,10 @@
 <article class="card oven-overview" aria-label="Estado y mandos del horno">
   <div class="oven-status">
     <div id="programmer-state" class="state-metric"><strong id="state-text">—</strong></div>
+    <div class="oven-last-reading">
+      <span>Última lectura</span>
+      <time id="updated">—</time>
+    </div>
     <div id="program-commands" class="command-buttons" role="group" aria-label="Mandos del horno" hidden>
       <button id="run" class="button accent" disabled>▶ Iniciar</button>
       <button id="pause" class="button secondary" disabled>Ⅱ Pausar</button>
@@ -23,11 +27,12 @@
     <div class="oven-reading"><span>Tramo actual</span><strong id="step">—</strong><small id="segment-target">Sin programa</small></div>
     <div class="oven-reading">
       <span>Tiempo del tramo</span><strong id="segment-time">—</strong>
-      <progress id="segment-progress" max="100" value="0" aria-label="Progreso del tiempo del tramo" hidden></progress>
-      <small id="segment-percentage" hidden></small>
+      <div id="segment-progress-display" hidden>
+        <progress id="segment-progress" max="100" value="0" aria-label="Progreso del tiempo del tramo"></progress>
+        <span id="segment-percentage" aria-hidden="true"></span>
+      </div>
     </div>
   </div>
-  <span id="updated">Esperando sincronización</span>
   <div id="scheduled-start" hidden><div class="schedule-info"><strong id="start-summary"></strong><span id="start-countdown"></span></div><button id="cancel-start" type="button" class="button schedule-action">Gestionar programación</button></div>
   <p id="inactive-schedules" class="helper" hidden></p>
   <div id="connection-error" class="inline-error" hidden></div>

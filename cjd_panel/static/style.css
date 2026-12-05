@@ -60,15 +60,18 @@
 }
 #control-library[data-awaiting-curve="true"] label {color:var(--green)}
 #segment-target{color:var(--green)}
-#segment-progress{display:block;appearance:none;width:100%;height:7px;margin:4px 0;border:0;border-radius:99px;overflow:hidden;background:var(--bg);accent-color:var(--green)}
+#segment-progress-display{position:relative;margin-top:4px}
+#segment-progress{display:block;appearance:none;width:100%;height:16px;border:0;border-radius:99px;overflow:hidden;background:var(--bg);accent-color:var(--green)}
 #segment-progress::-webkit-progress-bar{background:var(--bg);border-radius:99px}
-#segment-progress::-webkit-progress-value{background:var(--green);border-radius:99px}
-#segment-progress::-moz-progress-bar{background:var(--green);border-radius:99px}
+#segment-progress::-webkit-progress-value{background:#17653c;border-radius:99px}
+#segment-progress::-moz-progress-bar{background:#17653c;border-radius:99px}
+#segment-percentage{position:absolute;inset:0;text-align:center;line-height:16px;font-size:11px;font-weight:650;color:#fff;pointer-events:none}
 
 .oven-overview {display:grid;gap:10px}
 .oven-status {display:flex;align-items:center;justify-content:space-between;gap:8px}
-.oven-overview > #updated {font-size:11px;color:var(--muted);justify-self:end}
-.state-metric {min-width:0;overflow-wrap:anywhere;padding:4px 9px;border:1px solid var(--line);border-radius:8px;font-size:12px;background:var(--raised);color:var(--muted)}
+.oven-last-reading {min-width:0;margin-inline:auto;display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:0 6px;text-align:center;font-size:11px;line-height:1.2;color:var(--muted)}
+.oven-last-reading time {white-space:nowrap;font-variant-numeric:tabular-nums}
+.state-metric {flex-shrink:0;padding:4px 9px;border:1px solid var(--line);border-radius:8px;font-size:12px;background:var(--raised);color:var(--muted)}
 .oven-readings {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .oven-reading {min-width:0;overflow-wrap:anywhere;padding:7px 10px;background:var(--raised);border:1px solid var(--line);border-radius:8px}
 .oven-reading > span,.oven-reading small {display:block;font-size:11px;color:var(--muted)}
@@ -82,6 +85,12 @@
   .oven-readings {grid-template-columns:repeat(2,minmax(0,1fr))}
   .command-buttons .button {padding-inline:8px}
   #segment-time {font-size:17px}
+}
+@media (max-width:375px) {
+  .oven-status .state-metric {font-size:11px;padding-inline:6px}
+  .oven-status:has(#stop:not([hidden])) {display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .oven-status:has(#stop:not([hidden])) .state-metric {justify-self:start}
+  .oven-status:has(#stop:not([hidden])) .oven-last-reading {order:1;grid-column:1/-1}
 }
 .program-info,#program-chart-panel {min-width:0}
 #program-card[data-empty="true"] .program-preview,
