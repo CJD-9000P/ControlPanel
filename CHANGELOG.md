@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.47
+## 0.7.48
+
+- Android puede pedir al servidor una consulta inmediata de la versión web publicada.
+
+## 0.7.47 — referencia histórica, sustituida
 
 - Las pestañas aprovechan la cabecera de navegación. Las acciones de curvas y cocciones aparecen junto a sus contadores.
 - Control del horno unifica títulos, márgenes y fondos y destaca el selector de curvas mientras esté vacío.

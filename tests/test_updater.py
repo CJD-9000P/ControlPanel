@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 import sqlite3
 import tempfile
 import unittest
@@ -7,10 +8,23 @@ from unittest.mock import patch
 from cjd_panel.modbus import SimulatedRTU
 from cjd_panel.store import Store
 from cjd_panel.worker import Worker
+from cjd_panel.updater import ProgramUpdater
 from scripts import apply_update
 
 
 class UpdateWorkerTests(unittest.TestCase):
+    def test_explicit_check_refreshes_cached_version_and_respects_idle(self):
+        idle = False
+        worker = SimpleNamespace(snapshot=lambda **_: {'update_idle': idle})
+        updater = ProgramUpdater(None, None, 8080, worker)
+        updater.version = '0.7.49'
+        with patch('cjd_panel.updater.published_version', return_value='0.7.50') as published:
+            self.assertEqual(updater.check_now(), {'version': '0.7.50', 'update_idle': False})
+            published.assert_called_once_with(fresh=True)
+            idle = True
+            self.assertEqual(updater.check_now(), {'version': '0.7.50', 'update_idle': True})
+            published.assert_called_once()
+
     def test_update_requires_idle_and_blocks_new_starts(self):
         with tempfile.TemporaryDirectory() as folder:
             store = Store(Path(folder) / 'cjd.sqlite3')

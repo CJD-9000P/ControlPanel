@@ -33,8 +33,9 @@ def version_key(version):
     return tuple(map(int, version.split('.')))
 
 
-def published_version():
-    with urllib.request.urlopen(LAUNCHER, timeout=8) as response:
+def published_version(*, fresh=False):
+    address = f'{LAUNCHER}?check={time.time_ns()}' if fresh else LAUNCHER
+    with urllib.request.urlopen(address, timeout=8) as response:
         launcher = response.read(16_385).decode('utf-8')
     match = re.search(r'^CJD_VERSION=\x27(' + VERSION + r')\x27$', launcher, re.MULTILINE)
     if not match or len(launcher) > 16_384:
@@ -91,6 +92,8 @@ class ProgramUpdater:
         self.worker = worker
         self.lock = threading.Lock()
         self.next_check = 0
+        self.check_lock = threading.Lock()
+        self.last_manual_check = None
         self.version = None
         self.running = False
         self.error = None
@@ -106,13 +109,29 @@ class ProgramUpdater:
             pass
         return None
 
-    def _check(self):
-        try:
-            version = published_version()
-        except (OSError, ValueError, HTTPException):
-            version = None
+    def _check(self, *, fresh=False):
+        with self.check_lock:
+            if self.last_manual_check is not None and time.monotonic() - self.last_manual_check < 3:
+                with self.lock:
+                    return self.version
+            try:
+                version = published_version(fresh=fresh)
+            except (OSError, ValueError, HTTPException):
+                if fresh:
+                    raise
+                version = None
+            if fresh:
+                self.last_manual_check = time.monotonic()
+            with self.lock:
+                self.version = version
+                self.next_check = time.monotonic() + 300
+                return version
+
+    def check_now(self):
+        version = self._check(fresh=True)
+        idle = self.worker.snapshot(compact=True)['update_idle']
         with self.lock:
-            self.version = version
+            return {'version': version, 'update_idle': idle and not self.running}
 
     def snapshot(self, state):
         with self.lock:

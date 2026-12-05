@@ -401,12 +401,16 @@ class PanelTest(unittest.TestCase):
             def start(self, version):
                 self.started = version
 
+            def check_now(self):
+                return {"version": "0.7.99", "update_idle": True}
+
         self.app = Application(self.worker, self.store, host="0.0.0.0", updater=Updater())
         request = {'HTTP_HOST': '100.81.107.89:8081', 'REMOTE_ADDR': '127.0.0.1'}
         self.assertEqual(self.request('state', headers=request)['json']['update']['version'], '0.7.99')
         result = self.request('update', 'POST', {'version': '0.7.99'},
                               {**request, 'HTTP_ORIGIN': 'http://100.81.107.89:8081'})
         self.assertEqual(result['status'], 200)
+        self.assertEqual(self.request('update/check', 'POST', {}, request)['json']['version'], '0.7.99')
         for headers in [
             {**request, 'HTTP_HOST': 'panel.example.com'},
             {**request, 'REMOTE_ADDR': '8.8.8.8'},
@@ -414,6 +418,7 @@ class PanelTest(unittest.TestCase):
             {**request, 'HTTP_X_CJD_REQUEST': ''},
         ]:
             self.assertEqual(self.request('update', 'POST', {'version': '0.7.99'}, headers)['status'], 403)
+            self.assertEqual(self.request('update/check', 'POST', {}, headers)['status'], 403)
 
     def test_firing_metadata_and_deletion(self):
         self.order('run',memory=1)
