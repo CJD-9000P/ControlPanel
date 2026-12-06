@@ -55,6 +55,7 @@ import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -83,6 +84,7 @@ public final class PanelActivity extends Activity {
             + "derivados de su instalación o uso.";
     private PanelSettings settings;
     private LinearLayout layout;
+    private final String androidSession = UUID.randomUUID().toString().replace("-", "");
     private View fullscreenView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private int previousSystemUi;
@@ -837,7 +839,8 @@ public final class PanelActivity extends Activity {
             if (connection.getResponseCode() != 200) throw new IllegalStateException("No se pudo cargar app.js");
             String encoded = Base64.encodeToString(password.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
             // Seed the login session before app.js reads it, keeping it on manual refresh.
-            String script = "'use strict';\nif(sessionStorage.getItem('cjd-token')===null) "
+            String script = "'use strict';\nwindow.cjdAndroidSession='" + androidSession + "';\n"
+                    + "if(sessionStorage.getItem('cjd-token')===null) "
                     + "sessionStorage.setItem('cjd-token',new TextDecoder().decode(Uint8Array.from(atob('"
                     + encoded + "'),c=>c.charCodeAt(0))));\n"
                     + new String(PanelHttp.read(connection, 2_000_000), StandardCharsets.UTF_8)
