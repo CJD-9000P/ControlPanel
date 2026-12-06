@@ -449,6 +449,55 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(firing['snapshot'][1:], saved['segments'][1:])
         self.assertEqual(self.store.get_profile(saved['id'])['segments'], saved['segments'])
 
+    def test_repeat_runs_the_historical_snapshot_and_adapts_c01(self):
+        saved = self.store.save_profile(sample("Curva original"))
+        ident = self.store.start("Hornada anterior", 1, saved['segments'], 'app')
+        self.store.finish(ident)
+        self.store.delete_profile(saved['id'])
+        current = self.worker.snapshot()
+        selection = dict(memory=4, firing_id=ident, expected_program=saved['segments'],
+                         expected_memory=current['memories'][4], mode_generation=current['mode_generation'])
+        writes = len(self.adapter.furnace.write_log)
+        with self.assertRaisesRegex(ValueError, 'programa elegido cambió'):
+            self.order('repeat_firing', **{**selection, 'expected_program': []})
+        self.assertEqual(len(self.adapter.furnace.write_log), writes)
+        self.order('repeat_firing', **selection)
+        fired = self.store.firing(self.worker.active)
+        self.assertEqual(fired['name'], 'Hornada anterior')
+        self.assertEqual(fired['snapshot'][1:], saved['segments'][1:])
+        self.assertEqual(fired['snapshot'][0]['temperature'], current['pv'])
+        self.assertEqual(self.store.firing(ident)['snapshot'], saved['segments'])
+        self.assertEqual(self.store.profiles(), [])
+
+    def test_repeat_schedule_keeps_the_historical_program(self):
+        program = sample()['segments']
+        ident = self.store.start("Programa histórico", 1, program, 'app')
+        current = self.worker.snapshot()
+        selection = dict(memory=4, firing_id=ident, expected_program=program,
+                         expected_memory=current['memories'][4], mode_generation=current['mode_generation'])
+        start = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+        with self.assertRaisesRegex(ValueError, 'cocción cerrada'):
+            self.order('schedule_start', **selection, start_at=start)
+        self.store.finish(ident)
+        pending = self.order('schedule_start', **selection, start_at=start)['state']['scheduled_start']
+        self.assertEqual(pending['program'], program)
+        self.assertEqual(pending['profile_name'], 'Programa histórico')
+
+    def test_android_access_records_once_and_uses_only_the_actual_peer(self):
+        options = dict(REMOTE_ADDR='100.72.33.44', HTTP_X_FORWARDED_FOR='100.11.22.33')
+        body = {'session': 'a' * 32}
+        with patch('cjd_panel.server.subprocess.check_output',
+                   return_value=b'{"Node":{"Name":"dodo-phone.example.ts.net."}}') as whois:
+            for _ in range(2):
+                response = self.request('access/android', 'POST', body, options)
+                self.assertEqual(response['status'], 200)
+            self.assertEqual(self.request('access/android', 'POST', {'session': 'b' * 32},
+                             {**options, 'REMOTE_ADDR': '127.0.0.1'})['status'], 200)
+            whois.assert_called_once()
+            self.assertEqual(whois.call_args.args[0][-1], '100.72.33.44')
+        accesses = [event['message'] for event in self.store.events() if event['kind']=='android_access']
+        self.assertEqual(accesses, ['Acceso desde la app Android.', 'Acceso desde la app Android · dodo-phone.'])
+
     def test_update_without_password_on_private_network_only(self):
         class Updater:
             def snapshot(self, state):

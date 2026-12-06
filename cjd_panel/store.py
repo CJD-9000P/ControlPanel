@@ -228,6 +228,14 @@ class Store:
             self.db.execute("INSERT INTO events(firing_id,timestamp,kind,origin,message) VALUES(?,?,?,?,?)",
                             (firing, utcnow(), kind, origin, message))
 
+    def record_available_update(self, version):
+        message = f"Nueva versión del panel disponible: {version}."
+        with self.lock, self.db:
+            self.db.execute("""INSERT INTO events(timestamp,kind,origin,message)
+                SELECT ?, 'update_available', 'system', ? WHERE NOT EXISTS (
+                    SELECT 1 FROM events WHERE kind='update_available' AND message=?)""",
+                            (utcnow(), message, message))
+
     def events(self, firing=None, *, before=None, after=None):
         with self.lock:
             if firing:
@@ -411,6 +419,18 @@ class Store:
                 raise KeyError("Cocción no encontrada.")
             yield (dict(row) for row in db.execute(
                 "SELECT timestamp,pv,sv,state,step,minutes,memory FROM readings WHERE firing_id=? ORDER BY id", (ident,)))
+
+    def repeatable_program(self, ident):
+        if not isinstance(ident, str) or not re.fullmatch('[0-9a-f]{32}', ident):
+            raise ValueError("Identificador de cocción no válido.")
+        with self.lock:
+            row = self.db.execute("SELECT name,ended_at,snapshot FROM firings WHERE id=?", (ident,)).fetchone()
+        if row is None:
+            raise KeyError("Cocción no encontrada.")
+        segments = json.loads(row["snapshot"])
+        if row["ended_at"] is None or not segments:
+            raise ValueError("Solo se puede repetir una cocción cerrada que conserve su programa.")
+        return profile({"name": row["name"], "segments": segments})
 
     def firing(self, ident, chart=False, *, compact=False):
         with self._read_snapshot() as db:

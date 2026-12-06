@@ -12,6 +12,9 @@ from hashlib import sha256
 import json
 import mimetypes
 import os
+import re
+import subprocess
+from threading import Lock
 from pathlib import Path
 import tempfile
 from urllib.parse import parse_qs, urlsplit
@@ -109,12 +112,46 @@ def private_update_address(value):
     return address.is_loopback or any(address in network for network in PRIVATE_UPDATE_NETWORKS)
 
 
+TAILSCALE_NETWORKS = tuple(map(ip_network, ('100.64.0.0/10', 'fd7a:115c:a1e0::/48')))
+
+
+def tailscale_peer_name(remote):
+    try:
+        address = ip_address(remote or "")
+        address = getattr(address, 'ipv4_mapped', None) or address
+        if not any(address in network for network in TAILSCALE_NETWORKS):
+            return None
+        result = subprocess.check_output(
+            ['tailscale', 'whois', '--json', str(address)], timeout=2, stderr=subprocess.DEVNULL
+        )
+        name = json.loads(result)['Node']['Name'].split('.')[0]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+        return None
+    return name if re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9-]{0,62}', name) else None
+
+
 class Application:
     def __init__(self, worker, store, token=None, host="127.0.0.1", mqtt_bridge=None, password_record=None, updater=None):
         self.worker, self.store, self.token, self.host = worker, store, token, host
         self.mqtt_bridge = mqtt_bridge
         self.updater = updater
+        self.android_sessions = {}
+        self.android_sessions_lock = Lock()
         self.password_verifier = PasswordVerifier(password_record) if password_record else None
+
+    def record_android_access(self, data, remote):
+        session = data.get('session') if isinstance(data, dict) else None
+        if not isinstance(session, str) or not re.fullmatch(r'[0-9a-f]{32}', session):
+            raise ValueError('Sesión de Android no válida.')
+        with self.android_sessions_lock:
+            if session not in self.android_sessions:
+                name = tailscale_peer_name(remote)
+                message = f'Acceso desde la app Android · {name}.' if name else 'Acceso desde la app Android.'
+                self.store.event('android_access', 'system', message)
+                self.android_sessions[session] = None
+                if len(self.android_sessions) > 512:
+                    del self.android_sessions[next(iter(self.android_sessions))]
+        return self.json({'registered': True})
 
     def __call__(self, env, start_response):
         try:
@@ -222,6 +259,8 @@ class Application:
                      or (request_host or '').rstrip('.').endswith(('.local', '.ts.net')))
             )
         )
+        if path == "/api/access/android" and method == "POST":
+            return self.record_android_access(data, env.get('REMOTE_ADDR'))
         if path == "/api/state" and method == "GET":
             view = parse_qs(env.get("QUERY_STRING", "")).get("view")
             compact = view == ["monitor"]

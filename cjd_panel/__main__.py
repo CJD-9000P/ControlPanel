@@ -111,12 +111,14 @@ def main():
             signal.signal(signal.SIGTERM, stop)
             print(f"CJD Control Panel {__version__} · http://{args.host}:{server.server_port}", flush=True)
             print(f"Modo inicial: {mode}. Puerto físico configurado: {selected_port or serial_config.port}.",flush=True)
+            store.event('panel_opened', 'system', f'Panel iniciado · versión {__version__}.')
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
                 pass
             finally:
                 server.server_close()
+                store.event('panel_closed', 'system', f'Panel cerrado · versión {__version__}.')
         finally:
             if bridge:
                 bridge.close()

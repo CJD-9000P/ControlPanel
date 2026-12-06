@@ -2,6 +2,7 @@
 import ast
 from http.client import HTTPException, IncompleteRead
 import json
+import sqlite3
 import os
 from pathlib import Path
 import re
@@ -112,6 +113,7 @@ class ProgramUpdater:
         self.next_check = 0
         self.check_lock = threading.Lock()
         self.last_manual_check = None
+        self.announced_version = None
         self.version = None
         self.running = False
         self.error = None
@@ -138,6 +140,13 @@ class ProgramUpdater:
                 if fresh:
                     raise
                 version = None
+            if version and version != self.announced_version:
+                try:
+                    self.worker.store.record_available_update(version)
+                except sqlite3.Error:
+                    pass  # El registro no debe impedir consultar la versión.
+                else:
+                    self.announced_version = version
             if fresh:
                 self.last_manual_check = time.monotonic()
             with self.lock:
@@ -177,6 +186,7 @@ class ProgramUpdater:
         directory = None
         try:
             directory = Path(tempfile.mkdtemp(prefix='.cjd-update-', dir=self.root))
+            self.worker.store.event('update_download', 'system', f'Iniciada la descarga de la versión {version}.')
             source = unpack_release(version, directory)
             # Keep the existing environment. Dependency changes use the assisted installer.
             dependency_files = {'installer-wheels.json'}
@@ -203,7 +213,7 @@ class ProgramUpdater:
 
             self.worker.submit('prepare_update', {'launch': launch}).result()
             directory = None  # The transient service owns the staged files.
-        except (OSError, ValueError, RuntimeError, SyntaxError, EOFError, HTTPException,
+        except (OSError, ValueError, RuntimeError, SyntaxError, EOFError, HTTPException, sqlite3.Error,
                 tarfile.TarError, subprocess.SubprocessError) as exc:
             with self.lock:
                 self.error = str(exc)

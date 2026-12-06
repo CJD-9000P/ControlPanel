@@ -432,6 +432,7 @@ function renderState(){
    :busy||!online);
  }
  $('run').textContent=completion?'OK':'▶ Iniciar';
+ $('repeat-firing').disabled=!canStartFiring();
  renderMemories();renderProgram();renderSegmentTime();
  if(page==='curves'&&!$('curves-list-view').hidden)drawProfileCharts();
  if(!$('editor-view').hidden)previewCurve();
@@ -673,6 +674,15 @@ async function refreshActivity(){
  }catch(e){if(!activity.length)$('events').textContent='No se pudo actualizar la actividad: '+e.message;}
  finally{activityPending=false;}
 }
+let reportedAndroidAccess=false,nextAndroidAccessAttempt=0;
+function reportAndroidAccess(){
+ if(reportedAndroidAccess||!window.cjdAndroidSession||performance.now()<nextAndroidAccessAttempt)return;
+ reportedAndroidAccess=true;
+ nextAndroidAccessAttempt=performance.now()+30000;
+ void api('access/android',{method:'POST',body:{session:window.cjdAndroidSession}}).catch(()=>{
+  reportedAndroidAccess=false;
+ });
+}
 const webStatePath='state?view=web';
 async function refresh({events=true}={}){
  const request=++stateRequest;
@@ -690,6 +700,7 @@ async function refresh({events=true}={}){
  if(request!==stateRequest)return;
  state=next;
  renderState();
+ reportAndroidAccess();
  void safe(maybeReviewMemorySync)();
  void safe(maybeOfferUpdate)();
  if(events)void refreshActivity();
@@ -1165,8 +1176,17 @@ $('firing-photo-file').onchange=safe(async event=>{
  photoUploadId=null;
  if(id&&file)await updateFiringPhoto(id,'PUT',await resizeFiringPhoto(file));
 });
+function canRepeatFiring(firing){
+ return !!firing?.ended_at&&firing.snapshot?.length===20&&firing.snapshot.slice(0,19).some(segment=>segment.minutes>0);
+}
+function canStartFiring(){
+ return !busy&&state.online&&state.state===0&&!state.scheduled_start&&!state.completed_firing;
+}
 function renderFiringDetail(updateForms=true){
- const f=details[0];if(!f)return;$('history-detail').hidden=false;$('export-firing').hidden=!detailID;$('firing-form').hidden=!detailID;
+ const f=details[0];if(!f)return;
+ $('repeat-firing').hidden=!detailID||!canRepeatFiring(f);
+ $('repeat-firing').disabled=!canStartFiring();
+ $('history-detail').hidden=false;$('export-firing').hidden=!detailID;$('firing-form').hidden=!detailID;
  $('history-title').textContent=detailID?f.name:'Comparación de cocciones';$('history-subtitle').textContent=details.map(f=>[
   detailID?null:f.name,date(f.started_at),states[f.status]||f.status,
   f.status==='imported'?null:f.mode==='physical'?'Horno físico':'Simulación',
@@ -1390,12 +1410,14 @@ $('cancel-start').onclick=safe(async()=>{
  const time=await chooseFiringTime(current);
  if(time)await command('reschedule_start',{...selection,start_at:time.toISOString()});
 });
-async function prepareFiring(){
+async function prepareFiring(firing=null){
  const modeKey=lastModeKey;
- const available=()=>!$('run').disabled&&!state.completed_firing&&lastModeKey===modeKey;
+ const available=()=>lastModeKey===modeKey&&(firing
+  ?canStartFiring()&&page==='history'&&detailID===firing.id
+  :!$('run').disabled&&!state.completed_firing);
  if(!available()||startCurveDialog.open)return;
 
- let curve=selectedLibraryCurve();
+ let curve=firing?{id:firing.id,name:firing.name,segments:firing.snapshot}:selectedLibraryCurve();
  if(!curve){
   const choices=$('start-curve-choices');
   choices.innerHTML=profiles.map(p=>radioChoice('start-curve',p.id,p.name,metrics(p.segments))).join('');
@@ -1412,10 +1434,12 @@ async function prepareFiring(){
  const memory=existingMemory??4;
  if(!memories[memory])throw Error('Todavía no se ha confirmado el contenido de la memoria 4.');
  const explanation=existingMemory?'':`Se sustituirá el programa de la memoria 4 (${matchLabel(matches(memories[4]))}). `;
- const selection={memory,profile_id:curve.id,expected_program:curve.segments,
+ const source=firing?{firing_id:firing.id}:{profile_id:curve.id};
+ const selection={...source,memory,expected_program:curve.segments,
   expected_memory:memories[memory],mode_generation:state.mode_generation};
- const action=await confirmAction('Iniciar '+curve.name,
-  explanation+'La temperatura inicial se ajustará a la lectura real al arrancar.',{allowSchedule:true});
+ const savedProgram=firing?`Se usará el programa guardado en el historial. Destino: ${state.mode==='simulator'?'simulador':'horno físico'}. `:'';
+ const action=await confirmAction((firing?'Repetir ':'Iniciar ')+curve.name,
+  savedProgram+explanation+'La temperatura inicial se ajustará a la lectura real al arrancar.',{allowSchedule:true});
  if(!action||!available())return;
  if(action==='schedule'){
   const time=await chooseFiringTime();
@@ -1425,7 +1449,7 @@ async function prepareFiring(){
   }
   return;
  }
- await command('run_library',selection);
+ await command(firing?'repeat_firing':'run_library',selection);
 }
 $('run').onclick=safe(async()=>{
  if($('run').disabled)return;
@@ -1473,6 +1497,10 @@ for(const [button,target,label] of [['toggle-program-chart','program-chart-panel
 }
 $('clear-selection').onclick=()=>{selectedFirings.clear();renderHistory();};
 for(const id of ['show-sv','show-deviation','show-program','show-segments','show-events'])$(id).onchange=renderHistoryChart;
+$('repeat-firing').onclick=safe(async()=>{
+ const firing=details[0];
+ if(detailID===firing?.id&&canRepeatFiring(firing)&&canStartFiring())await prepareFiring(firing);
+});
 $('export-firing').onclick=safe(()=>download('firings/'+detailID+'/csv','coccion-'+detailID+'.csv'));
 $('firing-form').oninput=()=>{firingDirty=true;};
 $('firing-form').onsubmit=safe(async e=>{e.preventDefault();const id=detailID;await api('firings/'+id,{method:'PUT',body:{name:$('firing-name').value,notes:$('firing-notes').value}});pendingFiringDetails.delete(id);if(detailID===id)firingDirty=false;await loadHistory();if(detailID===id)await showFiring([id]);toast('Nombre y observaciones guardados.');});

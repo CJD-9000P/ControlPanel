@@ -243,6 +243,25 @@ async function runModeMemoryUITests(source) {
  await $('run').onclick();
  check($('control-curve').value==='sim'&&sent.operation==='run_library'&&sent.payload.memory===4,
  'La elección de la ventana se refleja en Control y continúa al arranque');
+ page='history';
+ const historic={id:'old-firing',name:'Hornada anterior',ended_at:'2026-12-01T10:00:00Z',snapshot:otherCurve};
+ detailID=historic.id;details=[historic];
+ await receiveState({...physical,memories:{2:physicalCurve,4:otherCurve}});
+ sent=null;
+ confirmAction=async(title,message)=>{
+  check(title==='Repetir Hornada anterior'&&message.includes('programa guardado'),'Pide confirmación con el origen');
+  return false;
+ };
+ await $('repeat-firing').onclick();
+ check(!sent,'Cancelar la repetición no envía ninguna orden');
+ confirmAction=async()=>true;
+ await $('repeat-firing').onclick();
+ check(sent.operation==='repeat_firing'&&sent.payload.firing_id===historic.id&&sent.payload.expected_program===otherCurve,
+ 'Repite la instantánea del historial y reutiliza su memoria');
+ const previousOrder=sent;
+ details=[{...historic,ended_at:null}];
+ await $('repeat-firing').onclick();
+ check(sent===previousOrder,'Una cocción abierta no se puede repetir');
  page='control';
  const firstPoll=request('/api/state?view=web');
  const retry=request('/api/state?view=web');

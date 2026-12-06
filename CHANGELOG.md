@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.62
+## 0.7.63
+
+- Mis cocciones permite volver a iniciar o programar una cocción cerrada con el programa guardado.
+- Actividad reciente registra la detección y descarga de versiones, la apertura y el cierre del panel y los accesos desde la app Android.
+
+## 0.7.62 — referencia histórica, sustituida
 
 - Actividad reciente inicia plegada y consulta los eventos al abrirse.
 

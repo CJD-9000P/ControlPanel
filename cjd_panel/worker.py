@@ -679,12 +679,20 @@ class Worker:
             self._offline(exc)
         return {'message': 'Simulador activado.' if mode=='simulator' else 'Modo físico seleccionado; consulta el estado de MODBUS.', 'state': self.snapshot()}
 
-    def _library_selection(self, data, memory):
+    def _start_program_selection(self, data, memory):
         if data.get('mode_generation') != self.generation:
             raise ValueError("Cambió la conexión. Vuelve a elegir la curva.")
-        selected = self.store.get_profile(data.get('profile_id'))
+        firing_id = data.get('firing_id')
+        if firing_id is not None:
+            if data.get('profile_id') is not None:
+                raise ValueError("Elige un solo origen para el programa.")
+            if self.completed_firing is not None:
+                raise ValueError("Confirma el fin de la cocción anterior antes de continuar.")
+            selected = self.store.repeatable_program(firing_id)
+        else:
+            selected = self.store.get_profile(data.get('profile_id'))
         if selected['segments'] != data.get('expected_program'):
-            raise ValueError("La curva de la biblioteca cambió. Vuelve a revisarla.")
+            raise ValueError("El programa elegido cambió. Vuelve a revisarlo.")
         if self.memories[memory] != data.get('expected_memory'):
             raise ValueError("La memoria de destino cambió. Vuelve a revisar su contenido.")
         return {"name": selected['name'], "segments": selected['segments']}
@@ -729,8 +737,11 @@ class Worker:
         return self.store.save_profile(body, data['id'], sync=sync)
 
     def _execute(self, operation, data, *, origin="app", deadline=None, guard=None, scheduled=None):
-        library_run = operation == 'run_library'
-        if library_run:
+        saved_program_run = operation in ('run_library', 'repeat_firing')
+        if saved_program_run:
+            historical = data.get('firing_id') is not None
+            if historical != (operation == 'repeat_firing'):
+                raise ValueError("El origen del programa no corresponde a la orden.")
             operation = 'run'
         if operation == 'prepare_update':
             launch = data.get('launch')
@@ -788,13 +799,14 @@ class Worker:
                 if self.state["state"] != 0:
                     raise ValueError("El programador debe estar PARADO para programar la próxima cocción.")
                 segments = self.memories[memory]
-                if not data.get('profile_id'):
+                use_saved_program = data.get('profile_id') is not None or data.get('firing_id') is not None
+                if not use_saved_program:
                     profile({"name": "Memoria", "segments": segments})
                 origin_key = self._schedule_origin()
                 source = 'Simulador' if origin_key[0] == 'simulator' else (origin_key[1] or 'USB')
                 current = {"memory": memory, "origin": origin_key, "source": source, "segments": segments}
-                if data.get('profile_id'):
-                    current['library'] = self._library_selection(data, memory)
+                if use_saved_program:
+                    current['library'] = self._start_program_selection(data, memory)
             start_at = when.astimezone(timezone.utc).isoformat()
             with self.lock:
                 self.scheduled = {**current, "id": uuid.uuid4().hex, "start_at": start_at, "timestamp": when.timestamp()}
@@ -820,7 +832,7 @@ class Worker:
             return self._poll()
         if operation == 'run' and 'memory' not in data:
             raise ValueError('Elige explícitamente la memoria que se va a iniciar.')
-        if operation == 'run' and data.get('profile_id') and not library_run:
+        if operation == 'run' and not saved_program_run and (data.get('profile_id') or data.get('firing_id')):
             raise ValueError('Carga el perfil en una memoria antes de iniciar; Cargar e Iniciar son acciones distintas.')
         self._poll()  # Conciliar cambios externos ANTES de atribuir una orden a la app.
         self.command_adapter_epoch = getattr(self.adapter,'epoch',0)
@@ -844,7 +856,7 @@ class Worker:
             if scheduled is not None and (self._schedule_origin() != scheduled["origin"]
                                           or self.memories[memory] != scheduled["segments"]):
                 raise ValueError("Cambió el programa de la memoria seleccionada.")
-            library = self._library_selection(data, memory) if library_run else (scheduled or {}).get('library')
+            library = self._start_program_selection(data, memory) if saved_program_run else (scheduled or {}).get('library')
             expected = None
             if library:
                 expected = scheduled['segments'] if scheduled else data.get('expected_memory')

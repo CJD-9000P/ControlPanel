@@ -46,7 +46,7 @@ class DownloadTests(unittest.TestCase):
 class UpdateWorkerTests(unittest.TestCase):
     def test_explicit_check_refreshes_cached_version_and_respects_idle(self):
         idle = False
-        worker = SimpleNamespace(snapshot=lambda **_: {'update_idle': idle})
+        worker = SimpleNamespace(snapshot=lambda **_: {'update_idle': idle}, store=Mock())
         updater = ProgramUpdater(None, None, 8080, worker)
         updater.version = '0.7.49'
         with patch('cjd_panel.updater.published_version', return_value='0.7.50') as published:
@@ -55,6 +55,21 @@ class UpdateWorkerTests(unittest.TestCase):
             idle = True
             self.assertEqual(updater.check_now(), {'version': '0.7.50', 'update_idle': True})
             published.assert_called_once()
+            worker.store.record_available_update.assert_called_once_with('0.7.50')
+
+    def test_detected_version_is_logged_once_even_after_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(Path(folder) / 'cjd.sqlite3')
+            worker = SimpleNamespace(snapshot=lambda **_: {'update_idle': False}, store=store)
+            try:
+                with patch('cjd_panel.updater.published_version', return_value='1.2.3'):
+                    for _ in range(2):
+                        ProgramUpdater(None, None, 8080, worker).check_now()
+                events = store.events()
+                self.assertEqual(len(events), 1)
+                self.assertEqual(events[0]['message'], 'Nueva versión del panel disponible: 1.2.3.')
+            finally:
+                store.close()
 
     def test_update_requires_idle_and_blocks_new_starts(self):
         with tempfile.TemporaryDirectory() as folder:
