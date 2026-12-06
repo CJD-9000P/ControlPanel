@@ -21,6 +21,7 @@
       <button id="stop" class="button danger" disabled>■ Parar</button>
     </div>
   </div>
+  <div id="scheduled-start" hidden><div class="schedule-info"><strong id="start-summary"></strong><span id="start-countdown"></span></div><button id="cancel-start" type="button" class="button schedule-action">Gestionar programación</button></div>
   <div class="oven-readings">
     <div class="oven-reading"><span>Temperatura real (PV)</span><strong><span id="pv">—</span><small> °C</small></strong></div>
     <div class="oven-reading"><span>Consigna (SV)</span><strong><span id="sv">—</span><small> °C</small></strong></div>
@@ -33,7 +34,6 @@
       </div>
     </div>
   </div>
-  <div id="scheduled-start" hidden><div class="schedule-info"><strong id="start-summary"></strong><span id="start-countdown"></span></div><button id="cancel-start" type="button" class="button schedule-action">Gestionar programación</button></div>
   <p id="inactive-schedules" class="helper" hidden></p>
   <div id="connection-error" class="inline-error" hidden></div>
 <div id="control-library"><label id="control-curve-label" for="control-curve">Curva de la biblioteca</label><select id="control-curve" aria-describedby="control-curve-help"><option value="">Selecciona una curva</option></select>

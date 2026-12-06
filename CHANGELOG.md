@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.59
+## 0.7.60
+
+- El aviso de inicio programado aparece entre el estado del horno y los recuadros de temperatura.
+
+## 0.7.59 — referencia histórica, sustituida
 
 - Tramo actual muestra un guion cuando la cocción está parada o finalizada.
 
