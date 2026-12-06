@@ -551,8 +551,7 @@ function renderProgram(){
  const points=curvePoints(segments),namedProfiles=matchingNames(matches(source));
  const programmedSteps=Math.max(0,points.length-1);
  const currentStep=confirmedStep&&rawStep<=programmedSteps;
- const shownStep=completed?programmedSteps:currentStep?rawStep:'—';
- stepLabel.textContent=state.online&&programmedSteps?`${shownStep} / ${programmedSteps}`:'—';
+ stepLabel.textContent=currentStep?`${rawStep} / ${programmedSteps}`:'—';
  $('program-title').textContent=preview?.name||(namedProfiles.length===1?namedProfiles[0]:'Programa del horno');
  $('program-metrics').innerHTML=metricPills(source);
  const programStatus=active?'programa activo':completed?'programa completado':observed

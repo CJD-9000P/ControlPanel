@@ -130,7 +130,9 @@ async function runModeMemoryUITests(source) {
   &&programmedRows.includes('data-control-step="9"'),'La tabla termina en el último tramo de la gráfica y conserva la numeración');
  state={...physical,step:20,completed_firing:{memory:4,program:shortProgram}};
  renderProgram();
- check($('step').textContent==='17 / 17','Finalizado conserva el total de la cocción y omite el registro final');
+ check($('step').textContent==='—','Una cocción finalizada carece de tramo activo');
+ state={...physical,step:2};renderProgram();
+ check($('step').textContent==='—','Parado ignora el último tramo leído incluso con una curva seleccionada');
  state=physical;renderProgram();
  check(startsAt('mini-sim',88),'La miniatura recalcula C01 con la PV del programador');
  check($('profile-list').innerHTML===savedLibrary,'La biblioteca común conserva sus curvas');
@@ -152,6 +154,7 @@ async function runModeMemoryUITests(source) {
  check(startsAt('mini-sim',25)&&$('mini-sim').innerHTML.includes('referencia'),'Un perfil ajeno no hereda la PV de la cocción activa');
  await receiveState({...running,state:2,pv:240,memories:{4:curve(200,780,42)}});
  check($('run').hidden&&$('pause').hidden&&!$('resume').hidden&&!$('stop').hidden,'En pausa solo muestra Reanudar y Parar');
+ check($('step').textContent==='1 / 1','Una pausa conserva el tramo activo');
  check(startsAt('mini-physical',88),'Una pausa y una lectura posterior no cambian la C01 registrada');
  await receiveState({...running,online:false});
  check($('pause').disabled&&$('stop').disabled,'Un corte bloquea los mandos visibles');

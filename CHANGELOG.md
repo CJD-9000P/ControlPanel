@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.58
+## 0.7.59
+
+- Tramo actual muestra un guion cuando la cocción está parada o finalizada.
+
+## 0.7.58 — referencia histórica, sustituida
 
 - El navegador pide un estado más ligero, recibe solo los eventos nuevos y reutiliza recursos estáticos y gráficas que no han cambiado.
 - Una consulta de estado que falla por un corte breve se reintenta una vez.
