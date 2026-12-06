@@ -86,6 +86,7 @@ function timeScale(maximum,{roundUp=false,exactEnd=false}={}){
  };
  return {max,ticks,format};
 }
+const compactChartHeight=200;
 function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[],bands=[],axis='minutos',scale=null,deviation=false,plotWidth=0,plotHeight=340}={}){
  let maxTime=-Infinity,maxRaw=-Infinity,minRaw=Infinity;
  for(const {points} of series)for(const point of points){
@@ -456,7 +457,7 @@ function renderLiveReadings(minutes,points){
  drawChart($('live-chart'),[
   {color:colors[0],points:historyPoints({points},r=>r.pv)},
   {color:colors[1],dashed:true,points:historyPoints({points},r=>r.sv)}
- ],{scale,axis:'Tiempo hasta ahora',plotWidth:chartContentWidth($('live-chart'))});
+ ],{scale,axis:'Tiempo hasta ahora',plotWidth:chartContentWidth($('live-chart')),plotHeight:compactChartHeight});
 }
 async function refreshLiveReadings(reset=false){
  if(reset)livePending=false;
@@ -575,7 +576,7 @@ function renderProgram(){
   }
   const chartKey=JSON.stringify([plotWidth,series]);
   if(chartKey!==lastProgramChart){
-   drawChart(chart,series,{plotWidth,plotHeight:200,axis:'minutos virtuales programados',empty:'Programa sin tramos con tiempo positivo.'});
+   drawChart(chart,series,{plotWidth,plotHeight:compactChartHeight,axis:'minutos virtuales programados',empty:'Programa sin tramos con tiempo positivo.'});
    lastProgramChart=chartKey;
   }
  };
@@ -787,7 +788,7 @@ function drawProfileCharts(){
   if(chart){
    const start=profilePreviewStart(p.segments);
    drawChart(chart,[{color:colors[0],points:curvePoints(previewSegments(p.segments,start.temperature)),nodes:true}],
-    {axis:start.label,plotWidth,plotHeight:200});
+    {axis:start.label,plotWidth,plotHeight:compactChartHeight});
   }
  }
 }

@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.60
+## 0.7.61
+
+- La gráfica de lecturas en tiempo real comparte la altura de la gráfica del programa del horno.
+
+## 0.7.60 — referencia histórica, sustituida
 
 - El aviso de inicio programado aparece entre el estado del horno y los recuadros de temperatura.
 
