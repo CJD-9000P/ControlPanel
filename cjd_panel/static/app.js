@@ -87,7 +87,15 @@ function timeScale(maximum,{roundUp=false,exactEnd=false}={}){
  return {max,ticks,format};
 }
 const compactChartHeight=200;
-function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[],bands=[],axis='minutos',scale=null,deviation=false,plotWidth=0,plotHeight=340}={}){
+function chartPointLabel(px,py,width,height,lines){
+ const boxWidth=116,boxHeight=36,gap=10;
+ const left=Math.max(2,px+gap+boxWidth<=width?px+gap:px-gap-boxWidth);
+ const top=Math.max(2,Math.min(height-boxHeight-20,py-boxHeight/2));
+ return `<g class="chart-point-label"><rect x="${left}" y="${top}" width="${boxWidth}" height="${boxHeight}" rx="6" fill="#151718" stroke="#76614d"/>`
+  +lines.map((label,i)=>`<text x="${left+8}" y="${top+14+i*14}" font-size="12" fill="#e8ecea">${escapeHTML(label)}</text>`).join('')
+  +'</g>';
+}
+function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[],bands=[],axis='minutos',scale=null,deviation=false,plotWidth=0,plotHeight=340,pointLabel=null}={}){
  let maxTime=-Infinity,maxRaw=-Infinity,minRaw=Infinity;
  for(const {points} of series)for(const point of points){
   if(!point.every(Number.isFinite))continue;
@@ -111,6 +119,7 @@ function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[
  for(const s of series){let runs=[],run=[];for(const p of s.points){if(p.every(Number.isFinite))run.push(p);else if(run.length){runs.push(run);run=[];}}if(run.length)runs.push(run);
  for(const points of runs){if(s.nodes)svg+=points.map((p,i)=>`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="${s.color}" stroke="#151718" stroke-width="1.5"><title>${i===0?'Inicio C01':'Fin del tramo '+i} · ${fmt(p[0])} min · ${fmt(p[1])} °C</title></circle>`).join('');svg+=`<polyline fill="none" stroke="${s.color}" stroke-width="${s.width||2.5}" stroke-linecap="round" stroke-linejoin="round" ${s.dotted?'stroke-dasharray="2 5"':s.dashed?'stroke-dasharray="7 4"':''} points="${points.map(p=>`${x(p[0]).toFixed(2)},${y(p[1]).toFixed(2)}`).join(' ')}"/>`;if(points.length===1||s.dot){const p=points.at(-1);svg+=`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="${s.dot?5:2.5}" fill="${s.dot||s.color}"/>`;}}
  }
+ if(pointLabel)svg+=chartPointLabel(x(pointLabel.point[0]),y(pointLabel.point[1]),W,H,pointLabel.lines);
  svg+=`<text x="${W-R}" y="${H-2}" text-anchor="end" font-size="10" fill="#82978a">${escapeHTML(axis)}</text></svg>`;target.innerHTML=svg;
 }
 const previewReference=25;
@@ -491,6 +500,7 @@ function renderSegmentTime(){
   progress.value=0;
   display.hidden=true;
   progress.setAttribute('aria-valuetext','Sin tramo activo');
+  renderEnlargedProgramStatus();
   return;
  }
  // El registro del programador aporta minutos enteros. Los segundos se estiman
@@ -511,6 +521,7 @@ function renderSegmentTime(){
  display.hidden=total<=0;
  caption.textContent=`${fmt(percent,0)} %`;
  progress.setAttribute('aria-valuetext',total>0?caption.textContent:'Sin duración programada');
+ renderEnlargedProgramStatus();
 }
 function segmentDuration(seconds){
  if(seconds>0&&seconds<1)return '<1 s';
@@ -533,14 +544,22 @@ function renderProgram(){
  const source=completion?.program??(running?state.active_program:null)??preview?.segments??memoryProgram;
  const rawStep=state.step;
  const confirmedStep=active&&Number.isInteger(rawStep)&&rawStep>=1&&rawStep<=19;
- const stepLabel=$('step');
+ const stepLabel=$('step'),chart=$('program-chart');
+ const expandable=active&&!!source&&source.slice(0,19).some(segment=>segment.minutes>0);
+ chart.setAttribute('aria-disabled',String(!expandable));
+ chart.setAttribute('tabindex',expandable?'0':'-1');
+ if(!running&&!completion&&enlargedChart==='program-chart')chartDialog.close();
  $('program-card').dataset.empty=String(!source);
  if(!source){
   stepLabel.textContent=confirmedStep?rawStep:'—';
   $('program-title').textContent='Programa del horno';
   $('program-metrics').innerHTML='';
   $('program-summary').textContent=running||scheduled?'Esperando el programa del horno.':'Selecciona una curva para revisar su programa.';
-  if(lastProgramChart){$('program-chart').innerHTML='';lastProgramChart='';}
+  if(lastProgramChart){chart.innerHTML='';lastProgramChart='';}
+  delete chartPlots['program-chart'];
+  if(enlargedChart==='program-chart'&&chartDialog.open){
+   drawChart(viewingChart,[],{empty:'Esperando el programa del horno.'});
+  }
   $('control-segments').innerHTML='';
   $('segment-target').textContent='Sin programa';
   $('progress-method').textContent='';
@@ -560,31 +579,35 @@ function renderProgram(){
   ?'último recorrido observado':`vista previa · ${previewStartLabel()}`;
  $('program-summary').textContent=programStatus;
  let fraction=0;
- if(active&&rawStep>=1&&rawStep<=19){const start=source[rawStep-1].temperature,end=source[rawStep].temperature,t=source[rawStep-1].minutes;fraction=end!==start?(state.sv-start)/(end-start):t>0?state.minutes/t:0;fraction=Math.max(0,Math.min(1,fraction));
+ if(currentStep){const start=source[rawStep-1].temperature,end=source[rawStep].temperature,t=source[rawStep-1].minutes;fraction=end!==start?(state.sv-start)/(end-start):t>0?state.minutes/t:0;fraction=Math.max(0,Math.min(1,fraction));
   if(journey.active!==state.active_firing||journey.memory!==memory)journey={memory,step:rawStep,fraction,active:state.active_firing};else journey={...journey,step:rawStep,fraction};
  }
- const chart=$('program-chart');
  const plotWidth=chartContentWidth(chart);
  const confirmed=journey;
  const drawProgress=fraction=>{
   const series=[{color:'#b46d68',points,nodes:true}];
+  let pointLabel=null;
   if(completed&&points.length>1){
    series.push({color:colors[0],points,dot:colors[0],width:3});
-  }else if(active&&confirmed.memory===memory&&confirmed.step>0&&points.length>1){
+  }else if(currentStep&&confirmed.memory===memory&&points.length>1){
    const i=Math.min(points.length-2,confirmed.step-1),from=points[i],to=points[i+1];
    const dot=[from[0]+(to[0]-from[0])*fraction,from[1]+(to[1]-from[1])*fraction];
    series.push({color:colors[0],points:[...points.slice(0,i+1),dot],dot:colors[1],width:3});
+   pointLabel={point:dot,lines:[`PV ${fmt(state.pv)} °C`,`SV ${fmt(state.sv)} °C`]};
   }
+  const options={axis:'minutos virtuales programados',empty:'Programa sin tramos con tiempo positivo.'};
+  chartPlots['program-chart']={series,options:{...options,pointLabel}};
+  if(enlargedChart==='program-chart')renderEnlargedChart();
   const chartKey=JSON.stringify([plotWidth,series]);
   if(chartKey!==lastProgramChart){
-   drawChart(chart,series,{plotWidth,plotHeight:compactChartHeight,axis:'minutos virtuales programados',empty:'Programa sin tramos con tiempo positivo.'});
+   drawChart(chart,series,{...options,plotWidth,plotHeight:compactChartHeight});
    lastProgramChart=chartKey;
   }
  };
  const animate=state.mode==='simulator'&&active&&state.state===1&&page==='control'
   &&!$('program-chart-panel').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches
   &&previous.active===confirmed.active&&previous.memory===memory
-  &&previous.step===confirmed.step&&confirmed.fraction>previous.fraction;
+  &&currentStep&&previous.step===confirmed.step&&confirmed.fraction>previous.fraction;
  if(animate){
   const started=performance.now();
   const frame=now=>{
@@ -969,7 +992,7 @@ function historyPoints(f,value){
  }
  return points;
 }
-const historyPlots={};
+const chartPlots={};
 function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];let observedEnd=0,programEnd=0;const key=[];
  for(const [i,f] of details.entries()){
  const origin=new Date(f.started_at),color=colors[i],minute=stamp=>(new Date(stamp)-origin)/60000;
@@ -989,20 +1012,20 @@ function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];
  const inProgress=details.some(f=>!f.ended_at);
  const observedScale=timeScale(observedEnd,{roundUp:inProgress,exactEnd:!inProgress});
  const historyScale=programEnd>observedScale.max?timeScale(programEnd,{exactEnd:!inProgress}):observedScale;
- historyPlots['history-chart']={series,options:{markers,bands,scale:historyScale,axis:'Tiempo desde el inicio'}};
- historyPlots['deviation-chart']={series:deviations,options:{bands,scale:observedScale,
+ chartPlots['history-chart']={series,options:{markers,bands,scale:historyScale,axis:'Tiempo desde el inicio'}};
+ chartPlots['deviation-chart']={series:deviations,options:{bands,scale:observedScale,
   deviation:true,axis:'Tiempo registrado desde el inicio'}};
  $('deviation-panel').hidden=!$('show-deviation').checked;
  for(const id of ['history-chart','deviation-chart']){
-  const chart=$(id),plot=historyPlots[id];
+  const chart=$(id),plot=chartPlots[id];
   if(id==='deviation-chart'&&$('deviation-panel').hidden)continue;
   drawChart(chart,plot.series,{...plot.options,plotWidth:chartContentWidth(chart),plotHeight:220});
  }
  const legend=details.map((f,i)=>`<span class="series-${i}">${i+1}. ${escapeHTML(f.name)}${!f.snapshot.length?' · sin programa guardado':''}</span>`).join('');$('history-legend').innerHTML=legend;$('deviation-legend').innerHTML=legend;
- if(enlargedHistoryPlot)renderEnlargedHistoryChart();
+ if(enlargedChart&&enlargedChart!=='program-chart')renderEnlargedChart();
  $('history-marker-key').innerHTML=key.length?'<summary>Inicios observados de tramo ('+key.length+')</summary><p class="helper">Cada marca indica cuándo se vio comenzar un tramo, contando desde el inicio de la cocción. Las duraciones de cada tramo están en la tabla.</p><div class="segment-key">'+key.join('')+'</div>':'';
 }
-let enlargedHistoryPlot=null,chartWasFullscreen=false;
+let enlargedChart=null,chartWasFullscreen=false;
 let zoom=1,chartLeft=0,chartTop=0,chartSize=[],chartGesture=null;
 const chartPointers=new Map();
 const viewingChart=$('firing-chart-viewport'),chartDialog=$('firing-chart-dialog');
@@ -1018,26 +1041,42 @@ function setChartView(scale,left,top){
  viewingChart.querySelector('svg')?.setAttribute('viewBox',
   `${chartLeft} ${chartTop} ${visibleWidth} ${visibleHeight}`);
 }
-function renderEnlargedHistoryChart(){
- if(!enlargedHistoryPlot||!chartDialog.open)return;
- const plot=historyPlots[enlargedHistoryPlot],width=viewingChart.clientWidth,height=viewingChart.clientHeight;
- if(!width||!height)return;
+function renderEnlargedProgramStatus(){
+ if(enlargedChart!=='program-chart'||!chartDialog.open)return;
+ $('firing-chart-step').textContent=$('step').textContent;
+ $('firing-chart-state').className=$('programmer-state').className;
+ $('firing-chart-state-label').textContent=$('state-text').textContent;
+ $('firing-chart-time').textContent=$('segment-time').textContent;
+ const progress=$('firing-chart-progress');
+ progress.hidden=$('segment-progress-display').hidden;
+ progress.value=$('segment-progress').value;
+}
+function renderEnlargedChart(){
+ if(!enlargedChart||!chartDialog.open)return;
+ const plot=chartPlots[enlargedChart],width=viewingChart.clientWidth,height=viewingChart.clientHeight;
+ if(!plot||!width||!height)return;
  if(chartSize[0]!==width||chartSize[1]!==height){
   chartPointers.clear();chartGesture=null;
   chartSize=[width,height];zoom=1;chartLeft=chartTop=0;
  }
- $('firing-chart-legend').innerHTML=$(plot.options.deviation?'deviation-legend':'history-legend').innerHTML;
+ const live=enlargedChart==='program-chart';
+ if(!live)$('firing-chart-legend').innerHTML=$(plot.options.deviation?'deviation-legend':'history-legend').innerHTML;
  drawChart(viewingChart,plot.series,{...plot.options,plotWidth:width,plotHeight:Math.max(height,100)});
  setChartView(zoom,chartLeft,chartTop);
 }
-function openHistoryChart(id){
- if(chartDialog.open||!historyPlots[id]||!$(id).querySelector('svg'))return;
- enlargedHistoryPlot=id;
- $('firing-chart-title').textContent=id==='history-chart'?'Temperatura de la cocción':'Desviación PV − SV';
+function openEnlargedChart(id){
+ const chart=$(id),live=id==='program-chart';
+ if(chartDialog.open||!chartPlots[id]||!chart.querySelector('svg')
+  ||(live&&chart.getAttribute('aria-disabled')!=='false'))return;
+ enlargedChart=id;
+ $('firing-chart-title').textContent=live?'Programa del horno':id==='history-chart'?'Temperatura de la cocción':'Desviación PV − SV';
+ $('firing-chart-live').hidden=!live;
+ $('firing-chart-legend').hidden=live;
  chartDialog.showModal();
- renderEnlargedHistoryChart();
- if(document.fullscreenEnabled&&window.matchMedia?.('(pointer:coarse)').matches){
-  fullscreenChart.requestFullscreen()?.catch(()=>{});
+ renderEnlargedProgramStatus();
+ renderEnlargedChart();
+ if(document.fullscreenEnabled&&(live||window.matchMedia?.('(pointer:coarse)').matches)){
+  fullscreenChart.requestFullscreen?.()?.catch(()=>{});
  }
 }
 function chartPoint(){
@@ -1071,7 +1110,7 @@ $('reset-firing-chart').onclick=()=>{setChartView(1,0,0);resetChartGesture();};
 $('close-firing-chart').onclick=()=>chartDialog.close();
 chartDialog.addEventListener('close',()=>{
  if(document.fullscreenElement===fullscreenChart)document.exitFullscreen().catch(()=>{});
- chartWasFullscreen=false;enlargedHistoryPlot=null;
+ chartWasFullscreen=false;enlargedChart=null;
  chartPointers.clear();chartGesture=null;chartSize=[];
  viewingChart.innerHTML='';
 });
@@ -1079,11 +1118,11 @@ window.addEventListener('fullscreenchange',()=>{
  if(document.fullscreenElement===fullscreenChart)chartWasFullscreen=true;
  else if(chartWasFullscreen&&chartDialog.open)chartDialog.close();
 });
-new ResizeObserver(renderEnlargedHistoryChart).observe(viewingChart);
-for(const id of ['history-chart','deviation-chart']){
- $(id).onclick=()=>openHistoryChart(id);
+new ResizeObserver(renderEnlargedChart).observe(viewingChart);
+for(const id of ['history-chart','deviation-chart','program-chart']){
+ $(id).onclick=()=>openEnlargedChart(id);
  $(id).onkeydown=event=>{
-  if(event.key==='Enter'||event.key===' '){event.preventDefault();openHistoryChart(id);}
+  if(event.key==='Enter'||event.key===' '){event.preventDefault();openEnlargedChart(id);}
  };
 }
 function seriesHeading(f,i){return `<span class="series-heading series-${i}">${escapeHTML(f.name)}</span>`;}

@@ -51,7 +51,7 @@
     <p class="helper" id="progress-method"></p>
     <div class="tool-buttons"><button id="toggle-program-chart" class="button secondary" aria-controls="program-chart-panel" aria-expanded="true">Ocultar gráfica</button><button id="toggle-program-table" class="button secondary" aria-controls="program-table" aria-expanded="true">Ocultar tabla</button></div>
   </div>
-  <div id="program-chart-panel"><div id="program-chart" class="chart chart-mini"></div><div class="legend"><span class="legend-green">Recorrido observado</span><span class="legend-orange">Avance</span><span>Programa pendiente</span></div></div>
+  <div id="program-chart-panel"><div id="program-chart" class="chart chart-mini" role="button" tabindex="-1" aria-disabled="true" aria-label="Ampliar gráfica del programa del horno"></div><div class="legend"><span class="legend-green">Recorrido observado</span><span class="legend-orange">Avance</span><span>Programa pendiente</span></div></div>
 </div>
 <div id="program-table"><h3>Tramos · solo lectura</h3><div class="control-segment-table"><table><thead><tr><th scope="col">Tramo</th><th scope="col">Tª inicial</th><th scope="col">Programada</th><th scope="col">Real</th><th scope="col">Tª final</th></tr></thead><tbody id="control-segments"></tbody></table></div><p class="helper">Duración real observada en marcha, sin pausas ni periodos sin lectura confirmada.</p></div></article>
 <details id="live-readings" class="card"><summary>Lecturas en tiempo real · PV y SV</summary>
@@ -150,6 +150,14 @@
 </dialog>
 <dialog id="firing-chart-dialog" aria-labelledby="firing-chart-title">
   <div id="firing-chart-fullscreen">
+    <div id="firing-chart-live" hidden>
+      <div><span>Tramo actual</span><strong id="firing-chart-step">—</strong></div>
+      <div id="firing-chart-state" class="state-metric"><strong id="firing-chart-state-label">—</strong></div>
+      <div class="firing-chart-timer">
+        <span>Tiempo del tramo</span><strong id="firing-chart-time">—</strong>
+        <progress id="firing-chart-progress" max="100" value="0" aria-label="Progreso del tiempo del tramo" hidden></progress>
+      </div>
+    </div>
     <header class="firing-chart-toolbar">
       <h2 id="firing-chart-title"></h2>
       <button id="reset-firing-chart" type="button" class="button secondary">Ajustar</button>

@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.63
+## 0.7.64
+
+- La gráfica del programa del horno se abre a pantalla completa durante una cocción con su tramo, estado, tiempo y temperaturas en directo.
+
+## 0.7.63 — referencia histórica, sustituida
 
 - Mis cocciones permite volver a iniciar o programar una cocción cerrada con el programa guardado.
 - Actividad reciente registra la detección y descarga de versiones, la apertura y el cierre del panel y los accesos desde la app Android.

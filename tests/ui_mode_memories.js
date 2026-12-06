@@ -3,12 +3,17 @@
 async function runModeMemoryUITests(source) {
  const elements=new Map();
  const listeners=new Map();
+ const svgViews=new Map();
  function element(id){
   if(!elements.has(id))elements.set(id,{
-   value:'',hidden:id==='editor-view',open:false,innerHTML:'',textContent:'',dataset:{},
+   id,value:'',hidden:id==='editor-view',open:false,innerHTML:'',textContent:'',dataset:{},
    clientWidth:id==='program-chart'||id.startsWith('mini-')?320:0,
-   parentElement:{},classList:{toggle(){}},add(){},replaceChildren(...options){this.options=options;this.value=options[0]?.value??'';},addEventListener(){},setAttribute(){},
-   querySelector(selector){return selector==='.chart-mini'?element('mini-sim'):null;},querySelectorAll(){return [];},
+   parentElement:{},attributes:{},classList:{toggle(){}},add(){},replaceChildren(...options){this.options=options;this.value=options[0]?.value??'';},addEventListener(){},setAttribute(name,value){this.attributes[name]=value;},getAttribute(name){return this.attributes[name];},
+   querySelector(selector){
+    if(selector==='.chart-mini')return element('mini-sim');
+    if(selector==='svg'&&this.innerHTML.includes('<svg'))return {setAttribute:(name,value)=>svgViews.set(id,value)};
+    return null;
+   },querySelectorAll(){return [];},
    showModal(){this.open=true;},close(value){this.open=false;this.returnValue=value;}
   });
   return elements.get(id);
@@ -152,15 +157,36 @@ async function runModeMemoryUITests(source) {
  check(startsAt('program-chart',88)&&!startsAt('program-chart',89),'La cocción activa mantiene la C01 registrada');
  check(startsAt('mini-physical',88)&&$('mini-physical').innerHTML.includes('C01 registrada'),'La biblioteca muestra la C01 guardada en la sesión');
  check(startsAt('mini-sim',25)&&$('mini-sim').innerHTML.includes('referencia'),'Un perfil ajeno no hereda la PV de la cocción activa');
+ const viewer=$('firing-chart-viewport');
+ viewer.clientWidth=360;viewer.clientHeight=600;
+ await receiveState({...running,minutes:3});
+ $('program-chart').onclick();
+ check($('firing-chart-dialog').open&&!$('firing-chart-live').hidden,'La gráfica activa se amplía con los indicadores en directo');
+ check($('firing-chart-step').textContent==='1 / 1'&&$('firing-chart-state-label').textContent==='FUNCIONANDO',
+  'El visor refleja el tramo y estado del horno');
+ check($('firing-chart-time').textContent.startsWith('3:00 / 42')&&!$('firing-chart-progress').hidden,
+  'El visor reutiliza el reloj y el progreso del tramo');
+ check(viewer.innerHTML.includes('PV 89 °C')&&viewer.innerHTML.includes('SV 130 °C'),
+  'Junto al punto se muestran PV y SV');
+ setChartView(2,20,25);
+ await receiveState({...running,minutes:4,pv:99,sv:140});
+ check(viewer.innerHTML.includes('PV 99 °C')&&viewer.innerHTML.includes('SV 140 °C')
+  &&$('firing-chart-time').textContent.startsWith('4:00'),
+  'El punto y el reloj se actualizan con una nueva lectura');
+ check(svgViews.get(viewer.id)==='20 25 180 300','Una lectura conserva el zoom y el desplazamiento');
  await receiveState({...running,state:2,pv:240,memories:{4:curve(200,780,42)}});
  check($('run').hidden&&$('pause').hidden&&!$('resume').hidden&&!$('stop').hidden,'En pausa solo muestra Reanudar y Parar');
  check($('step').textContent==='1 / 1','Una pausa conserva el tramo activo');
+ check($('firing-chart-state-label').textContent==='PAUSADO','El visor refleja la pausa');
  check(startsAt('mini-physical',88),'Una pausa y una lectura posterior no cambian la C01 registrada');
  await receiveState({...running,online:false});
  check($('pause').disabled&&$('stop').disabled,'Un corte bloquea los mandos visibles');
  check(startsAt('program-chart',88)&&!startsAt('program-chart',25),'Un corte durante la cocción conserva la C01 observada');
+ check($('firing-chart-state-label').textContent==='SIN COMUNICACIÓN'&&!viewer.innerHTML.includes('chart-point-label'),
+  'Sin conexión se retira la etiqueta de lectura y se informa del estado');
  check(startsAt('mini-physical',88),'Mis curvas conserva la C01 registrada durante un corte');
  await receiveState(physical);
+ check(!$('firing-chart-dialog').open,'Al parar se cierra la vista en directo');
  check(startsAt('mini-sim',88),'En reposo la biblioteca vuelve a mostrar la vista previa con PV');
 
  const staleUSB=request('/api/state?view=web');
@@ -196,7 +222,10 @@ async function runModeMemoryUITests(source) {
  check($('start-countdown').textContent==='Faltan 1 min','Cuenta atrás sin cero horas');
  const completion={id:'ensayo',memory:4,program:physicalCurve};
  await receiveState(running);
+ $('program-chart').onclick();
  await receiveState({...physical,step:20,completed_memory:4,completed_firing:completion});
+ check($('firing-chart-dialog').open&&$('firing-chart-state-label').textContent==='FINALIZADO'
+  &&$('firing-chart-step').textContent==='—','Una finalización mantiene el gráfico completo con el estado final');
  check($('state-text').textContent==='FINALIZADO'&&$('run').textContent==='OK'&&!$('run').disabled,'Fin confirmado con botón OK');
  check($('program-chart').innerHTML.includes('stroke="#11a77c"')&&rowClasses.get('segment-completed'),'Gráfica y tramo en verde');
  request('/api/commands').resolve({state:physical,message:'Fin de cocción confirmado.'});
@@ -276,7 +305,7 @@ async function runModeMemoryUITests(source) {
  pendingEvents.resolve([]);
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  const stubs={
-  document,window,sessionStorage,fetch,request,calls,rowClasses,
+  document,window,sessionStorage,fetch,request,calls,rowClasses,svgViews,performance:{now:()=>0},
   windowPointer:(type,target)=>listeners.get(type)?.({target}),
   AbortController:class{constructor(){this.signal={};}abort(){}},
   ResizeObserver:class{observe(){}},
