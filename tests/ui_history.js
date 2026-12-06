@@ -36,11 +36,8 @@ async function runHistoryUITests(source) {
  check($('history-marker-key').innerHTML.includes('1 s'),'tiempo completo del tramo breve');
  check(historyPoints(f,r=>r.pv).some(p=>Number.isNaN(p[0])),'corte en huecos');
  check($('history-segments').innerHTML.includes('<td>10 min</td>')&&$('history-segments').innerHTML.includes('61 min 7 s'),'El observado se expresa en minutos y segundos');
- const savedProgram=$('snapshot-table').innerHTML;
- check(savedProgram.includes('<th scope="col">Tª inicial</th>')&&savedProgram.includes('<th scope="col">Tª final</th>')
-  &&savedProgram.includes('<td>1</td><td>20 °C</td><td>10 min</td><td>40 °C</td>')
-  &&(savedProgram.split('<tbody>')[1]?.match(/<tr>/g)||[]).length===3,
-  'El programa utilizado muestra temperaturas de inicio y final, y omite filas vacías al final');
+ check($('history-segments').innerHTML.includes('<td>3</td><td>60 → 80 °C</td><td>10 min</td><td>—</td>'),
+  'Los tramos programados conservan sus temperaturas y su duración aunque no tengan lecturas');
  check($('history-segments').innerHTML.includes('Media firmada PV − SV: -2'),'desviación firmada');
  $('show-program').checked=false;renderHistoryChart();
  check(domain()($('history-chart'))===domain()($('deviation-chart')),'escala compartida sin programa');

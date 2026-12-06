@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.65
+## 0.7.66
+
+- El detalle de Mis cocciones reúne el programa y las lecturas observadas en una sola tabla de tramos.
+
+## 0.7.65 — referencia histórica, sustituida
 
 - Mis cocciones expresa el tiempo observado en minutos y segundos y muestra el programa guardado como tramos con temperaturas inicial y final.
 - Si el navegador pierde el acceso al servidor, los indicadores MQTT y Modbus aparecen en gris hasta confirmar su estado.

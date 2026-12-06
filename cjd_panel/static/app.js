@@ -1222,13 +1222,6 @@ function canRepeatFiring(firing){
 function canStartFiring(){
  return !busy&&state.online&&state.state===0&&!state.scheduled_start&&!state.completed_firing;
 }
-function savedProgramTable(segments){
- const steps=Math.max(0,curvePoints(segments).length-1);
- if(!steps)return '';
- const rows=segments.slice(0,steps).map((start,i)=>
-  `<tr><td>${i+1}</td><td>${fmt(start.temperature)} °C</td><td>${fmt(start.minutes)} min</td><td>${fmt(segments[i+1].temperature)} °C</td></tr>`).join('');
- return '<table><thead><tr><th scope="col">Tramo</th><th scope="col">Tª inicial</th><th scope="col">Programada</th><th scope="col">Tª final</th></tr></thead><tbody>'+rows+'</tbody></table>';
-}
 function renderFiringDetail(updateForms=true){
  const f=details[0];if(!f)return;
  $('repeat-firing').hidden=!detailID||!canRepeatFiring(f);
@@ -1240,9 +1233,6 @@ function renderFiringDetail(updateForms=true){
   `ID ${f.id.slice(0,10)}`,f.memory?`Memoria ${f.memory}`:null,`${f.samples} lecturas`
  ].filter(Boolean).join(' · ')).join(' | ');
  renderHistoryChart();renderStatistics();if(updateForms)renderFiringPhotos();$('history-snapshot').textContent=(detailID?(f.snapshot.length?'Programa guardado: C01 inicial conservada.':'Cocción importada desde CSV.'):'Cada cocción comienza en su propio inicio.')+' La desviación se ajusta al tiempo registrado. PV usa línea continua, SV a rayas y el programa teórico punteado. Las franjas azules indican pausas registradas y las grises indican huecos de comunicación.';
- const programTable=detailID?savedProgramTable(f.snapshot):'';
- $('snapshot-detail').hidden=!programTable;
- $('snapshot-table').innerHTML=programTable;
  if(detailID){if(updateForms){$('firing-name').value=f.name;$('firing-notes').value=f.notes||'';}$('delete-firing').disabled=!f.ended_at;}
  renderEvents($('history-events'),details.flatMap(f=>f.events.map(e=>({...e,message:details.length>1?f.name+': '+e.message:e.message}))).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)),10000);
  $('detail-update-status').textContent=details.some(f=>!f.ended_at)?'Cocción abierta · actualización automática de lecturas y eventos':'Cocción cerrada';
