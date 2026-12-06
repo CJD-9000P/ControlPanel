@@ -303,6 +303,19 @@ async function runModeMemoryUITests(source) {
  await receiveState({...physical,pv:91});
  check(state.pv===91,'El estado sigue actualizándose con la actividad pendiente');
  pendingEvents.resolve([]);
+ const broken=request('/api/state?view=web'),brokenRetry=request('/api/state?view=web');
+ const brokenPoll=refresh({events:false});
+ broken.reject(new TypeError('conexión interrumpida'));
+ brokenRetry.reject(new TypeError('conexión interrumpida'));
+ await brokenPoll;
+ check($('connection').className==='connection unknown'&&$('mqtt-connection').className==='connection unknown'
+  &&$('run').disabled,'Un fallo HTTP deja ambos indicadores sin confirmar y bloquea los mandos');
+ await receiveState({...physical,online:false,communication_status:'offline',mqtt:{enabled:true,connected:true,subscribed:true}});
+ check($('connection').className==='connection offline'&&$('mqtt-connection').className==='connection online',
+  'Una pérdida Modbus confirmada se muestra independientemente de MQTT');
+ await receiveState({...physical,mqtt:{enabled:true,connected:true,subscribed:true}});
+ check($('connection').className==='connection online'&&$('mqtt-connection').className==='connection online',
+  'Los indicadores se recuperan con una lectura válida');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  const stubs={
   document,window,sessionStorage,fetch,request,calls,rowClasses,svgViews,performance:{now:()=>0},

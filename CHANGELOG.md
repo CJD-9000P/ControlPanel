@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.64
+## 0.7.65
+
+- Mis cocciones expresa el tiempo observado en minutos y segundos y muestra el programa guardado como tramos con temperaturas inicial y final.
+- Si el navegador pierde el acceso al servidor, los indicadores MQTT y Modbus aparecen en gris hasta confirmar su estado.
+
+## 0.7.64 — referencia histórica, sustituida
 
 - La gráfica del programa del horno se abre a pantalla completa durante una cocción con su tramo, estado, tiempo y temperaturas en directo.
 

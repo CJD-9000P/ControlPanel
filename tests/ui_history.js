@@ -35,7 +35,12 @@ async function runHistoryUITests(source) {
  check($('history-chart').innerHTML.includes('PAUSA observada'),'sombreado por estado');
  check($('history-marker-key').innerHTML.includes('1 s'),'tiempo completo del tramo breve');
  check(historyPoints(f,r=>r.pv).some(p=>Number.isNaN(p[0])),'corte en huecos');
- check($('history-segments').innerHTML.includes('<td>10 min</td>')&&$('history-segments').innerHTML.includes('61,12 min'),'Programado y observado se expresan en minutos');
+ check($('history-segments').innerHTML.includes('<td>10 min</td>')&&$('history-segments').innerHTML.includes('61 min 7 s'),'El observado se expresa en minutos y segundos');
+ const savedProgram=$('snapshot-table').innerHTML;
+ check(savedProgram.includes('<th scope="col">Tª inicial</th>')&&savedProgram.includes('<th scope="col">Tª final</th>')
+  &&savedProgram.includes('<td>1</td><td>20 °C</td><td>10 min</td><td>40 °C</td>')
+  &&(savedProgram.split('<tbody>')[1]?.match(/<tr>/g)||[]).length===3,
+  'El programa utilizado muestra temperaturas de inicio y final, y omite filas vacías al final');
  check($('history-segments').innerHTML.includes('Media firmada PV − SV: -2'),'desviación firmada');
  $('show-program').checked=false;renderHistoryChart();
  check(domain()($('history-chart'))===domain()($('deviation-chart')),'escala compartida sin programa');
@@ -64,7 +69,7 @@ async function runHistoryUITests(source) {
  check(!$('history-chart').innerHTML.includes('>T1<'),'ocultar segmentos');
  check(!$('history-chart').innerHTML.includes('PAUSA observada'),'ocultar pausa con eventos');
  details=[f,{...f,id:'f2',name:'Segunda',statistics:{...stats,continuity_percent:90}}];renderStatistics();
- check($('history-segments').innerHTML.includes('61,12 min'),'La comparación también muestra minutos');
+ check($('history-segments').innerHTML.includes('61 min 7 s'),'La comparación también muestra minutos y segundos');
  check($('history-statistics').innerHTML.includes('width="90"'),'continuidad absoluta 0–100');
  check($('history-statistics').innerHTML.includes('Δ +10 puntos porcentuales'),'diferencias respecto a primera');
  check(!$('history-statistics').innerHTML.includes('style='),'estilos compatibles con CSP');

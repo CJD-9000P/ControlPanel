@@ -315,14 +315,15 @@ async function respondConnectionPrompt(action){
 }
 function renderState(){
  const online=!!state.online;
+ const unconfirmed=state.server_unavailable||typeof state.online!=='boolean';
  const mqtt=state.mqtt||{},mqttLabel=$('mqtt-connection');
- const mqttOnline=!state.server_unavailable&&mqtt.connected&&mqtt.subscribed;
- const mqttPending=!state.server_unavailable&&mqtt.connected&&!mqtt.subscribed;
+ const mqttOnline=!unconfirmed&&mqtt.connected&&mqtt.subscribed;
+ const mqttPending=!unconfirmed&&mqtt.connected&&!mqtt.subscribed;
  mqttLabel.hidden=false;
- mqttLabel.textContent=!mqtt.enabled?'MQTT · Desactivado':state.server_unavailable?'MQTT · Desconocido':mqttOnline?'MQTT · Conectado':mqttPending?'MQTT · Conectando':'MQTT · Desconectado';
- mqttLabel.className='connection '+(mqttOnline?'online':mqttPending||!mqtt.enabled?'pending':'offline');
+ mqttLabel.textContent=unconfirmed?'MQTT · Sin confirmar':!mqtt.enabled?'MQTT · Desactivado':mqttOnline?'MQTT · Conectado':mqttPending?'MQTT · Conectando':'MQTT · Desconectado';
+ mqttLabel.className='connection '+(unconfirmed?'unknown':mqttOnline?'online':mqttPending||!mqtt.enabled?'pending':'offline');
  mqttLabel.title=mqtt.error||'Ver estado de la conexión MQTT con Home Assistant';
- $('mqtt-detail-status').textContent=!mqtt.enabled?'MQTT está desactivado.':state.server_unavailable?'No se puede confirmar la conexión: el servidor local no responde.':mqttOnline?'Conexión y suscripciones MQTT confirmadas.':mqtt.error||'Esperando conexión y suscripciones MQTT.';
+ $('mqtt-detail-status').textContent=unconfirmed?'El navegador no ha podido confirmar el estado de MQTT.':!mqtt.enabled?'MQTT está desactivado.':mqttOnline?'Conexión y suscripciones MQTT confirmadas.':mqtt.error||'Esperando conexión y suscripciones MQTT.';
  $('mqtt-detail-broker').textContent=mqtt.enabled?`${mqtt.host}:${mqtt.port}`:'—';
  $('mqtt-detail-prefix').textContent=mqtt.topic_prefix||'—';
  $('mqtt-detail-pending').textContent=state.server_unavailable?'Sin confirmar':Number.isInteger(mqtt.history_pending)?String(mqtt.history_pending):'—';
@@ -342,8 +343,8 @@ function renderState(){
  }
  const physical=state.mode==='physical';
  document.querySelector('.topbar').classList.toggle('simulator-mode',state.mode==='simulator');
- $('connection').textContent=online?'MODBUS · Conectado':state.server_unavailable?'MODBUS · Desconocido':state.communication_status==='connecting'?'MODBUS · Conectando':'MODBUS · Desconectado';
- $('connection').className='connection '+(online?'online':state.communication_status==='connecting'?'pending':'offline');
+ $('connection').textContent=unconfirmed?'MODBUS · Sin confirmar':online?'MODBUS · Conectado':state.communication_status==='connecting'?'MODBUS · Conectando':'MODBUS · Desconectado';
+ $('connection').className='connection '+(unconfirmed?'unknown':online?'online':state.communication_status==='connecting'?'pending':'offline');
  $('connection').title=physical?(state.port||''):'Adaptador del simulador';
  const connectionMode=$('connection-mode');
  const selectedPort=physical?state.port:null;
@@ -1126,7 +1127,7 @@ for(const id of ['history-chart','deviation-chart','program-chart']){
  };
 }
 function seriesHeading(f,i){return `<span class="series-heading series-${i}">${escapeHTML(f.name)}</span>`;}
-function observedCell(f,number){const groups=f.statistics.segments.filter(s=>s.step===number);return groups.length?groups.map(s=>`<div class="segment-observation"><strong>${Number.isFinite(s.observed_seconds)?fmt(s.observed_seconds/60,2)+' min':'—'}</strong><small>Memoria ${s.memory||'desconocida'} · |PV − SV| ${fmt(s.mean_abs_deviation)} °C</small><small>${s.samples} muestras · PV ${fmt(s.pv_min)}–${fmt(s.pv_max)} °C</small><small>Media firmada PV − SV: ${fmt(s.mean_deviation)} °C</small></div>`).join(''):'—';}
+function observedCell(f,number){const groups=f.statistics.segments.filter(s=>s.step===number);return groups.length?groups.map(s=>`<div class="segment-observation"><strong>${Number.isFinite(s.observed_seconds)?escapeHTML(segmentDuration(s.observed_seconds)):'—'}</strong><small>Memoria ${s.memory||'desconocida'} · |PV − SV| ${fmt(s.mean_abs_deviation)} °C</small><small>${s.samples} muestras · PV ${fmt(s.pv_min)}–${fmt(s.pv_max)} °C</small><small>Media firmada PV − SV: ${fmt(s.mean_deviation)} °C</small></div>`).join(''):'—';}
 function renderStatistics(){
  const metricRows=[['Máxima PV','pv_max',v=>fmt(v)+' °C'],['Duración entre lecturas','duration_seconds',duration],['Desviación media |PV − SV|','mean_abs_deviation',v=>fmt(v)+' °C'],['Continuidad temporal (intervalos ≤ 5 s)','continuity_percent',v=>fmt(v)+' %']];
  if(details.length===1){const f=details[0],s=f.statistics;$('history-statistics').innerHTML='<div class="statistics">'+metricRows.map(([label,key,format])=>`<div class="stat"><small>${label}</small><strong>${format(s[key])}</strong></div>`).join('')+'</div>'+`<p class="helper">${s.gaps} huecos mayores de 5 s · ${s.duplicate_or_reversed} intervalos con fechas repetidas o inversas. Los indicadores usan todas las lecturas.</p>`;
@@ -1221,6 +1222,13 @@ function canRepeatFiring(firing){
 function canStartFiring(){
  return !busy&&state.online&&state.state===0&&!state.scheduled_start&&!state.completed_firing;
 }
+function savedProgramTable(segments){
+ const steps=Math.max(0,curvePoints(segments).length-1);
+ if(!steps)return '';
+ const rows=segments.slice(0,steps).map((start,i)=>
+  `<tr><td>${i+1}</td><td>${fmt(start.temperature)} °C</td><td>${fmt(start.minutes)} min</td><td>${fmt(segments[i+1].temperature)} °C</td></tr>`).join('');
+ return '<table><thead><tr><th scope="col">Tramo</th><th scope="col">Tª inicial</th><th scope="col">Programada</th><th scope="col">Tª final</th></tr></thead><tbody>'+rows+'</tbody></table>';
+}
 function renderFiringDetail(updateForms=true){
  const f=details[0];if(!f)return;
  $('repeat-firing').hidden=!detailID||!canRepeatFiring(f);
@@ -1232,7 +1240,9 @@ function renderFiringDetail(updateForms=true){
   `ID ${f.id.slice(0,10)}`,f.memory?`Memoria ${f.memory}`:null,`${f.samples} lecturas`
  ].filter(Boolean).join(' · ')).join(' | ');
  renderHistoryChart();renderStatistics();if(updateForms)renderFiringPhotos();$('history-snapshot').textContent=(detailID?(f.snapshot.length?'Programa guardado: C01 inicial conservada.':'Cocción importada desde CSV.'):'Cada cocción comienza en su propio inicio.')+' La desviación se ajusta al tiempo registrado. PV usa línea continua, SV a rayas y el programa teórico punteado. Las franjas azules indican pausas registradas y las grises indican huecos de comunicación.';
- $('snapshot-detail').hidden=!detailID||!f.snapshot.length;$('snapshot-table').innerHTML=detailID?'<table><thead><tr><th>Punto</th><th>°C</th><th>Minutos</th></tr></thead><tbody>'+f.snapshot.map((s,i)=>`<tr><td>C${i+1}</td><td>${s.temperature}</td><td>${s.minutes}</td></tr>`).join('')+'</tbody></table>':'';
+ const programTable=detailID?savedProgramTable(f.snapshot):'';
+ $('snapshot-detail').hidden=!programTable;
+ $('snapshot-table').innerHTML=programTable;
  if(detailID){if(updateForms){$('firing-name').value=f.name;$('firing-notes').value=f.notes||'';}$('delete-firing').disabled=!f.ended_at;}
  renderEvents($('history-events'),details.flatMap(f=>f.events.map(e=>({...e,message:details.length>1?f.name+': '+e.message:e.message}))).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)),10000);
  $('detail-update-status').textContent=details.some(f=>!f.ended_at)?'Cocción abierta · actualización automática de lecturas y eventos':'Cocción cerrada';

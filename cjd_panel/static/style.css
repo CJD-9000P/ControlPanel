@@ -37,6 +37,8 @@
 .connection-statuses .connection{justify-content:center;text-align:center;font-size:10px;font-weight:700;border-radius:11px;gap:5px;padding:7px 8px;border:1px solid transparent;color:var(--ink)}
 .connection-statuses .connection.online{background:rgba(41,188,108,.18);border-color:rgba(41,188,108,.50);color:var(--ink)}
 .connection-statuses .connection.online:before{background:#29bc6c}.connection-statuses .connection.offline{background:rgba(195,64,64,.14);border-color:rgba(195,64,64,.40);color:var(--ink)}.connection-statuses .connection.offline:before{background:#cc4242}
+.connection-statuses .connection.unknown{background:var(--raised);border-color:var(--line);color:var(--muted)}
+.connection-statuses .connection.unknown:before{background:var(--muted)}
 .connection-selector{display:flex;align-items:center;gap:5px;margin:0;min-height:44px;font-size:11px;white-space:nowrap}
 .connection-selector select{width:auto;border-radius:11px;padding:8px;min-height:44px}.connection-selector:has(select:disabled){color:var(--muted)}
 
