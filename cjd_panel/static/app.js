@@ -1462,7 +1462,15 @@ $('delete-selected').onclick=safe(async()=>{
  if(!await confirmAction(`Eliminar ${ids.length} cocciones seleccionadas`,`Se eliminarán sus lecturas, eventos y observaciones.${firingDirty?' Se perderán las observaciones sin guardar.':''}`))return;
  let deleted=0;try{for(const id of ids){await api('firings/'+id,{method:'DELETE'});selectedFirings.delete(id);deleted++;if(details.some(f=>f.id===id)){details=[];detailID=null;firingDirty=false;$('history-detail').hidden=true;}}}catch(e){throw Error(`Eliminadas ${deleted} de ${ids.length}. ${e.message}`);}finally{await loadHistory();}toast(`Eliminadas ${deleted} cocciones.`);
 });
-for(const [button,target,label] of [['toggle-program-chart','program-chart-panel','gráfica'],['toggle-program-table','program-table','tabla'],['toggle-activity','activity-content','actividad reciente']])$(button).onclick=()=>{const el=$(target);el.hidden=!el.hidden;$(button).textContent=(el.hidden?'Mostrar ':'Ocultar ')+label;$(button).setAttribute('aria-expanded',String(!el.hidden));};
+for(const [button,target,label] of [['toggle-program-chart','program-chart-panel','gráfica'],['toggle-program-table','program-table','tabla'],['toggle-activity','activity-content','actividad reciente']]){
+ $(button).onclick=()=>{
+  const el=$(target);
+  el.hidden=!el.hidden;
+  $(button).textContent=(el.hidden?'Mostrar ':'Ocultar ')+label;
+  $(button).setAttribute('aria-expanded',String(!el.hidden));
+  if(target==='activity-content'&&!el.hidden)void refreshActivity();
+ };
+}
 $('clear-selection').onclick=()=>{selectedFirings.clear();renderHistory();};
 for(const id of ['show-sv','show-deviation','show-program','show-segments','show-events'])$(id).onchange=renderHistoryChart;
 $('export-firing').onclick=safe(()=>download('firings/'+detailID+'/csv','coccion-'+detailID+'.csv'));

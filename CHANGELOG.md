@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.61
+## 0.7.62
+
+- Actividad reciente inicia plegada y consulta los eventos al abrirse.
+
+## 0.7.61 — referencia histórica, sustituida
 
 - La gráfica de lecturas en tiempo real comparte la altura de la gráfica del programa del horno.
 
