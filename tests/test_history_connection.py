@@ -16,7 +16,7 @@ class HistoryTimelineTest(unittest.TestCase):
     def rows(self, count=4001):
         base = datetime(2026, 11, 15, tzinfo=timezone.utc)
         return [dict(id=i, timestamp=(base+timedelta(seconds=i)).isoformat(),
-                     pv=90, sv=100, memory=1, step=1, state=1) for i in range(count)]
+                     pv=90, sv=100, memory=1, step=1, state=1, minutes=i//60) for i in range(count)]
 
     def test_first_and_brief_segments_survive_reduction(self):
         rows = self.rows()
@@ -82,9 +82,9 @@ class HistoryTimelineTest(unittest.TestCase):
         origin = datetime.fromisoformat(rows[0]['timestamp']) - timedelta(seconds=2)
         points, timeline = chart_data(rows, reduced=True, origin=origin)
         self.assertLessEqual(len(points), CHART_POINTS + 2 * CHART_MARKS + 1)
-        self.assertEqual(points[0], [2, 90, 100, 0])
-        self.assertEqual(points[-1], [6062, 90, 100, 1])
-        by_second = {seconds: (pv, sv, group) for seconds, pv, sv, group in points}
+        self.assertEqual(points[0], [2, 90, 100, 0, 0])
+        self.assertEqual(points[-1], [6062, 90, 100, 1, 100])
+        by_second = {seconds: (pv, sv, group) for seconds, pv, sv, group, _ in points}
         for i, (pv, sv) in enumerate(extremes, start=4):
             self.assertEqual(by_second[i], (pv, sv, 0))
         self.assertEqual(by_second[2501][2], 0)

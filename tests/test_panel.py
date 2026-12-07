@@ -568,13 +568,13 @@ class PanelTest(unittest.TestCase):
 
     def test_compact_chart_caches_closed_data_and_keeps_metadata_current(self):
         header = ','.join(CSV_FIELDS)
-        source = f'{header}\n2026-11-15T00:00:00+00:00,25,30,1,1,0,1\n2026-11-15T00:00:01+00:00,27,32,1,1,0,1\n'
+        source = f'{header}\n2026-11-15T00:00:00+00:00,25,30,1,1,0,1\n2026-11-15T00:00:01+00:00,27,32,1,1,7,1\n'
         ident = self.request('firings/import', 'POST', source)['json']['id']
         path = 'firings/' + ident
         query = {'QUERY_STRING': 'view=chart'}
         with patch('cjd_panel.store.summarize', wraps=summarize) as calculate:
             first = self.request(path, headers=query)['json']
-            self.assertEqual(first['points'], [[0, 25, 30, 0], [1, 27, 32, 0]])
+            self.assertEqual(first['points'], [[0, 25, 30, 0, 0], [1, 27, 32, 0, 7]])
             self.assertNotIn('readings', first)
             self.assertEqual(first['statistics']['samples'], 2)
             self.request(path, 'PUT', {'name': 'Curva recuperada', 'notes': 'Observaciones'})
@@ -596,11 +596,11 @@ class PanelTest(unittest.TestCase):
         stamp = self.request(path, headers=query)['json']['started_at']
         state = {'timestamp': stamp, 'pv': 25, 'sv': 30, 'state': 1, 'step': 1, 'minutes': 0, 'memory': 1}
         self.store.record(ident, state)
-        self.assertEqual(self.request(path, headers=query)['json']['points'], [[0, 25, 30, 0]])
+        self.assertEqual(self.request(path, headers=query)['json']['points'], [[0, 25, 30, 0, 0]])
         next_stamp = (datetime.fromisoformat(stamp) + timedelta(seconds=1)).isoformat()
         self.store.record(ident, {**state, 'timestamp': next_stamp, 'pv': 26})
         updated = self.request(path, headers=query)['json']
-        self.assertEqual(updated['points'], [[0, 25, 30, 0], [1, 26, 30, 0]])
+        self.assertEqual(updated['points'], [[0, 25, 30, 0, 0], [1, 26, 30, 0, 0]])
         self.assertEqual(updated['statistics']['samples'], 2)
 
     def test_unknown_command_writes_nothing(self):

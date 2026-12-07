@@ -1068,7 +1068,7 @@ function nearestHistoryReading(readings,seconds){
 }
 function historyCursorData(f){
  const origin=Date.parse(f.started_at);
- const readings=(f.points??(f.readings||[]).map(r=>[(Date.parse(r.timestamp)-origin)/1000,r.pv,r.sv]))
+ const readings=(f.points??(f.readings||[]).map(r=>[(Date.parse(r.timestamp)-origin)/1000,r.pv,r.sv,r.plot_group,r.minutes]))
   .filter(([seconds,pv])=>Number.isFinite(seconds)&&seconds>=0&&Number.isFinite(pv))
   .sort((a,b)=>a[0]-b[0]);
  const starts=(f.timeline?.segments||[]).map(r=>[(Date.parse(r.timestamp)-origin)/1000,r.step])
@@ -1083,7 +1083,7 @@ function historyCursorSegment(cursor,seconds){
 function renderHistoryCursor(seconds){
  const cursor=historyCursor,overlay=viewingChart.querySelector('.history-cursor');
  if(!cursor||!overlay)return;
- const [time,pv,sv]=nearestHistoryReading(cursor.readings,seconds);
+ const [time,pv,sv,,minutes]=nearestHistoryReading(cursor.readings,seconds);
  const {x,y,width,height,bottom}=cursor.geometry;
  const px=x(time/60),py=y(pv),segment=historyCursorSegment(cursor,time);
  cursor.seconds=time;
@@ -1096,6 +1096,7 @@ function renderHistoryCursor(seconds){
  $('firing-chart-history-step').textContent=segment.step;
  $('firing-chart-history-time').textContent=elapsedLabel(time);
  $('firing-chart-history-segment-time').textContent=segment.elapsed;
+ $('firing-chart-history-cjd').textContent=Number.isFinite(minutes)?fmt(minutes)+' min':'—';
 }
 function moveHistoryCursor(event){
  const svg=viewingChart.querySelector('svg'),matrix=svg?.getScreenCTM();

@@ -37,12 +37,18 @@ async function runHistoryUITests(source) {
  chartDialog.open=true;enlargedChart='history-chart';
  renderEnlargedChart();
  check(!$('firing-chart-history').hidden&&overlay.innerHTML.includes('PV · 20 °C'),'La gráfica ampliada muestra el cursor sobre la primera lectura');
+ check($('firing-chart-history-cjd').textContent==='—','Los puntos antiguos sin contador muestran un guion');
+ details=[{...f,points:[[0,20,20,0,0],[60,40,45,1,7]]}];
+ renderHistoryChart();
+ check($('firing-chart-history-cjd').textContent==='0 min','El contador CJD de cero minutos es válido');
  const cursorMove={pointerId:1,pointerType:'touch',clientX:42,clientY:100,target:{}};
  viewport.onpointerdown(cursorMove);
  viewport.onpointermove({...cursorMove,clientX:110});
  viewport.onpointerup(cursorMove);
  check(overlay.innerHTML.includes('PV · 40 °C')&&overlay.innerHTML.includes('SV · 45 °C'),'El dedo mueve el punto a una lectura registrada');
  check($('firing-chart-history-step').textContent==='2 / 3'&&$('firing-chart-history-segment-time').textContent==='59 s','Usa el inicio observado del tramo para el tiempo transcurrido');
+ check($('firing-chart-history-cjd').textContent==='7 min','Muestra el contador CJD de la misma lectura, separado del reloj');
+ details=[f];
  renderEnlargedChart();
  check(historyCursor.seconds===60,'El cursor conserva su tiempo cuando se vuelve a dibujar la gráfica');
  const mouse={...cursorMove,pointerType:'mouse',button:0};

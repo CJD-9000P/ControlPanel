@@ -140,7 +140,10 @@ def chart_data(rows, reduced=False, *, origin=None):
         indices.add(len(rows)-1)
     indices = sorted(indices)
     if origin is not None:
-        readings = [[offsets[i], rows[i]['pv'], rows[i]['sv'], groups[i]] for i in indices]
+        readings = [
+            [offsets[i], rows[i]['pv'], rows[i]['sv'], groups[i], rows[i]['minutes']]
+            for i in indices
+        ]
     else:
         readings = [{**rows[i], 'plot_group': groups[i]} for i in indices]
     return readings, {

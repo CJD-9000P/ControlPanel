@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.67
+## 0.7.68
+
+- La gráfica ampliada del historial distingue el tiempo del tramo según el reloj del servidor del contador CJD registrado en la lectura seleccionada.
+
+## 0.7.67 — referencia histórica, sustituida
 
 - La gráfica ampliada de una cocción permite recorrer con el dedo o el ratón las lecturas dibujadas y consultar PV, SV y el tramo observado.
 
