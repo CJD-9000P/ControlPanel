@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.66
+## 0.7.67
+
+- La gráfica ampliada de una cocción permite recorrer con el dedo o el ratón las lecturas dibujadas y consultar PV, SV y el tramo observado.
+
+## 0.7.66 — referencia histórica, sustituida
 
 - El detalle de Mis cocciones reúne el programa y las lecturas observadas en una sola tabla de tramos.
 

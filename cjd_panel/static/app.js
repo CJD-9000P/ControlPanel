@@ -95,7 +95,7 @@ function chartPointLabel(px,py,width,height,lines){
   +lines.map((label,i)=>`<text x="${left+8}" y="${top+14+i*14}" font-size="12" fill="#e8ecea">${escapeHTML(label)}</text>`).join('')
   +'</g>';
 }
-function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[],bands=[],axis='minutos',scale=null,deviation=false,plotWidth=0,plotHeight=340,pointLabel=null}={}){
+function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[],bands=[],axis='minutos',scale=null,deviation=false,plotWidth=0,plotHeight=340,pointLabel=null,cursor=false}={}){
  let maxTime=-Infinity,maxRaw=-Infinity,minRaw=Infinity;
  for(const {points} of series)for(const point of points){
   if(!point.every(Number.isFinite))continue;
@@ -119,8 +119,10 @@ function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[
  for(const s of series){let runs=[],run=[];for(const p of s.points){if(p.every(Number.isFinite))run.push(p);else if(run.length){runs.push(run);run=[];}}if(run.length)runs.push(run);
  for(const points of runs){if(s.nodes)svg+=points.map((p,i)=>`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="${s.color}" stroke="#151718" stroke-width="1.5"><title>${i===0?'Inicio C01':'Fin del tramo '+i} · ${fmt(p[0])} min · ${fmt(p[1])} °C</title></circle>`).join('');svg+=`<polyline fill="none" stroke="${s.color}" stroke-width="${s.width||2.5}" stroke-linecap="round" stroke-linejoin="round" ${s.dotted?'stroke-dasharray="2 5"':s.dashed?'stroke-dasharray="7 4"':''} points="${points.map(p=>`${x(p[0]).toFixed(2)},${y(p[1]).toFixed(2)}`).join(' ')}"/>`;if(points.length===1||s.dot){const p=points.at(-1);svg+=`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="${s.dot?5:2.5}" fill="${s.dot||s.color}"/>`;}}
  }
+ if(cursor)svg+='<g class="history-cursor"></g>';
  if(pointLabel)svg+=chartPointLabel(x(pointLabel.point[0]),y(pointLabel.point[1]),W,H,pointLabel.lines);
  svg+=`<text x="${W-R}" y="${H-2}" text-anchor="end" font-size="10" fill="#82978a">${escapeHTML(axis)}</text></svg>`;target.innerHTML=svg;
+ return {x,y,width:W,height:H,left:L,right:W-R,bottom:H-B,maxX};
 }
 const previewReference=25;
 function confirmedPV(){return state.online&&Number.isFinite(state.pv)?state.pv:null;}
@@ -1041,6 +1043,7 @@ function setChartView(scale,left,top){
  chartTop=Math.max(0,Math.min(height-visibleHeight,top));
  viewingChart.querySelector('svg')?.setAttribute('viewBox',
   `${chartLeft} ${chartTop} ${visibleWidth} ${visibleHeight}`);
+ if(historyCursor)renderHistoryCursor(historyCursor.seconds);
 }
 function renderEnlargedProgramStatus(){
  if(enlargedChart!=='program-chart'||!chartDialog.open)return;
@@ -1052,6 +1055,57 @@ function renderEnlargedProgramStatus(){
  progress.hidden=$('segment-progress-display').hidden;
  progress.value=$('segment-progress').value;
 }
+let historyCursor=null;
+function nearestHistoryReading(readings,seconds){
+ let low=0,high=readings.length-1;
+ while(low<high){
+  const middle=Math.floor((low+high)/2);
+  if(readings[middle][0]<seconds)low=middle+1;
+  else high=middle;
+ }
+ if(low>0&&seconds-readings[low-1][0]<=readings[low][0]-seconds)return readings[low-1];
+ return readings[low];
+}
+function historyCursorData(f){
+ const origin=Date.parse(f.started_at);
+ const readings=(f.points??(f.readings||[]).map(r=>[(Date.parse(r.timestamp)-origin)/1000,r.pv,r.sv]))
+  .filter(([seconds,pv])=>Number.isFinite(seconds)&&seconds>=0&&Number.isFinite(pv))
+  .sort((a,b)=>a[0]-b[0]);
+ const starts=(f.timeline?.segments||[]).map(r=>[(Date.parse(r.timestamp)-origin)/1000,r.step])
+  .filter(([seconds])=>Number.isFinite(seconds)).sort((a,b)=>a[0]-b[0]);
+ return {readings,starts,total:curvePoints(f.snapshot).length-1};
+}
+function historyCursorSegment(cursor,seconds){
+ const start=cursor.starts.findLast(([at])=>at<=seconds);
+ return start?{step:cursor.total>0?`${start[1]} / ${cursor.total}`:String(start[1]),elapsed:elapsedLabel(seconds-start[0])}
+  :{step:'—',elapsed:'—'};
+}
+function renderHistoryCursor(seconds){
+ const cursor=historyCursor,overlay=viewingChart.querySelector('.history-cursor');
+ if(!cursor||!overlay)return;
+ const [time,pv,sv]=nearestHistoryReading(cursor.readings,seconds);
+ const {x,y,width,height,bottom}=cursor.geometry;
+ const px=x(time/60),py=y(pv),segment=historyCursorSegment(cursor,time);
+ cursor.seconds=time;
+ const visibleX=(px-chartLeft)*zoom,visibleY=(py-chartTop)*zoom;
+ const visible=visibleX>=0&&visibleX<=width&&visibleY>=0&&visibleY<=height;
+ overlay.innerHTML=`<line x1="${px}" y1="${py}" x2="${px}" y2="${bottom}" stroke="#ff9d20" stroke-dasharray="4 4" vector-effect="non-scaling-stroke" opacity=".75"/>`
+  + (visible?`<g transform="translate(${chartLeft} ${chartTop}) scale(${1/zoom})">`
+  +chartPointLabel(visibleX,visibleY,width,height,[`PV · ${fmt(pv)} °C`,Number.isFinite(sv)?`SV · ${fmt(sv)} °C`:'SV · —'])
+  +`<circle cx="${visibleX}" cy="${visibleY}" r="6" fill="#ff9d20" stroke="#151718" stroke-width="2"/><circle data-history-handle cx="${visibleX}" cy="${visibleY}" r="20" fill="transparent"/></g>`:'');
+ $('firing-chart-history-step').textContent=segment.step;
+ $('firing-chart-history-time').textContent=elapsedLabel(time);
+ $('firing-chart-history-segment-time').textContent=segment.elapsed;
+}
+function moveHistoryCursor(event){
+ const svg=viewingChart.querySelector('svg'),matrix=svg?.getScreenCTM();
+ if(!historyCursor||!matrix)return;
+ const position=svg.createSVGPoint();
+ position.x=event.clientX;position.y=event.clientY;
+ const px=position.matrixTransform(matrix.inverse()).x;
+ const {left,right,maxX}=historyCursor.geometry;
+ renderHistoryCursor((px-left)/(right-left)*maxX*60);
+}
 function renderEnlargedChart(){
  if(!enlargedChart||!chartDialog.open)return;
  const plot=chartPlots[enlargedChart],width=viewingChart.clientWidth,height=viewingChart.clientHeight;
@@ -1062,7 +1116,13 @@ function renderEnlargedChart(){
  }
  const live=enlargedChart==='program-chart';
  if(!live)$('firing-chart-legend').innerHTML=$(plot.options.deviation?'deviation-legend':'history-legend').innerHTML;
- drawChart(viewingChart,plot.series,{...plot.options,plotWidth:width,plotHeight:Math.max(height,100)});
+ const firing=enlargedChart==='history-chart'&&details.length===1?details[0]:null;
+ const data=firing?historyCursorData(firing):null;
+ const cursor=!!data?.readings.length;
+ const geometry=drawChart(viewingChart,plot.series,{...plot.options,plotWidth:width,plotHeight:Math.max(height,100),cursor});
+ const seconds=historyCursor?.id===firing?.id?historyCursor?.seconds:undefined;
+ historyCursor=cursor?{...data,geometry,id:firing.id,seconds:seconds??data.readings[0][0]}:null;
+ $('firing-chart-history').hidden=!cursor;
  setChartView(zoom,chartLeft,chartTop);
 }
 function openEnlargedChart(id){
@@ -1096,10 +1156,15 @@ viewingChart.onpointerdown=event=>{
  chartPointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
  viewingChart.setPointerCapture(event.pointerId);
  resetChartGesture();
+ if(historyCursor&&chartPointers.size===1&&(zoom===1||event.target.hasAttribute?.('data-history-handle'))){
+  chartGesture.scrub=true;
+  moveHistoryCursor(event);
+ }
 };
 viewingChart.onpointermove=event=>{
  if(!chartGesture||!chartPointers.has(event.pointerId))return;
  chartPointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+ if(chartGesture.scrub){moveHistoryCursor(event);return;}
  const point=chartPoint(),start=chartGesture;
  const scale=Math.max(1,Math.min(8,start.zoom*(start.distance?point.distance/start.distance:1)));
  setChartView(scale,start.left+start.x/start.zoom-point.x/scale,start.top+start.y/start.zoom-point.y/scale);
@@ -1111,7 +1176,8 @@ $('reset-firing-chart').onclick=()=>{setChartView(1,0,0);resetChartGesture();};
 $('close-firing-chart').onclick=()=>chartDialog.close();
 chartDialog.addEventListener('close',()=>{
  if(document.fullscreenElement===fullscreenChart)document.exitFullscreen().catch(()=>{});
- chartWasFullscreen=false;enlargedChart=null;
+ chartWasFullscreen=false;enlargedChart=null;historyCursor=null;
+ $('firing-chart-history').hidden=true;
  chartPointers.clear();chartGesture=null;chartSize=[];
  viewingChart.innerHTML='';
 });

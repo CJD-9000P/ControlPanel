@@ -403,6 +403,14 @@ footer > a {
 #firing-chart-live > div {min-width:0}
 #firing-chart-live span {display:block;color:var(--muted);font-size:11px}
 #firing-chart-live > div > strong {display:block;font-variant-numeric:tabular-nums}
+#firing-chart-history {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;
+  padding:6px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;
+}
+#firing-chart-history span {display:block;color:var(--muted);font-size:11px}
+#firing-chart-history > div:nth-child(2) {text-align:center}
+#firing-chart-history > div:last-child {text-align:right}
+[data-history-handle] {cursor:ew-resize}
 #firing-chart-state {justify-self:center;text-align:center;overflow-wrap:anywhere}
 .firing-chart-timer {justify-self:end;text-align:right;overflow-wrap:anywhere}
 #firing-chart-time {font-size:clamp(12px,3vw,16px)}
