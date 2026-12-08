@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.70
+## 0.7.71
+
+- Actividad reciente registra los accesos desde el navegador por Tailscale una vez por sesión, con el nombre del dispositivo y su IP si están disponibles.
+
+## 0.7.70 — referencia histórica, sustituida
 
 - Actividad reciente registra el nombre y la IP de Tailscale en accesos Android. La entrada local PROXY v2 es opcional para instalaciones que usan el reenvío TCP de Tailscale Serve.
 

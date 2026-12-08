@@ -700,13 +700,27 @@ async function refreshActivity(){
  }catch(e){if(!activity.length)$('events').textContent='No se pudo actualizar la actividad: '+e.message;}
  finally{activityPending=false;}
 }
-let reportedAndroidAccess=false,nextAndroidAccessAttempt=0;
-function reportAndroidAccess(){
- if(reportedAndroidAccess||!window.cjdAndroidSession||performance.now()<nextAndroidAccessAttempt)return;
- reportedAndroidAccess=true;
- nextAndroidAccessAttempt=performance.now()+30000;
- void api('access/android',{method:'POST',body:{session:window.cjdAndroidSession}}).catch(()=>{
-  reportedAndroidAccess=false;
+let reportedPanelAccess=false,nextPanelAccessAttempt=0;
+function browserAccessSession(){
+ let session=sessionStorage.getItem('cjd-browser-session');
+ if(!session){
+  const bytes=window.crypto?.getRandomValues(new Uint8Array(16));
+  if(!bytes)return null;
+  session=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  sessionStorage.setItem('cjd-browser-session',session);
+ }
+ return session;
+}
+function reportPanelAccess(){
+ if(reportedPanelAccess)return;
+ const androidSession=window.cjdAndroidSession;
+ if((!androidSession&&!state.tailscale_client)||performance.now()<nextPanelAccessAttempt)return;
+ const session=androidSession||browserAccessSession();
+ if(!session)return;
+ reportedPanelAccess=true;
+ nextPanelAccessAttempt=performance.now()+30000;
+ void api(androidSession?'access/android':'access/browser',{method:'POST',body:{session}}).catch(()=>{
+  reportedPanelAccess=false;
  });
 }
 const webStatePath='state?view=web';
@@ -726,7 +740,7 @@ async function refresh({events=true}={}){
  if(request!==stateRequest)return;
  state=next;
  renderState();
- reportAndroidAccess();
+ reportPanelAccess();
  void safe(maybeReviewMemorySync)();
  void safe(maybeOfferUpdate)();
  if(events)void refreshActivity();

@@ -499,6 +499,25 @@ class PanelTest(unittest.TestCase):
         accesses = [event['message'] for event in self.store.events() if event['kind']=='android_access']
         self.assertEqual(accesses, ['Acceso desde la app Android.', 'Acceso desde la app Android · dodo-phone (100.72.33.44).'])
 
+    def test_browser_access_records_only_tailscale_sessions(self):
+        path = 'access/browser'
+        normal = {'REMOTE_ADDR': '127.0.0.1', 'HTTP_X_FORWARDED_FOR': '100.72.33.44'}
+        forwarded = {**normal, 'cjd.tailscale_peer': '100.72.33.44'}
+        self.assertFalse(self.request('state', headers={**normal, 'QUERY_STRING': 'view=web'})['json']['tailscale_client'])
+        self.assertTrue(self.request('state', headers={**forwarded, 'QUERY_STRING': 'view=web'})['json']['tailscale_client'])
+        self.assertFalse(self.request(path, 'POST', {'session': 'a' * 32}, normal)['json']['registered'])
+        with patch('cjd_panel.server.subprocess.check_output',
+                   return_value=b'{"Node":{"Name":"portatil.example.ts.net."}}') as whois:
+            for _ in range(2):
+                response = self.request(path, 'POST', {'session': 'a' * 32}, forwarded)
+                self.assertTrue(response['json']['registered'])
+            whois.assert_called_once()
+        with patch('cjd_panel.server.subprocess.check_output', side_effect=OSError):
+            self.request(path, 'POST', {'session': 'b' * 32}, {'REMOTE_ADDR': '100.72.33.45'})
+        accesses = [event['message'] for event in self.store.events() if event['kind'] == 'browser_access']
+        self.assertEqual(accesses, ['Acceso desde navegador · 100.72.33.45.',
+                                    'Acceso desde navegador · portatil (100.72.33.44).'])
+
     def test_android_access_from_proxy_uses_the_forwarded_socket_address(self):
         server = Mock(base_environ={
             'SERVER_NAME': 'localhost', 'SERVER_PORT': '8082', 'SCRIPT_NAME': '',

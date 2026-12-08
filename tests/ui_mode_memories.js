@@ -30,7 +30,8 @@ async function runModeMemoryUITests(source) {
   }
  };
  const window={addEventListener(type,listener){listeners.set(type,listener);}};
- const sessionStorage={getItem:()=>''};
+ const stored=new Map();
+ const sessionStorage={getItem:key=>stored.get(key)||'',setItem:(key,value)=>stored.set(key,value)};
  const calls=[];
  const responses=[];
  function request(path){
@@ -39,8 +40,10 @@ async function runModeMemoryUITests(source) {
   responses.push({path,body});
   return {resolve:resolveResponse,reject:rejectResponse};
  }
- async function fetch(path){
+ const accessBodies=[];
+ async function fetch(path,options){
   calls.push(path);
+  if(path.startsWith('/api/access/'))accessBodies.push(JSON.parse(options.body));
   const response=responses.shift();
   if(!response||response.path!==path)throw Error('Petición inesperada: '+path);
   const data=await response.body;
@@ -316,9 +319,25 @@ async function runModeMemoryUITests(source) {
  await receiveState({...physical,mqtt:{enabled:true,connected:true,subscribed:true}});
  check($('connection').className==='connection online'&&$('mqtt-connection').className==='connection online',
   'Los indicadores se recuperan con una lectura válida');
+ check(!calls.some(path=>path.startsWith('/api/access/')),'Una conexión local del navegador no genera accesos');
+ window.crypto={getRandomValues:bytes=>bytes.fill(10)};
+ request('/api/state?view=web').resolve({...physical,tailscale_client:true});
+ request('/api/access/browser').resolve({registered:true});
+ await refresh({events:false});
+ await receiveState({...physical,tailscale_client:true});
+ check(calls.filter(path=>path==='/api/access/browser').length===1,'El refresco no duplica el acceso web');
+ check(accessBodies[0].session===sessionStorage.getItem('cjd-browser-session')&&accessBodies[0].session.length===32,
+  'El navegador conserva el identificador de sesión aunque se recargue la página');
+ reportedPanelAccess=false;nextPanelAccessAttempt=0;
+ window.cjdAndroidSession='b'.repeat(32);
+ request('/api/state?view=web').resolve({...physical,tailscale_client:true});
+ request('/api/access/android').resolve({registered:true});
+ await refresh({events:false});
+ check(calls.filter(path=>path==='/api/access/browser').length===1&&accessBodies[1].session===window.cjdAndroidSession,
+  'Android registra solo el acceso de la app');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  const stubs={
-  document,window,sessionStorage,fetch,request,calls,rowClasses,svgViews,performance:{now:()=>0},
+  document,window,sessionStorage,fetch,request,calls,accessBodies,rowClasses,svgViews,performance:{now:()=>0},
   windowPointer:(type,target)=>listeners.get(type)?.({target}),
   AbortController:class{constructor(){this.signal={};}abort(){}},
   ResizeObserver:class{observe(){}},
