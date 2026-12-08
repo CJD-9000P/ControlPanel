@@ -4,19 +4,20 @@ from datetime import datetime, timedelta, timezone
 import gzip
 import io
 import json
+from ipaddress import ip_address
 from pathlib import Path
 import sqlite3
 import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from cjd_panel import __version__
 from cjd_panel.analysis import summarize
 from cjd_panel.model import profile
 from cjd_panel.modbus import CommunicationError, MEMORIES, SimulatedRTU
-from cjd_panel.server import Application, CSV_FIELDS, csv_bytes
+from cjd_panel.server import Application, CSV_FIELDS, csv_bytes, TailscaleProxyRequestHandler
 from cjd_panel.store import Store, SCHEMA_VERSION
 from cjd_panel.worker import Worker
 
@@ -496,7 +497,41 @@ class PanelTest(unittest.TestCase):
             whois.assert_called_once()
             self.assertEqual(whois.call_args.args[0][-1], '100.72.33.44')
         accesses = [event['message'] for event in self.store.events() if event['kind']=='android_access']
-        self.assertEqual(accesses, ['Acceso desde la app Android.', 'Acceso desde la app Android · dodo-phone.'])
+        self.assertEqual(accesses, ['Acceso desde la app Android.', 'Acceso desde la app Android · dodo-phone (100.72.33.44).'])
+
+    def test_android_access_from_proxy_uses_the_forwarded_socket_address(self):
+        server = Mock(base_environ={
+            'SERVER_NAME': 'localhost', 'SERVER_PORT': '8082', 'SCRIPT_NAME': '',
+        })
+        server.get_app.return_value = self.app
+
+        def post(header, session):
+            body = json.dumps({'session': session}).encode()
+            request = (f'POST /api/access/android HTTP/1.1\r\nHost: localhost\r\n'
+                       f'Content-Type: application/json\r\nContent-Length: {len(body)}\r\n'
+                       f'X-CJD-Request: 1\r\nX-Forwarded-For: 100.11.22.33\r\n\r\n').encode()
+            client = Mock()
+            client.makefile.return_value = io.BytesIO(header + request + body)
+            TailscaleProxyRequestHandler(client, ('127.0.0.1', 12345), server)
+            return b''.join(call.args[0] for call in client.sendall.call_args_list)
+
+        def proxy_header(family, ip):
+            address = ip_address(ip).packed
+            payload = address * 2 + b'\x1f\x90' * 2
+            return b'\r\n\r\n\0\r\nQUIT\n!' + bytes([family]) + len(payload).to_bytes(2, 'big') + payload
+
+        self.assertEqual(post(b'', 'c' * 32), b'')
+        self.assertEqual(post(proxy_header(0x11, '192.168.10.1'), 'd' * 32), b'')
+        with patch('cjd_panel.server.subprocess.check_output',
+                   return_value=b'{"Node":{"Name":"dodo-phone.example.ts.net."}}') as whois:
+            response = post(proxy_header(0x11, '100.72.33.44'), 'e' * 32)
+            self.assertIn(b'200 OK', response)
+            self.assertEqual(whois.call_args.args[0][-1], '100.72.33.44')
+        with patch('cjd_panel.server.subprocess.check_output', side_effect=OSError):
+            self.assertIn(b'200 OK', post(proxy_header(0x21, 'fd7a:115c:a1e0::44'), 'f' * 32))
+        accesses = [event['message'] for event in self.store.events() if event['kind'] == 'android_access']
+        self.assertEqual(accesses, ['Acceso desde la app Android · fd7a:115c:a1e0::44.',
+                                    'Acceso desde la app Android · dodo-phone (100.72.33.44).'])
 
     def test_update_without_password_on_private_network_only(self):
         class Updater:

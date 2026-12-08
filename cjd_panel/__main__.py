@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import signal
 import sys
+from threading import Thread
 from . import __version__
 from .config import PanelConfig
 from .auth import read_record
@@ -14,7 +15,7 @@ from .modbus import SimulatedRTU
 from .serial_adapter import PhysicalRTU, SerialConfig, available_serial_ports, serial_dependencies_available
 from .store import Store
 from .worker import Worker
-from .server import Application, serve
+from .server import Application, serve, serve_tailscale_proxy
 from .updater import ProgramUpdater
 
 
@@ -37,6 +38,8 @@ def main():
         base=args.config.resolve().parent
         args.host=args.host if args.host is not None else settings.host
         args.port=args.port if args.port is not None else settings.port
+        if settings.tailscale_proxy_port == args.port:
+            raise ValueError('El puerto PROXY de Tailscale debe ser distinto del puerto HTTP.')
         args.data_dir=args.data_dir or settings.resolve(base,'data_dir')
         args.mqtt_config=args.mqtt_config or settings.resolve(base,'mqtt_config')
         args.modbus_config=args.modbus_config or settings.resolve(base,'modbus_config')
@@ -93,15 +96,24 @@ def main():
                         default_port=serial_config.port,
                         probe_factory=probe_factory if serial_dependencies_available() else None)
         updater = ProgramUpdater.for_service(base, args.data_dir.resolve(), args.port, worker)
-        bridge = None
+        bridge = proxy = proxy_thread = None
         try:
             if mqtt_config:
                 from .mqtt_bridge import MQTTBridge
                 bridge = MQTTBridge(worker, store, mqtt_config, args.data_dir/'mqtt-commands.sqlite3')
             try:
-                server = serve(Application(worker, store, token, args.host, bridge, auth_record, updater), args.host, args.port)
+                app = Application(worker, store, token, args.host, bridge, auth_record, updater)
+                server = serve(app, args.host, args.port)
             except OSError as exc:
                 parser.exit(1, f"No se puede abrir el servidor local: {exc}\n")
+            if settings.tailscale_proxy_port is not None:
+                try:
+                    proxy = serve_tailscale_proxy(app, settings.tailscale_proxy_port)
+                except OSError as exc:
+                    print(f'No se puede abrir el puerto local PROXY de Tailscale: {exc}', file=sys.stderr, flush=True)
+                else:
+                    proxy_thread = Thread(target=proxy.serve_forever, name='tailscale-proxy')
+                    proxy_thread.start()
             worker.start()
             if bridge:
                 bridge.start()
@@ -120,6 +132,10 @@ def main():
                 server.server_close()
                 store.event('panel_closed', 'system', f'Panel cerrado · versión {__version__}.')
         finally:
+            if proxy_thread:
+                proxy.shutdown()
+                proxy.server_close()
+                proxy_thread.join()
             if bridge:
                 bridge.close()
             if worker.thread.is_alive():

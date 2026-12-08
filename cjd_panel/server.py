@@ -19,7 +19,7 @@ from pathlib import Path
 import tempfile
 from urllib.parse import parse_qs, urlsplit
 import uuid
-from wsgiref.simple_server import make_server, WSGIServer
+from wsgiref.simple_server import make_server, WSGIRequestHandler, WSGIServer
 from wsgiref.util import FileWrapper
 from socketserver import ThreadingMixIn
 from . import __version__
@@ -115,14 +115,19 @@ def private_update_address(value):
 TAILSCALE_NETWORKS = tuple(map(ip_network, ('100.64.0.0/10', 'fd7a:115c:a1e0::/48')))
 
 
-def tailscale_peer_name(remote):
+def tailscale_address(value):
     try:
-        address = ip_address(remote or "")
-        address = getattr(address, 'ipv4_mapped', None) or address
-        if not any(address in network for network in TAILSCALE_NETWORKS):
-            return None
+        address = ip_address(value or '')
+    except ValueError:
+        return None
+    address = getattr(address, 'ipv4_mapped', None) or address
+    return str(address) if any(address in network for network in TAILSCALE_NETWORKS) else None
+
+
+def tailscale_peer_name(address):
+    try:
         result = subprocess.check_output(
-            ['tailscale', 'whois', '--json', str(address)], timeout=2, stderr=subprocess.DEVNULL
+            ['tailscale', 'whois', '--json', address], timeout=2, stderr=subprocess.DEVNULL
         )
         name = json.loads(result)['Node']['Name'].split('.')[0]
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
@@ -145,8 +150,10 @@ class Application:
             raise ValueError('Sesión de Android no válida.')
         with self.android_sessions_lock:
             if session not in self.android_sessions:
-                name = tailscale_peer_name(remote)
-                message = f'Acceso desde la app Android · {name}.' if name else 'Acceso desde la app Android.'
+                address = tailscale_address(remote)
+                name = tailscale_peer_name(address) if address else None
+                device = f'{name} ({address})' if name else address
+                message = f'Acceso desde la app Android · {device}.' if device else 'Acceso desde la app Android.'
                 self.store.event('android_access', 'system', message)
                 self.android_sessions[session] = None
                 if len(self.android_sessions) > 512:
@@ -260,7 +267,7 @@ class Application:
             )
         )
         if path == "/api/access/android" and method == "POST":
-            return self.record_android_access(data, env.get('REMOTE_ADDR'))
+            return self.record_android_access(data, env.get('cjd.tailscale_peer') or env.get('REMOTE_ADDR'))
         if path == "/api/state" and method == "GET":
             view = parse_qs(env.get("QUERY_STRING", "")).get("view")
             compact = view == ["monitor"]
@@ -457,3 +464,37 @@ class ThreadedServer(ThreadingMixIn, WSGIServer):
 
 def serve(app, host, port):
     return make_server(host, port, app, server_class=ThreadedServer)
+
+class TailscaleProxyRequestHandler(WSGIRequestHandler):
+    """Read PROXY v2 from the dedicated localhost listener before handling HTTP."""
+
+    def handle(self):
+        try:
+            self.connection.settimeout(3)
+            header = self.rfile.read(16)
+            if len(header) != 16 or header[:13] != b'\r\n\r\n\0\r\nQUIT\n!':
+                return
+            address_size = {0x11: 4, 0x21: 16}.get(header[13])
+            payload_size = int.from_bytes(header[14:16], 'big')
+            if not address_size or not 2 * address_size + 4 <= payload_size <= 512:
+                return
+            payload = self.rfile.read(payload_size)
+            if len(payload) != payload_size:
+                return
+            self.tailscale_peer = tailscale_address(payload[:address_size])
+            if not self.tailscale_peer:
+                return
+        except (OSError, ValueError):
+            return
+        self.connection.settimeout(30)
+        super().handle()
+
+    def get_environ(self):
+        env = super().get_environ()
+        env['cjd.tailscale_peer'] = self.tailscale_peer
+        return env
+
+
+def serve_tailscale_proxy(app, port):
+    return make_server('127.0.0.1', port, app, server_class=ThreadedServer,
+                       handler_class=TailscaleProxyRequestHandler)

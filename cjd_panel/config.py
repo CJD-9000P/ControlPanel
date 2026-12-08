@@ -15,11 +15,14 @@ class PanelConfig:
     mqtt_config: str = '.mqtt.json'
     modbus_config: str = '.modbus.json'
     auth_file: str = '.web-auth.json'
+    tailscale_proxy_port: int | None = None
 
     def __post_init__(self):
         if self.host not in ('127.0.0.1','0.0.0.0','localhost'):
             raise ValueError('Dirección HTTP no compatible.')
         integer(self.port,'Puerto HTTP',1024,65535)
+        if self.tailscale_proxy_port is not None:
+            integer(self.tailscale_proxy_port, 'Puerto local PROXY de Tailscale', 1024, 65535)
         if type(self.mqtt_enabled) is not bool or type(self.auth_required) is not bool:
             raise ValueError('Opciones de configuración no válidas.')
         for name in ('data_dir','mqtt_config','modbus_config','auth_file'):
@@ -31,7 +34,11 @@ class PanelConfig:
         path=Path(getattr(self,name)).expanduser()
         return path if path.is_absolute() else Path(root)/path
 
-    def as_dict(self):return asdict(self)
+    def as_dict(self):
+        data = asdict(self)
+        if self.tailscale_proxy_port is None:
+            del data['tailscale_proxy_port']
+        return data
 
     @classmethod
     def read(cls,path):

@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.69
+## 0.7.70
+
+- Actividad reciente registra el nombre y la IP de Tailscale en accesos Android. La entrada local PROXY v2 es opcional para instalaciones que usan el reenvío TCP de Tailscale Serve.
+
+## 0.7.69 — referencia histórica, sustituida
 
 - El panel detecta el final en programadores físicos que vuelven directamente al tramo 1 tras el último tramo de la curva y mantiene FINALIZADO hasta pulsar OK.
 

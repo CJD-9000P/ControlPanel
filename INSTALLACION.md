@@ -74,3 +74,25 @@ Descarga el código de su propia rama `version/VERSION`, comprueba la versión s
 Con el servicio de usuario instalado, **Actualizar programa** aparece en la barra superior cuando el panel detecta una versión nueva y confirma que el programador está parado, comunicado y sin una cocción programada. La consulta de versiones necesita Internet en el PC del panel. Durante las pruebas, el servicio admite la actualización desde la red privada o Tailscale aunque el panel esté configurado sin contraseña. Abre la dirección raíz del panel. Si hay una contraseña configurada, sigue siendo necesaria.
 
 Al confirmar, el servicio descarga el código publicado, vuelve a comprobar el estado del programador y guarda una copia de SQLite en el directorio de datos. Después reinicia el panel y comprueba la versión instalada. Si la versión requiere cambiar dependencias o el panel se ejecuta manualmente, usa el instalador de terminal. Los errores de aplicación se registran en `journalctl --user -u cjd-panel-update.service`.
+
+### Identificar el dispositivo Android detrás de Tailscale Serve
+
+Si Tailscale Serve reenvía TCP hacia el panel, activa una entrada dedicada configurando
+`"tailscale_proxy_port": 8082` en el archivo privado `.panel.json` y reinicia el servicio.
+Esa entrada escucha solo en `127.0.0.1` y exige PROXY v2. El puerto HTTP normal sigue disponible.
+Para probarla desde la tailnet, ejecuta en el servidor:
+
+```sh
+sudo tailscale serve --bg --tcp=8082 --proxy-protocol=2 tcp://127.0.0.1:8082
+```
+
+Abre la app Android con la URL temporal del panel en el puerto `8082`. En **Actividad
+reciente** debe aparecer el nombre del nodo y su IP de Tailscale, o solo la IP si
+`tailscale whois` no puede resolver el nombre. La dirección reenviada se usa para ese registro.
+Tras probarlo, puedes conservar la URL de Android usando como puerto externo el que ya tenías
+y como destino la entrada PROXY local. Activa PROXY únicamente al reenviar a ese destino.
+Para deshacer la prueba, deshabilita el reenvío temporal:
+
+```sh
+sudo tailscale serve --tcp=8082 off
+```
