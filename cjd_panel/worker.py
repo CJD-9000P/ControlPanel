@@ -18,6 +18,7 @@ from .modbus import CommunicationError, MEMORIES
 PROBE_INTERVAL_SECONDS = 2
 USB_PROMPT_SECONDS = 60
 LIVE_MINUTES = (3, 30, 180)
+READING_GAP_SECONDS = 5
 
 
 class Worker:
@@ -44,6 +45,7 @@ class Worker:
         self.live_samples = deque(maxlen=LIVE_MINUTES[-1] * 60 + 1)
         self.live_group = 0
         self.segment_run_seconds = {}
+        self.final_minute_since = None
         self.completed_memory = None
         self.completed_firing = None
         self.completed_firing_id = None
@@ -385,6 +387,33 @@ class Worker:
         values = self.adapter.read(MEMORIES[memory], 40)
         return [{"temperature": values[i], "minutes": values[i+1]} for i in range(0, 40, 2)]
 
+    def _completed_after_reset(self, previous, current, now):
+        """Recognize physical controllers that go straight from their last segment to STOP at T1."""
+        last_step = max((i for i, segment in enumerate(self.active_program[:-1], 1)
+                         if segment["minutes"] > 0), default=0)
+        if not last_step:
+            return False
+        planned = self.active_program[last_step - 1]["minutes"]
+        continuous = (previous.get("online") and self.last_success is not None
+                      and 0 <= now - self.last_success <= READING_GAP_SECONDS
+                      and previous.get("memory") == current["memory"]
+                      and previous.get("state") == 1)
+        if current["state"] == 0:
+            return (continuous and current["step"] == 1 and current["minutes"] == 0
+                    and previous["step"] == last_step and (
+                        previous["minutes"] >= planned
+                        or (previous["minutes"] == planned - 1 and self.final_minute_since is not None
+                            and now - self.final_minute_since >= 60 - READING_GAP_SECONDS)))
+
+        if (not continuous or current["state"] != 1 or current["step"] != last_step
+                or current["minutes"] != planned - 1):
+            self.final_minute_since = None
+        elif previous["step"] != last_step or previous["minutes"] < current["minutes"]:
+            # Measure from the observed counter advance. Time spent in preparation
+            # before the counter reaches this minute does not count towards it.
+            self.final_minute_since = now
+        return False
+
     def _poll(self, origin="observed", name=None, *, refresh_memories=True, manual_stop=False):
         v = self.adapter.read(0xC9, 6)
         memory = self.adapter.read(0xA0)[0]
@@ -429,15 +458,15 @@ class Worker:
                 self.completed_memory = None
             if s["state"] in (1, 2) and not self.active:
                 self.segment_run_seconds.clear()
+                self.final_minute_since = None
                 self.completed_memory = None
                 self.completed_firing = None
                 self.completed_firing_id = None
                 self.active = self.store.start(name or f"Memoria {memory}", memory, memories[memory], origin, mode=self.mode)
                 self.active_program = copy.deepcopy(memories[memory])
                 self.store.event("started", origin, "Cocción observada y registrada.", self.active)
-            if self.previous is not None and s["state"] != self.previous:
-                self.store.event("state", origin, f"Estado confirmado: {['PARADO','FUNCIONANDO','PAUSADO'][s['state']]}", self.active)
             now = time.monotonic()
+            completion = None
             if self.active:
                 previous = self.state
                 seconds = self.segment_run_seconds.setdefault(memory, {})
@@ -447,26 +476,29 @@ class Worker:
                     and previous.get("state") == 1 and s["state"] in (0, 1)
                     and previous["memory"] == memory):
                     elapsed = now - self.last_success
-                    if 0 < elapsed <= 5:
+                    if 0 < elapsed <= READING_GAP_SECONDS:
                         # The next confirmed sample closes the previously observed running interval.
                         step = previous["step"]
                         seconds[step] = seconds.get(step, 0) + elapsed
                 self.store.record(self.active, s)
-                if s["state"] == 0:
+                reset_at_end = self.mode == "physical" and self._completed_after_reset(previous, s, now)
+                if s["state"] == 0 and not manual_stop and previous.get("memory") == memory:
                     completed = getattr(self.adapter, "program_completed", None)
-                    if not manual_stop and previous.get("memory") == memory and (
-                            s["step"] == 20 or (completed and completed(
-                                sum(segment["minutes"] for segment in self.active_program)))):
+                    if s["step"] == 20 or reset_at_end or (completed and completed(
+                            sum(segment["minutes"] for segment in self.active_program))):
                         completion = {"id": self.active, "memory": memory, "program": self.active_program}
-                    else:
-                        completion = None
-                    self.store.finish(self.active, reason='finalizado' if completion else 'parado')
-                    if completion is not None:
-                        self.completed_firing_id = completion['id']
-                        self.completed_memory = memory
-                        self.completed_firing = completion
-                    self.active = None
-                    self.active_program = None
+            if self.previous is not None and s["state"] != self.previous:
+                label = 'FINALIZADO' if completion else ['PARADO', 'FUNCIONANDO', 'PAUSADO'][s['state']]
+                self.store.event("state", origin, f"Estado confirmado: {label}", self.active)
+            if self.active and s["state"] == 0:
+                self.store.finish(self.active, reason='finalizado' if completion else 'parado')
+                if completion is not None:
+                    self.completed_firing_id = completion['id']
+                    self.completed_memory = memory
+                    self.completed_firing = completion
+                self.active = None
+                self.active_program = None
+                self.final_minute_since = None
             self.previous = s["state"]
             self.state, self.memories = s, memories
             if self.mode == 'physical':

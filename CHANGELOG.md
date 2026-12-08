@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.68
+## 0.7.69
+
+- El panel detecta el final en programadores físicos que vuelven directamente al tramo 1 tras el último tramo de la curva y mantiene FINALIZADO hasta pulsar OK.
+
+## 0.7.68 — referencia histórica, sustituida
 
 - La gráfica ampliada del historial distingue el tiempo del tramo según el reloj del servidor del contador CJD registrado en la lectura seleccionada.
 

@@ -220,6 +220,67 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.assertEqual(confirmed['state']['completed_memory'], 1)
         self.assertEqual(self.adapter.writes, [])
 
+    def _enter_last_minute(self, last_step):
+        self.worker._execute('cancel_start', {})
+        self.adapter.registers[MEMORIES[1] + 2 * (last_step - 1) + 1] = 15
+        self.adapter.registers.update({0xC9: last_step, 0xCA: 1, 0xCC: 13})
+        self.poll_and_check_schedule()
+        self.clock.advance(2)
+        self.adapter.registers[0xCC] = 14
+        self.poll_and_check_schedule()
+        return self.worker.active
+
+    def _observe_last_minute(self):
+        for _ in range(29):
+            self.clock.advance(2)
+            self.poll_and_check_schedule()
+
+    def test_physical_completion_after_reset_at_end_of_step_19(self):
+        self._assert_physical_completion_after_reset(19)
+
+    def test_physical_completion_after_reset_of_shorter_program(self):
+        self._assert_physical_completion_after_reset(17)
+
+    def _assert_physical_completion_after_reset(self, last_step):
+        firing = self._enter_last_minute(last_step)
+        self._observe_last_minute()
+        self.clock.advance(2)
+        self.adapter.registers.update({0xC9: 1, 0xCA: 0, 0xCC: 0})
+        self.poll_and_check_schedule()
+        self.poll_and_check_schedule()
+        state = self.worker.snapshot()
+        self.assertEqual(state['state'], 0)
+        self.assertTrue(state['finish_pending'])
+        self.assertEqual(state['completed_firing_id'], firing)
+        events = [event['message'] for event in self.store.firing(firing)['events']]
+        self.assertEqual(events.count('Estado confirmado: FINALIZADO'), 1)
+        self.assertNotIn('Estado confirmado: PARADO', events)
+        result = self.worker._execute('acknowledge_finish', {'firing_id': firing})
+        self.assertFalse(result['state']['finish_pending'])
+
+    def test_physical_stop_early_in_last_minute_does_not_create_completion(self):
+        self._enter_last_minute(19)
+        self.clock.advance(2)
+        self.adapter.registers.update({0xC9: 1, 0xCA: 0, 0xCC: 0})
+        self.poll_and_check_schedule()
+        self.assertFalse(self.worker.snapshot()['finish_pending'])
+
+    def test_manual_stop_near_end_does_not_create_completion(self):
+        self._enter_last_minute(19)
+        self._observe_last_minute()
+        self.clock.advance(2)
+        self.adapter.registers.update({0xC9: 1, 0xCA: 0, 0xCC: 0})
+        self.worker._poll(origin='app', manual_stop=True)
+        self.assertFalse(self.worker.snapshot()['finish_pending'])
+
+    def test_unobserved_reset_during_gap_does_not_create_completion(self):
+        self._enter_last_minute(19)
+        self._observe_last_minute()
+        self.clock.advance(10)
+        self.adapter.registers.update({0xC9: 1, 0xCA: 0, 0xCC: 0})
+        self.poll_and_check_schedule()
+        self.assertFalse(self.worker.snapshot()['finish_pending'])
+
     def test_stopping_before_the_end_does_not_create_completion(self):
         self.worker._execute('cancel_start', {})
         self.adapter.registers[0xCA] = 1
