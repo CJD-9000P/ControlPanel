@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.71
+## 0.7.72
+
+- La leyenda de la comparativa a pantalla completa usa el mismo color que cada curva.
+
+## 0.7.71 — referencia histórica, sustituida
 
 - Actividad reciente registra los accesos desde el navegador por Tailscale una vez por sesión, con el nombre del dispositivo y su IP si están disponibles.
 

@@ -5,7 +5,7 @@
 
 
 /* Selección directa y comparación con la paleta de referencia. */
-.history-item{cursor:pointer}.history-item input{accent-color:var(--green)}.series-heading{font-size:12px;font-weight:600;overflow-wrap:anywhere}.series-heading:before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--series-color);margin-right:7px}#history-legend span:before{background:var(--series-color)}.comparison-metric{margin:22px 0}.comparison-metric h4{margin-bottom:10px;font-size:12px}.comparison-bar-row{display:grid;grid-template-columns:minmax(150px,1fr) minmax(100px,2fr) minmax(110px,auto);gap:15px;align-items:center;margin:10px 0}.comparison-bar-row>strong{font-size:12px;text-align:right}.metric-track{height:7px;background:var(--surface);border-radius:5px;overflow:hidden}.metric-fill{height:100%;border-radius:5px}.segment-observation{margin:6px 0}.segment-observation strong,.segment-observation small{display:block}.segment-observation small{color:var(--muted);font-size:11px}.comparison-table td{min-width:190px}.comparison-notes p{white-space:pre-wrap}#firing-form{padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:9px;margin:22px 0}#history-segments{padding:12px}.tool-buttons{flex-wrap:wrap}
+.history-item{cursor:pointer}.history-item input{accent-color:var(--green)}.series-heading{font-size:12px;font-weight:600;overflow-wrap:anywhere}.series-heading:before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--series-color);margin-right:7px}.comparison-metric{margin:22px 0}.comparison-metric h4{margin-bottom:10px;font-size:12px}.comparison-bar-row{display:grid;grid-template-columns:minmax(150px,1fr) minmax(100px,2fr) minmax(110px,auto);gap:15px;align-items:center;margin:10px 0}.comparison-bar-row>strong{font-size:12px;text-align:right}.metric-track{height:7px;background:var(--surface);border-radius:5px;overflow:hidden}.metric-fill{height:100%;border-radius:5px}.segment-observation{margin:6px 0}.segment-observation strong,.segment-observation small{display:block}.segment-observation small{color:var(--muted);font-size:11px}.comparison-table td{min-width:190px}.comparison-notes p{white-space:pre-wrap}#firing-form{padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:9px;margin:22px 0}#history-segments{padding:12px}.tool-buttons{flex-wrap:wrap}
 @media(max-width:650px){.comparison-bar-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}.comparison-bar-row .metric-track{grid-column:1/-1;grid-row:2}.history-actions{flex-wrap:wrap}}
 
 .chart-options{flex-wrap:wrap;gap:8px 22px}.comparison-table th{white-space:normal;min-width:190px}.comparison-table th:first-child{min-width:65px}
@@ -19,7 +19,7 @@
 .series-5{--series-color:#778b17}.fill-5{fill:#778b17}
 .series-6{--series-color:#a46a39}.fill-6{fill:#a46a39}
 
-#deviation-panel .legend span:before{background:var(--series-color)}
+.legend span[class^="series-"]::before{background:var(--series-color)}
 
 /* Estado observado: el verde solo corresponde a FUNCIONANDO. */
 .state-metric.running,.state-metric.finished{background:#233a2d;border-color:#38684a}.state-metric.running strong,.state-metric.finished strong{color:#8ee0a9}
