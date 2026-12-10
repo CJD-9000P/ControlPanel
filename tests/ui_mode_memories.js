@@ -14,6 +14,7 @@ async function runModeMemoryUITests(source) {
     if(selector==='svg'&&this.innerHTML.includes('<svg'))return {setAttribute:(name,value)=>svgViews.set(id,value)};
     return null;
    },querySelectorAll(){return [];},
+   focus(){this.focused=true;},
    showModal(){this.open=true;},close(value){this.open=false;this.returnValue=value;}
   });
   return elements.get(id);
@@ -335,6 +336,25 @@ async function runModeMemoryUITests(source) {
  await refresh({events:false});
  check(calls.filter(path=>path==='/api/access/browser').length===1&&accessBodies[1].session===window.cjdAndroidSession,
   'Android registra solo el acceso de la app');
+ page='curves';
+ window.cjdAndroidSession='';
+ const saved={...simProfile,name:'Guardada'};
+ formProfile=()=>saved;
+ chooseProfileMemorySync=async()=>({action:'library'});
+ function beginEditing(){
+  selected=saved.id;draft=simProfile;dirty=true;
+  $('curves-list-view').hidden=true;$('editor-view').hidden=false;
+ }
+ beginEditing();
+ request('/api/profiles/'+saved.id).resolve(saved);
+ request('/api/profiles').resolve([saved]);
+ await saveProfile({preventDefault(){}});
+ check($('editor-view').hidden&&!$('curves-list-view').hidden&&$('profile-'+saved.id).focused,
+  'Al guardar se vuelve a Mis curvas y se enfoca la curva guardada');
+ beginEditing();
+ request('/api/profiles/'+saved.id).reject(Error('Guardado interrumpido'));
+ await saveProfile({preventDefault(){}}).then(()=>{throw Error('Debía fallar el guardado');},()=>{});
+ check(!$('editor-view').hidden&&$('curves-list-view').hidden&&dirty,'Si falla el guardado se conserva el editor');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  const stubs={
   document,window,sessionStorage,fetch,request,calls,accessBodies,rowClasses,svgViews,performance:{now:()=>0},

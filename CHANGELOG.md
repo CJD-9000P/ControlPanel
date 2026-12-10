@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.72
+## 0.7.73
+
+- Al guardar una curva, el editor vuelve a la lista de Mis curvas.
+
+## 0.7.72 — referencia histórica, sustituida
 
 - La leyenda de la comparativa a pantalla completa usa el mismo color que cada curva.
 

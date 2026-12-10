@@ -877,7 +877,16 @@ function previewCurve(){
  }
  drawChart($('profile-chart'),[{color:colors[0],points,nodes:true}],{axis:'Minutos programados'});
 }
-async function leaveEditor(){if(savingProfile||dirty&&!await confirmAction('¿Descartar cambios?','La curva guardada no se modificará.'))return;dirty=false;selected=null;draft=null;$('editor-view').hidden=true;$('curves-list-view').hidden=false;await loadProfiles();}
+function showCurvesList(){
+ dirty=false;selected=null;draft=null;profileCreationId=null;
+ $('editor-view').hidden=true;
+ $('curves-list-view').hidden=false;
+}
+async function leaveEditor(){
+ if(savingProfile||dirty&&!await confirmAction('¿Descartar cambios?','La curva guardada no se modificará.'))return;
+ showCurvesList();
+ await loadProfiles();
+}
 async function chooseProfileMemorySync(body){
  if(!selected||!draft||sameProgram(draft.segments,body.segments))return {action:'library'};
  const offer=await api('profiles/'+selected+'/memory-targets');
@@ -912,8 +921,9 @@ async function saveProfile(event){
  }
  button.disabled=savingProfile=true;
  dirty=false;
+ let saved;
  try{
-  let saved,sync;
+  let sync;
   try{
    sync=await chooseProfileMemorySync(body);
    if(sync.action==='cancel'){
@@ -956,6 +966,11 @@ async function saveProfile(event){
   toast(dirty?'Curva guardada. Quedan cambios por guardar.':'Curva guardada en la biblioteca');
  }finally{
   button.disabled=savingProfile=false;
+  if(saved&&!dirty){
+   showCurvesList();
+   renderProfileList();
+   ($('profile-'+saved.id)||$('new-profile')).focus();
+  }
  }
 }
 function openLoad(p){
