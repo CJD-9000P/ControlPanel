@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.75
+## 0.7.76
+
+- El CSV de una cocción incluye el programa original si está disponible y los tiempos observados por tramo. Los CSV antiguos siguen siendo compatibles.
+
+## 0.7.75 — referencia histórica, sustituida
 
 - Al volver a Mis curvas desde otra pestaña, el editor recupera la curva que estaba abierta y conserva los cambios sin guardar.
 

@@ -31,6 +31,7 @@ from .store import MAX_PHOTO_BYTES
 STATIC = Path(__file__).parent / "static"
 MAX_BODY = 32 * 1024 * 1024
 CSV_FIELDS = ["timestamp", "pv", "sv", "state", "step", "minutes", "memory"]
+CSV_FIRING_METADATA = ["cjd_program", "cjd_segment_times"]
 LEGACY_FIRING_FIELDS = {"fecha", "hora", "PV", "SV", "segmento", "estado", "tiempo_CJD"}
 
 
@@ -402,14 +403,29 @@ class Application:
                 return self.download(dest.open("rb"), "cjd-backup.sqlite3", "application/vnd.sqlite3")
         raise KeyError("Recurso o método no encontrado.")
 
+    @staticmethod
+    def csv_firing_program(value):
+        try:
+            points = json.loads(value)
+            if not isinstance(points, list) or len(points) != 20:
+                raise ValueError()
+            return [{"temperature": integer(point["temperature"], "Temperatura", -32768, 65535),
+                     "minutes": integer(point["minutes"], "Tiempo", 0, 65535)} for point in points]
+        except (ValueError, KeyError, TypeError):
+            raise ValueError("El programa guardado en el CSV no es válido.") from None
+
     def export_firing_csv(self, ident):
         file = tempfile.TemporaryFile("w+b")
         try:
-            with self.store.firing_csv_rows(ident) as rows, io.TextIOWrapper(
+            with self.store.firing_csv_rows(ident) as (program, times, rows), io.TextIOWrapper(
                     os.fdopen(os.dup(file.fileno()), "wb"), encoding="utf-8-sig", newline="") as out:
-                writer = csv.DictWriter(out, fieldnames=CSV_FIELDS)
-                writer.writeheader()
-                writer.writerows(rows)
+                writer = csv.writer(out)
+                writer.writerow(CSV_FIELDS + CSV_FIRING_METADATA)
+                first = next(rows, None)
+                if first is not None:
+                    writer.writerow([*first, json.dumps(program, separators=(",", ":")) if program else "",
+                                     json.dumps(times, separators=(",", ":"))])
+                    writer.writerows([*row, "", ""] for row in rows)
             file.seek(0)
             return self.download(file, f"coccion-{ident}.csv", "text/csv; charset=utf-8")
         except BaseException:
@@ -425,8 +441,13 @@ class Application:
             if not LEGACY_FIRING_FIELDS.issubset(reader.fieldnames or ()):
                 raise ValueError("CSV no compatible. Usa un histórico del comunicador CJD o un CSV exportado por el panel.")
         rows = []
+        program = []
         previous = None
         for r in reader:
+            if not legacy and r.get("cjd_program"):
+                if program:
+                    raise ValueError("El CSV contiene más de un programa guardado.")
+                program = self.csv_firing_program(r["cjd_program"])
             if legacy:
                 stamp = r.get("timestamp_utc") or datetime.fromisoformat(
                     f'{r["fecha"]}T{r["hora"]}').astimezone().isoformat()
@@ -451,11 +472,12 @@ class Application:
         ident = uuid.uuid4().hex
         with self.store.lock, self.store.db:
             self.store.db.execute("INSERT INTO firings(id,name,started_at,ended_at,status,memory,snapshot,origin) VALUES(?,?,?,?,?,?,?,?)",
-                (ident, "Cocción importada", rows[0][0], rows[-1][0], "imported", rows[0][-1], "[]", "import"))
+                (ident, "Cocción importada", rows[0][0], rows[-1][0], "imported", rows[0][-1], json.dumps(program), "import"))
             self.store.db.executemany("INSERT INTO readings(firing_id,timestamp,pv,sv,state,step,minutes,memory) VALUES(?,?,?,?,?,?,?,?)",
                                      [(ident,*r) for r in rows])
             self.store.db.execute("INSERT INTO events(firing_id,timestamp,kind,origin,message) VALUES(?,?,?,?,?)",
-                (ident, utcnow(), "imported", "import", "CSV importado. No incluye snapshot de curva ni atribución de órdenes."))
+                (ident, utcnow(), "imported", "import", ("CSV importado con el programa original." if program else
+                                      "CSV importado sin programa original.")))
         return {"id": ident, "samples": len(rows)}
 
 

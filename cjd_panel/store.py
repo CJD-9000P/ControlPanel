@@ -9,7 +9,7 @@ import sqlite3
 import threading
 import uuid
 from .model import profile, utcnow
-from .analysis import summarize, curve_key, chart_data
+from .analysis import summarize, curve_key, chart_data, segment_observed_times
 
 
 SCHEMA_VERSION = 6
@@ -415,10 +415,14 @@ class Store:
     @contextmanager
     def firing_csv_rows(self, ident):
         with self._read_snapshot() as db:
-            if db.execute("SELECT 1 FROM firings WHERE id=?", (ident,)).fetchone() is None:
+            firing = db.execute("SELECT snapshot FROM firings WHERE id=?", (ident,)).fetchone()
+            if firing is None:
                 raise KeyError("Cocción no encontrada.")
-            yield (dict(row) for row in db.execute(
-                "SELECT timestamp,pv,sv,state,step,minutes,memory FROM readings WHERE firing_id=? ORDER BY id", (ident,)))
+            times = segment_observed_times(db.execute(
+                "SELECT timestamp,memory,step FROM readings WHERE firing_id=? ORDER BY id", (ident,)))
+            rows = db.execute(
+                "SELECT timestamp,pv,sv,state,step,minutes,memory FROM readings WHERE firing_id=? ORDER BY id", (ident,))
+            yield (json.loads(firing["snapshot"]), times, rows)
 
     def repeatable_program(self, ident):
         if not isinstance(ident, str) or not re.fullmatch('[0-9a-f]{32}', ident):

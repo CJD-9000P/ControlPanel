@@ -17,6 +17,26 @@ def curve_key(segments):
     return hashlib.sha256(json.dumps(signature, separators=(',', ':')).encode()).hexdigest()
 
 
+def timed_readings(rows):
+    previous_stamp = previous_key = None
+    for row in rows:
+        stamp = datetime.fromisoformat(row['timestamp'])
+        key = (row['memory'], row['step'])
+        dt = (stamp - previous_stamp).total_seconds() if previous_stamp is not None else None
+        yield row, key, dt, key == previous_key
+        previous_stamp, previous_key = stamp, key
+
+
+def segment_observed_times(rows):
+    totals = {}
+    for _, key, dt, same_segment in timed_readings(rows):
+        totals.setdefault(key, 0)
+        if same_segment and 0 < dt <= 5:
+            totals[key] += dt
+    return [{'memory': memory, 'step': step, 'observed_seconds': seconds}
+            for (memory, step), seconds in sorted(totals.items())]
+
+
 def summarize(rows):
     result = {'samples': len(rows), 'pv_max': None, 'pv_min': None, 'sv_max': None,
               'mean_abs_deviation': None, 'mean_deviation': None, 'duration_seconds': None,
@@ -30,10 +50,7 @@ def summarize(rows):
                   mean_deviation=sum(r['pv'] - r['sv'] for r in rows)/len(rows))
     groups = {}
     coverage = 0
-    previous = None
-    for r in rows:
-        stamp = datetime.fromisoformat(r['timestamp'])
-        key = (r['memory'], r['step'])
+    for r, key, dt, same_segment in timed_readings(rows):
         group = groups.get(key)
         if group is None:
             group = groups[key] = {'memory': r['memory'], 'step': r['step'], 'samples': 0,
@@ -43,18 +60,15 @@ def summarize(rows):
         group['pv_max'] = max(group['pv_max'], r['pv'])
         group['mean_abs_deviation'] += abs(r['pv'] - r['sv'])
         group['mean_deviation'] += r['pv'] - r['sv']
-        if previous is not None:
-            previous_stamp, previous_key = previous
-            dt = (stamp - previous_stamp).total_seconds()
+        if dt is not None:
             if 0 < dt <= 5:
                 coverage += dt
-                if previous_key == key:
+                if same_segment:
                     group['observed_seconds'] += dt
             elif dt > 5:
                 result['gaps'] += 1
             else:
                 result['duplicate_or_reversed'] += 1
-        previous = stamp, key
     for key in sorted(groups):
         g = groups[key]
         g['mean_abs_deviation'] /= g['samples']

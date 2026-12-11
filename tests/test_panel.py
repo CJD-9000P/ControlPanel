@@ -150,8 +150,25 @@ class PanelTest(unittest.TestCase):
         imported=self.request('firings/import','POST',exported['body'].decode('utf-8-sig'))
         self.assertEqual(imported['status'],201)
         self.assertEqual(imported['json']['samples'],firing['samples'])
-        rows=self.store.firing(imported['json']['id'])['readings']
-        self.assertEqual([r['pv'] for r in rows],[r['pv'] for r in detail['readings']])
+        restored = self.store.firing(imported['json']['id'])
+        rows = restored['readings']
+        self.assertEqual([r['pv'] for r in rows], [r['pv'] for r in detail['readings']])
+        self.assertEqual(restored['snapshot'], detail['snapshot'])
+        self.assertEqual(restored['statistics']['segments'], detail['statistics']['segments'])
+        csv_rows = list(csv.DictReader(io.StringIO(exported['body'].decode('utf-8-sig'))))
+        self.assertEqual(json.loads(csv_rows[0]['cjd_program']), detail['snapshot'])
+        fields = ('memory', 'step', 'observed_seconds')
+        self.assertEqual(json.loads(csv_rows[0]['cjd_segment_times']),
+                         [{k: row[k] for k in fields} for row in detail['statistics']['segments']])
+        self.assertTrue(all(not row['cjd_program'] and not row['cjd_segment_times'] for row in csv_rows[1:]))
+
+    def test_import_invalid_firing_program_does_not_save_readings(self):
+        fieldnames = CSV_FIELDS + ['cjd_program']
+        fields = dict(timestamp='2026-11-15T10:00:00+00:00', pv=25, sv=30,
+                      state=1, step=1, minutes=0, memory=1, cjd_program='[{"temperature":300}]')
+        invalid = csv_bytes(fieldnames, [fields]).decode('utf-8-sig')
+        self.assertEqual(self.request('firings/import', 'POST', invalid)['status'], 400)
+        self.assertEqual(self.store.firings(), [])
 
     def test_import_legacy_firing_with_and_without_utc(self):
         header = "fecha;hora;PV;SV;segmento;estado;estado_texto;tiempo_CJD"
@@ -161,7 +178,9 @@ class PanelTest(unittest.TestCase):
                 result = self.request('firings/import', 'POST', f'\ufeff{header}{suffix}\n{row}{values}\n')
                 self.assertEqual(result['status'], 201)
                 ident = result['json']['id']
-                reading = self.store.firing(ident)['readings'][0]
+                imported = self.store.firing(ident)
+                self.assertEqual(imported['snapshot'], [])
+                reading = imported['readings'][0]
                 self.assertEqual((reading['pv'], reading['step'], reading['memory']), (70, 0, 0))
                 if suffix:
                     self.assertEqual(reading['timestamp'], "2026-01-02T14:00:00.000+00:00")
