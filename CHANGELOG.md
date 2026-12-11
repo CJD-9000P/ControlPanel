@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.74
+## 0.7.75
+
+- Al volver a Mis curvas desde otra pestaña, el editor recupera la curva que estaba abierta y conserva los cambios sin guardar.
+
+## 0.7.74 — referencia histórica, sustituida
 
 - El editor vuelve a Mis curvas en cuanto se confirma el guardado, incluso si la recarga del listado o la sincronización de memorias se retrasan.
 

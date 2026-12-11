@@ -447,7 +447,7 @@ function renderState(){
  $('repeat-firing').disabled=!canStartFiring();
  renderMemories();renderProgram();renderSegmentTime();
  if(page==='curves'&&!$('curves-list-view').hidden)drawProfileCharts();
- if(!$('editor-view').hidden)previewCurve();
+ if(page==='curves'&&!$('editor-view').hidden)previewCurve();
  document.querySelectorAll('[data-profile-action="load"]').forEach(b=>b.disabled=busy||!online||state.state!==0);
  updatePhysicalBadges();
  renderConnectionPrompt();
@@ -778,8 +778,10 @@ async function command(operation,extra={}){
 }
 const helpPages=['ayuda-curvas','ayuda-control','ayuda-cocciones'];
 const pages=['control','curves','history',...helpPages];
-async function navigate(next){if(next===page||savingProfile)return;if(dirty&&!await confirmAction('¿Salir del editor?','Los cambios de la curva sin guardar se perderán.'))return;if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
- dirty=false;firingDirty=false;if(!$('editor-view').hidden){$('editor-view').hidden=true;$('curves-list-view').hidden=false;}
+async function navigate(next){
+ if(next===page||savingProfile)return;
+ if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
+ firingDirty=false;
  if(page==='history'){if(chartDialog.open)chartDialog.close();detailRequest++;for(const url of firingPhotoUrls)URL.revokeObjectURL(url);firingPhotoUrls.clear();$('firing-photo-list').innerHTML='';}
  closeCurvePicker();
  page=next;
@@ -792,7 +794,12 @@ async function navigate(next){if(next===page||savingProfile)return;if(dirty&&!aw
  });
  location.hash=page;
  if(helpPages.includes(page))$('help-pages').scrollIntoView({block:'start'});
- if(page==='curves')await loadProfiles();if(page==='history'){await loadHistory();if(details.length)renderFiringPhotos();}}
+ if(page==='curves'){
+  if($('editor-view').hidden)await loadProfiles();
+  else previewCurve();
+ }
+ if(page==='history'){await loadHistory();if(details.length)renderFiringPhotos();}
+}
 async function loadProfiles(){profiles=await api('profiles');lastMemoryKey='';renderCurveSelect();renderProfileList();}
 function renderProfileList(){
  const search=$('profile-search').value.toLocaleLowerCase();

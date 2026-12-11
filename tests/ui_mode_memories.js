@@ -358,9 +358,30 @@ async function runModeMemoryUITests(source) {
  request('/api/profiles/'+saved.id).reject(Error('Guardado interrumpido'));
  await saveProfile({preventDefault(){}}).then(()=>{throw Error('Debía fallar el guardado');},()=>{});
  check(!$('editor-view').hidden&&$('curves-list-view').hidden&&dirty,'Si falla el guardado se conserva el editor');
+ const editorDraft=draft;
+ $('profile-name').value='Nombre sin guardar';
+ $('profile-notes').value='Descripción sin guardar';
+ let editorPreviews=0;
+ previewCurve=()=>editorPreviews++;
+ await navigate('control');
+ renderState();
+ check(page==='control'&&$('page-curves').hidden&&editorPreviews===0,'Control no redibuja el editor oculto');
+ await navigate('curves');
+ check(page==='curves'&&!$('editor-view').hidden&&$('curves-list-view').hidden&&selected===saved.id&&editorPreviews===1,
+  'Al volver a Mis curvas se muestra el mismo editor');
+ check(draft===editorDraft&&dirty&&$('profile-name').value==='Nombre sin guardar'
+  &&$('profile-notes').value==='Descripción sin guardar','Cambiar de pestaña conserva los cambios sin guardar');
+ confirmAction=async()=>true;
+ request('/api/profiles').resolve([saved]);
+ await leaveEditor();
+ await navigate('control');
+ request('/api/profiles').resolve([saved]);
+ await navigate('curves');
+ check($('editor-view').hidden&&!$('curves-list-view').hidden&&!dirty,'Cerrar el editor vuelve a mostrar la lista');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  const stubs={
   document,window,sessionStorage,fetch,request,calls,accessBodies,rowClasses,svgViews,performance:{now:()=>0},
+  location:{hash:''},
   windowPointer:(type,target)=>listeners.get(type)?.({target}),
   AbortController:class{constructor(){this.signal={};}abort(){}},
   ResizeObserver:class{observe(){}},
