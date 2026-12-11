@@ -4,7 +4,7 @@
     let tracking;
 
     // Leave vertical scrolling and pinch zoom to the WebView, and detect horizontal gestures here.
-    for (const area of document.querySelectorAll('.topbar, main')) {
+    for (const area of document.querySelectorAll('.topbar, main, main input, main select, main textarea, main [contenteditable]')) {
         area.style.touchAction = 'pan-y pinch-zoom';
     }
 
@@ -15,11 +15,10 @@
 
         // Leave handles and drags for an existing text selection to the editable field.
         const editable = target.closest('input, textarea, [contenteditable]');
-        if (editable && editable === document.activeElement) {
-            const selectingText = editable.isContentEditable ? !window.getSelection().isCollapsed
-                : editable.selectionStart !== editable.selectionEnd;
-            if (selectingText) return;
-        }
+        const hasSelection = () => editable && editable === document.activeElement
+            && (editable.isContentEditable ? window.getSelection()?.isCollapsed === false
+                : editable.selectionStart !== editable.selectionEnd);
+        if (hasSelection()) return;
 
         const table = target.closest('.table-scroll');
         if (table && table.scrollWidth > table.clientWidth) return;
@@ -35,7 +34,7 @@
         let movedSideways = false;
         const finishSwipe = event => {
             stop();
-            if (!event.cancelable || event.touches.length || document.querySelector('dialog[open]')) return;
+            if (event.touches.length || hasSelection() || document.querySelector('dialog[open]')) return;
 
             const {clientX, clientY} = event.changedTouches[0];
             const horizontal = clientX - startX;
@@ -46,7 +45,7 @@
             const current = tabs.findIndex(tab => tab.classList.contains('active'));
             const next = tabs[current + (horizontal < 0 ? 1 : -1)];
             if (current < 0 || !next) return;
-            event.preventDefault();
+            if (event.cancelable) event.preventDefault();
             const focused = document.activeElement;
             if (focused && (tabs.includes(focused) || focused.matches('input, select, textarea, [contenteditable]'))) focused.blur();
             safe(navigate)(next.dataset.page);
@@ -58,7 +57,7 @@
             if (!movedSideways) stop();
         }, {passive: true, signal});
         target.addEventListener('touchmove', event => {
-            if (event.touches.length !== 1) {
+            if (event.touches.length !== 1 || hasSelection()) {
                 stop();
                 return;
             }
@@ -67,12 +66,15 @@
             const vertical = Math.abs(clientY - startY);
             if (vertical > 24 && vertical > horizontal) {
                 stop();
-            } else if (!movedSideways && horizontal >= minimumDistance) {
-                // A normal tap needs no cancelable handler on the field.
-                movedSideways = true;
-                target.addEventListener('touchend', finishSwipe, {passive: false, signal});
+            } else if (horizontal >= 12 && horizontal >= 1.5 * vertical) {
+                // Claim horizontal intent before the field consumes the gesture.
+                if (event.cancelable) event.preventDefault();
+                if (!movedSideways) {
+                    movedSideways = true;
+                    target.addEventListener('touchend', finishSwipe, {passive: false, signal});
+                }
             }
-        }, {passive: true, signal});
+        }, {passive: false, signal});
     }, {passive: true});
     window.addEventListener('blur', () => tracking?.abort());
 
@@ -81,5 +83,10 @@
     if (stylesheet) {
         const hoverRule = Array.from(stylesheet.cssRules).findIndex(rule => rule.selectorText === '.nav:hover');
         if (hoverRule >= 0) stylesheet.deleteRule(hoverRule);
+        // Include fields created later, such as the segment rows.
+        stylesheet.insertRule(
+            'main :is(input, select, textarea, [contenteditable]) { touch-action: pan-y pinch-zoom; }',
+            stylesheet.cssRules.length,
+        );
     }
 })();
