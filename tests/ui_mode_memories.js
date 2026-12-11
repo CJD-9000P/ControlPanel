@@ -347,10 +347,13 @@ async function runModeMemoryUITests(source) {
  }
  beginEditing();
  request('/api/profiles/'+saved.id).resolve(saved);
- request('/api/profiles').resolve([saved]);
- await saveProfile({preventDefault(){}});
- check($('editor-view').hidden&&!$('curves-list-view').hidden&&$('profile-'+saved.id).focused,
-  'Al guardar se vuelve a Mis curvas y se enfoca la curva guardada');
+ const pendingList=request('/api/profiles');
+ const saving=saveProfile({preventDefault(){}});
+ while(calls.at(-1)!=='/api/profiles')await Promise.resolve();
+ check($('editor-view').hidden&&!$('curves-list-view').hidden&&$('new-profile').focused,
+  'Al confirmar el guardado se vuelve a Mis curvas antes de que responda el listado');
+ pendingList.resolve([saved]);
+ await saving;
  beginEditing();
  request('/api/profiles/'+saved.id).reject(Error('Guardado interrumpido'));
  await saveProfile({preventDefault(){}}).then(()=>{throw Error('Debía fallar el guardado');},()=>{});

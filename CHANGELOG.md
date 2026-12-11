@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.73
+## 0.7.74
+
+- El editor vuelve a Mis curvas en cuanto se confirma el guardado, incluso si la recarga del listado o la sincronización de memorias se retrasan.
+
+## 0.7.73 — referencia histórica, sustituida
 
 - Al guardar una curva, el editor vuelve a la lista de Mis curvas.
 

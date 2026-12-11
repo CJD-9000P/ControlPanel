@@ -921,9 +921,8 @@ async function saveProfile(event){
  }
  button.disabled=savingProfile=true;
  dirty=false;
- let saved;
  try{
-  let sync;
+  let saved,sync;
   try{
    sync=await chooseProfileMemorySync(body);
    if(sync.action==='cancel'){
@@ -935,15 +934,24 @@ async function saveProfile(event){
    dirty ||= wasDirty;
    throw error;
   }
-  selected=saved.id;
-  draft=saved;
-  profileCreationId=null;
-  $('editor-title').textContent='Editar curva';
-  $('export-profile').disabled=false;
-  if(!dirty)$('profile-name').value=saved.name;
+  if(dirty){
+   const current=formProfile();
+   dirty=current.name!==body.name||current.notes!==body.notes||!sameProgram(current.segments,body.segments);
+  }
   const index=profiles.findIndex(profile=>profile.id===saved.id);
   if(index===-1)profiles.push(saved);
   else profiles[index]=saved;
+  if(dirty){
+   selected=saved.id;
+   draft=saved;
+   profileCreationId=null;
+   $('editor-title').textContent='Editar curva';
+   $('export-profile').disabled=false;
+  }else{
+   showCurvesList();
+   renderProfileList();
+   $('new-profile').focus();
+  }
   try{
    await loadProfiles();
    if(saved.queued_memory_updates?.length){
@@ -966,11 +974,6 @@ async function saveProfile(event){
   toast(dirty?'Curva guardada. Quedan cambios por guardar.':'Curva guardada en la biblioteca');
  }finally{
   button.disabled=savingProfile=false;
-  if(saved&&!dirty){
-   showCurvesList();
-   renderProfileList();
-   ($('profile-'+saved.id)||$('new-profile')).focus();
-  }
  }
 }
 function openLoad(p){
