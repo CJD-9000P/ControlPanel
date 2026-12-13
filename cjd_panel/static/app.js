@@ -42,7 +42,10 @@ async function api(path,options={}){
  const method=options.method||'GET',route=path.split('?')[0];
  let timeoutMs=method==='GET'?12000:20000;
  let timeoutMessage='El servidor local no responde a tiempo; consulta el estado antes de repetir una orden.';
- if(method==='GET'&&route==='firings'){
+ if(route==='backup'){
+  timeoutMs=300000;
+  timeoutMessage='La copia está tardando demasiado. Comprueba el estado antes de reintentar.';
+ }else if(method==='GET'&&route==='firings'){
   timeoutMs=30000;
   timeoutMessage='El historial de cocciones está tardando demasiado en cargar. Vuelve a intentarlo.';
  }else if(method==='GET'&&/^firings\/[^/]+$/.test(route)){
@@ -553,6 +556,7 @@ function renderProgram(){
  chart.setAttribute('tabindex',expandable?'0':'-1');
  if(!running&&!completion&&enlargedChart==='program-chart')chartDialog.close();
  $('program-card').dataset.empty=String(!source);
+ $('progress-method').hidden=!source||state.online;
  if(!source){
   stepLabel.textContent=confirmedStep?rawStep:'—';
   $('program-title').textContent='Programa del horno';
@@ -565,7 +569,6 @@ function renderProgram(){
   }
   $('control-segments').innerHTML='';
   $('segment-target').textContent='Sin programa';
-  $('progress-method').textContent='';
   lastTableKey='';
   return;
  }
@@ -635,7 +638,6 @@ function renderProgram(){
   row.classList.toggle('segment-completed',completed?source[n-1].minutes>0:active&&journey.memory===memory&&n<journey.step);
   if(active&&n===rawStep)row.setAttribute('aria-current','step');else row.removeAttribute('aria-current');});
  $('segment-target').textContent=currentStep?`Objetivo: ${source[rawStep].temperature} °C`:'Sin tramo activo';
- $('progress-method').textContent=!state.online?'Sin comunicación: el avance no está confirmado.':active?'Avance visual calculado con la temperatura objetivo en rampas y el contador de minutos en mesetas.':'';
 }
 function updatePhysicalBadges(){
  const idsByProfile=new Map();
@@ -1235,17 +1237,17 @@ function seriesHeading(f,i){return `<span class="series-heading series-${i}">${e
 function observedCell(f,number){const groups=f.statistics.segments.filter(s=>s.step===number);return groups.length?groups.map(s=>`<div class="segment-observation"><strong>${Number.isFinite(s.observed_seconds)?escapeHTML(segmentDuration(s.observed_seconds)):'—'}</strong><small>Memoria ${s.memory||'desconocida'} · |PV − SV| ${fmt(s.mean_abs_deviation)} °C</small><small>${s.samples} muestras · PV ${fmt(s.pv_min)}–${fmt(s.pv_max)} °C</small><small>Media firmada PV − SV: ${fmt(s.mean_deviation)} °C</small></div>`).join(''):'—';}
 function renderStatistics(){
  const metricRows=[['Máxima PV','pv_max',v=>fmt(v)+' °C'],['Duración entre lecturas','duration_seconds',duration],['Desviación media |PV − SV|','mean_abs_deviation',v=>fmt(v)+' °C'],['Continuidad temporal (intervalos ≤ 5 s)','continuity_percent',v=>fmt(v)+' %']];
- if(details.length===1){const f=details[0],s=f.statistics;$('history-statistics').innerHTML='<div class="statistics">'+metricRows.map(([label,key,format])=>`<div class="stat"><small>${label}</small><strong>${format(s[key])}</strong></div>`).join('')+'</div>'+`<p class="helper">${s.gaps} huecos mayores de 5 s · ${s.duplicate_or_reversed} intervalos con fechas repetidas o inversas. Los indicadores usan todas las lecturas.</p>`;
+ if(details.length===1){const f=details[0],s=f.statistics;$('history-statistics').innerHTML='<div class="statistics">'+metricRows.map(([label,key,format])=>`<div class="stat"><small>${label}</small><strong>${format(s[key])}</strong></div>`).join('')+'</div>'+`<p class="helper">${s.gaps} huecos mayores de 5 s · ${s.duplicate_or_reversed} intervalos con fechas repetidas o inversas.</p>`;
+ $('history-statistics-help').textContent='Los indicadores usan todas las lecturas.';
  const numbers=[...new Set([...curvePoints(f.snapshot).slice(1).map((_,i)=>i+1),...s.segments.map(x=>x.step)])].sort((a,b)=>a-b);
  $('history-segments').innerHTML='<h3>Tramos: programa y comportamiento observado</h3><table><thead><tr><th>Tramo</th><th>Desde → Hasta</th><th>Programado</th><th>Tiempo observado, muestras y análisis</th></tr></thead><tbody>'+numbers.map(n=>{const start=f.snapshot[n-1],end=f.snapshot[n];return `<tr><td>${n}</td><td>${start&&end?`${fmt(start.temperature)} → ${fmt(end.temperature)} °C`:'—'}</td><td>${start&&end?fmt(start.minutes)+' min':'—'}</td><td>${observedCell(f,n)}</td></tr>`;}).join('')+'</tbody></table>';
  }else{
  const comparable=details[0].curve_key&&details.every(f=>f.curve_key===details[0].curve_key);
- $('history-statistics').innerHTML=`<h3>Comparación de resultados</h3><p class="helper">${comparable?'Programas coincidentes, ignorando C01.':'Programas diferentes o incompletos: no permiten clasificar qué cocción fue mejor.'}</p>`+metricRows.map(([label,key,format])=>{const max=Math.max(0,...details.map(f=>f.statistics[key]).filter(Number.isFinite));return `<section class="comparison-metric"><h4>${label}</h4>${details.map((f,i)=>{const v=f.statistics[key],width=Number.isFinite(v)&&max>0?Math.max(0,Math.min(100,key==='continuity_percent'?v:v/max*100)):0;return `<div class="comparison-bar-row">${seriesHeading(f,i)}<svg class="metric-track" viewBox="0 0 100 7" preserveAspectRatio="none" role="img" aria-label="${escapeHTML(label)}: ${format(v)}"><rect class="fill-${i}" width="${width}" height="7" rx="3"/></svg><strong>${format(v)}${i?`<small class="metric-delta">${metricDelta(v,details[0].statistics[key],key)}</small>`:''}</strong></div>`;}).join('')}</section>`;}).join('')+`<h3>Observaciones y resultados registrados</h3><div class="comparison-notes">${details.map((f,i)=>`<div class="note-preview">${seriesHeading(f,i)}<p>${escapeHTML(f.notes||'Sin observaciones personales.')}</p></div>`).join('')}</div>`;
+ $('history-statistics-help').textContent=comparable?'Para comparar los programas se excluye la temperatura inicial C01. Los demás puntos coinciden.':'Los programas son diferentes o están incompletos. Compara los resultados teniendo en cuenta esas diferencias.';
+ $('history-statistics').innerHTML=`<h3>Comparación de resultados</h3>`+metricRows.map(([label,key,format])=>{const max=Math.max(0,...details.map(f=>f.statistics[key]).filter(Number.isFinite));return `<section class="comparison-metric"><h4>${label}</h4>${details.map((f,i)=>{const v=f.statistics[key],width=Number.isFinite(v)&&max>0?Math.max(0,Math.min(100,key==='continuity_percent'?v:v/max*100)):0;return `<div class="comparison-bar-row">${seriesHeading(f,i)}<svg class="metric-track" viewBox="0 0 100 7" preserveAspectRatio="none" role="img" aria-label="${escapeHTML(label)}: ${format(v)}"><rect class="fill-${i}" width="${width}" height="7" rx="3"/></svg><strong>${format(v)}${i?`<small class="metric-delta">${metricDelta(v,details[0].statistics[key],key)}</small>`:''}</strong></div>`;}).join('')}</section>`;}).join('')+`<h3>Observaciones y resultados registrados</h3><div class="comparison-notes">${details.map((f,i)=>`<div class="note-preview">${seriesHeading(f,i)}<p>${escapeHTML(f.notes||'Sin observaciones personales.')}</p></div>`).join('')}</div>`;
  const numbers=[...new Set(details.flatMap(f=>f.statistics.segments.map(s=>s.step)))].sort((a,b)=>a-b);
  $('history-segments').innerHTML='<h3>Comparar tramos, tiempos observados y desviación PV − SV</h3><table class="comparison-table"><thead><tr><th>Tramo</th>'+details.map((f,i)=>`<th>${seriesHeading(f,i)}</th>`).join('')+'</tr></thead><tbody>'+numbers.map(n=>`<tr><td>${n}</td>${details.map(f=>`<td>${observedCell(f,n)}</td>`).join('')}</tr>`).join('')+'</tbody></table>';
  }
- if(details.length>1)$('history-statistics').innerHTML+='<p class="helper">Δ indica la diferencia respecto a la primera cocción seleccionada. La continuidad usa una escala fija de 0 a 100 %. Los indicadores describen medidas, no valoran la calidad del resultado.</p>';
- $('history-segments').innerHTML+='<p class="helper">Tiempo observado: solo intervalos consecutivos de hasta 5 s dentro del mismo tramo y memoria. Un mismo número puede representar temperaturas distintas en programas diferentes. La desviación no es una valoración de calidad. Sin snapshot no se inventa el programa.</p>';
 }
 function metricDelta(value,baseline,key){if(!Number.isFinite(value)||!Number.isFinite(baseline))return 'Δ —';const delta=value-baseline,sign=delta>=0?'+':'−';return `Δ ${sign}${key==='duration_seconds'?duration(Math.abs(delta)):fmt(Math.abs(delta))+(key==='continuity_percent'?' puntos porcentuales':' °C')}`;}
 const firingPhotoUrls=new Set();
@@ -1603,7 +1605,7 @@ $('run').onclick=safe(async()=>{
 });
 $('pause').onclick=safe(()=>command('pause'));$('resume').onclick=safe(()=>command('resume'));
 $('stop').onclick=safe(async()=>{if(await confirmAction('Parar la cocción','Se enviara la orden que detiene la cocción, ¿esta segur@?'))await command('stop');});
-for(const button of document.querySelectorAll('#page-curves [data-curve-help]')){
+for(const button of document.querySelectorAll('[data-curve-help]')){
  button.onclick=()=>{
   const help=$(button.getAttribute('aria-controls'));
   help.hidden=!help.hidden;
@@ -1656,7 +1658,33 @@ $('export-firing').onclick=safe(()=>download('firings/'+detailID+'/csv','coccion
 $('firing-form').oninput=()=>{firingDirty=true;};
 $('firing-form').onsubmit=safe(async e=>{e.preventDefault();const id=detailID;await api('firings/'+id,{method:'PUT',body:{name:$('firing-name').value,notes:$('firing-notes').value}});pendingFiringDetails.delete(id);if(detailID===id)firingDirty=false;await loadHistory();if(detailID===id)await showFiring([id]);toast('Nombre y observaciones guardados.');});
 $('delete-firing').onclick=safe(async()=>{if(await confirmAction('Eliminar esta cocción','Se eliminarán sus lecturas, eventos y observaciones. Los perfiles y las memorias no se modifican.')){await api('firings/'+detailID,{method:'DELETE'});selectedFirings.delete(detailID);detailID=null;details=[];firingDirty=false;$('history-detail').hidden=true;await loadHistory();toast('Cocción eliminada.');}});
-$('backup').onclick=safe(()=>download('backup','cjd-backup.sqlite3'));
+let restoringBackup=false;
+$('backup').onclick=safe(async()=>{
+ const allowed=!!state.update_idle&&!restoringBackup;
+ $('import-backup').disabled=!allowed;
+ $('backup-unavailable').hidden=allowed;
+ const action=await scheduleDialogChoice($('backup-dialog'));
+ if(action==='export')await download('backup','cjd-backup.sqlite3');
+ if(action==='import'&&allowed){
+  $('backup-file').value='';
+  $('backup-file').click();
+ }
+});
+$('backup-file').onchange=safe(async()=>{
+ const file=$('backup-file').files[0];
+ if(!file||restoringBackup)return;
+ if(file.size>512*1024*1024)throw Error('La copia supera 512 MiB.');
+ if(dirty||firingDirty)throw Error('Guarda o descarta los cambios que tienes abiertos antes de importar.');
+ if(!await confirmAction('Restaurar copia de seguridad',
+  'La copia sustituirá las curvas, las cocciones, la actividad y las memorias del simulador. Se guardará una copia de la base actual en el servidor. ¿Quieres continuar?'))return;
+ restoringBackup=true;
+ try{
+  await api('backup',{method:'POST',headers:{'Content-Type':'application/vnd.sqlite3'},body:file});
+  sessionStorage.setItem('cjd-backup-restored','1');
+  if(location.hash.startsWith('#history/'))history.replaceState(null,'','#history');
+  location.reload();
+ }finally{restoringBackup=false;}
+});
 for(const[id,type]of[['import-profile','profiles'],['import-firing','firings']])$(id).onclick=()=>{importType=type;$('csv-file').value='';$('csv-file').click();};
 $('csv-file').onchange=safe(async()=>{const file=$('csv-file').files[0];if(!file)return;if(file.size>32*1024*1024)throw Error('El archivo supera 32 MiB.');const result=await api(importType+'/import',{method:'POST',headers:{'Content-Type':'text/csv'},body:await file.text()});if(importType==='profiles'){await loadProfiles();await editProfile(result,result.id);}else{await loadHistory();await showFiring([result.id]);}toast(importType==='profiles'?'Curva importada.':'Cocción añadida al historial.');});
 $('auth-form').onsubmit=safe(async e=>{e.preventDefault();token=$('access-token').value;await api(webStatePath);sessionStorage.setItem('cjd-token',token);$('access-token').value='';$('auth-dialog').close();await loadProfiles();await refresh();await openPanelRoute();});
@@ -1669,7 +1697,12 @@ async function openPanelRoute(){
  }else if(pages.includes(route))await navigate(route);
 }
 window.addEventListener('hashchange',safe(openPanelRoute));
-async function init(){await refresh();try{await loadProfiles();await openPanelRoute();}catch(e){if(!$('auth-dialog').open)toast(e.message,true);}let nextEvents=performance.now()+2000,nextHistory=0,lastHistoryFiring=null,refreshingHistory=false;
+async function init(){
+ if(sessionStorage.getItem('cjd-backup-restored')){
+  sessionStorage.removeItem('cjd-backup-restored');
+  toast('Copia de seguridad restaurada.');
+ }
+ await refresh();try{await loadProfiles();await openPanelRoute();}catch(e){if(!$('auth-dialog').open)toast(e.message,true);}let nextEvents=performance.now()+2000,nextHistory=0,lastHistoryFiring=null,refreshingHistory=false;
  function refreshDelay(){
   return page==='control'&&state.mode==='simulator'&&state.online&&state.state===1?500:2000;
  }

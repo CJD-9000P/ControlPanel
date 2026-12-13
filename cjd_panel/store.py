@@ -24,6 +24,7 @@ class Store:
         self.lock = threading.RLock()
         # Cache only the derived series and statistics; read mutable metadata from SQLite.
         self._closed_charts = OrderedDict()
+        self._history_generation = 0
         self._closed_charts_lock = threading.Lock()
         self.mqtt_history_enabled = False
         self.db = sqlite3.connect(self.path, check_same_thread=False)
@@ -437,6 +438,8 @@ class Store:
         return profile({"name": row["name"], "segments": segments})
 
     def firing(self, ident, chart=False, *, compact=False):
+        with self._closed_charts_lock:
+            generation = self._history_generation
         with self._read_snapshot() as db:
             row = db.execute('''SELECT f.*, EXISTS(
                 SELECT 1 FROM firing_photos p WHERE p.firing_id=f.id
@@ -447,7 +450,8 @@ class Store:
             cached = None
             if cacheable:
                 with self._closed_charts_lock:
-                    cached = self._closed_charts.get(ident)
+                    if generation == self._history_generation:
+                        cached = self._closed_charts.get(ident)
                     if cached is not None:
                         self._closed_charts.move_to_end(ident)
             if cached is None:
@@ -465,12 +469,75 @@ class Store:
                       'statistics': summarize(all_rows), 'samples': len(all_rows)}
             if cacheable:
                 with self._closed_charts_lock:
-                    self._closed_charts[ident] = cached
-                    self._closed_charts.move_to_end(ident)
-                    if len(self._closed_charts) > MAX_CLOSED_CHARTS:
-                        self._closed_charts.popitem(last=False)
+                    if generation == self._history_generation:
+                        self._closed_charts[ident] = cached
+                        self._closed_charts.move_to_end(ident)
+                        if len(self._closed_charts) > MAX_CLOSED_CHARTS:
+                            self._closed_charts.popitem(last=False)
         data.update(cached)
         return data
+
+    def restore_backup(self, path):
+        tables = ('profiles', 'simulator_memories', 'memory_observations', 'memory_proposals',
+                  'firings', 'firing_photos', 'readings', 'events')
+        saved = self.path.with_name(f'cjd.pre-restore-{uuid.uuid4().hex}.sqlite3')
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as source, self.lock:
+                source.execute('PRAGMA trusted_schema=OFF')
+                if source.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
+                    raise ValueError('La copia debe usar la misma versión del esquema SQLite que el panel.')
+                source_tables = {row[0] for row in source.execute(
+                    "SELECT name FROM sqlite_schema WHERE type='table'")}
+                if any(table not in source_tables for table in tables):
+                    raise ValueError('La copia no contiene todas las tablas del panel.')
+                if source.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
+                    raise ValueError('La copia SQLite contiene errores.')
+                for table in tables:
+                    expected = {row[1] for row in self.db.execute(f'PRAGMA table_info({table})')}
+                    actual = {row[1] for row in source.execute(f'PRAGMA table_info({table})')}
+                    if expected != actual:
+                        raise ValueError('La estructura de la copia no coincide con la base del panel.')
+
+                for table in ('profiles', 'firings', 'memory_proposals'):
+                    if any(not isinstance(ident, str) or not re.fullmatch(r'[0-9a-f]{32}', ident)
+                           for (ident,) in source.execute(f'SELECT id FROM {table}')):
+                        raise ValueError('La copia contiene identificadores no válidos.')
+                for memory, raw in source.execute('SELECT memory,segments FROM simulator_memories'):
+                    try:
+                        segments = json.loads(raw)
+                        if (not 1 <= memory <= 4 or len(segments) != 20
+                                or any(type(t) is not int or type(m) is not int or not -32768 <= t <= 32767
+                                       or not 0 <= m <= 32767 for t, m in segments)):
+                            raise ValueError()
+                    except (ValueError, TypeError):
+                        raise ValueError('La copia contiene una memoria del simulador no válida.') from None
+
+                # Copy data into the existing schema so a file cannot install schema objects.
+                saved.touch(mode=0o600, exist_ok=False)
+                self.backup(saved)
+                with self.db:
+                    for table in reversed(tables):
+                        self.db.execute(f'DELETE FROM {table}')
+                    for table in tables:
+                        names = [row[1] for row in self.db.execute(f'PRAGMA table_info({table})')]
+                        fields = ','.join(f'"{name}"' for name in names)
+                        placeholders = ','.join('?' for _ in names)
+                        rows = source.execute(f'SELECT {fields} FROM {table}')
+                        self.db.executemany(f'INSERT INTO {table} ({fields}) VALUES ({placeholders})', rows)
+                    self.db.execute("""
+                        UPDATE firings SET status='interrupted',
+                        ended_at=COALESCE((SELECT MAX(timestamp) FROM readings WHERE firing_id=firings.id), started_at)
+                        WHERE ended_at IS NULL
+                    """)
+                    self.db.execute(
+                        "INSERT INTO events(timestamp,kind,origin,message) VALUES (?,?,?,?)",
+                        (utcnow(), 'backup_restored', 'system', 'Copia de seguridad SQLite restaurada.'))
+                with self._closed_charts_lock:
+                    self._closed_charts.clear()
+                    self._history_generation += 1
+        except sqlite3.DatabaseError as error:
+            raise ValueError('No se pudo restaurar una copia SQLite válida del panel.') from error
+        return saved.name
 
     def backup(self, destination):
         with self.lock:

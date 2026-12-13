@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.78
+## 0.7.79
+
+- Control del horno y Mis cocciones muestran las explicaciones al pulsar el botón de ayuda.
+- El pie reúne nombre y versión y abre un diálogo para exportar o restaurar copias SQLite.
+
+## 0.7.78 — referencia histórica, sustituida
 
 - Mis curvas empieza por las memorias y muestra ayuda bajo demanda en las memorias, la biblioteca y el editor.
 

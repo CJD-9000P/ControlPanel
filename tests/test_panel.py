@@ -385,6 +385,43 @@ class PanelTest(unittest.TestCase):
             self.assertEqual(db.execute('SELECT id FROM profiles').fetchone()[0],p['id'])
             self.assertEqual(db.execute('SELECT count(*) FROM firings').fetchone()[0],1)
 
+    def test_backup_restore_preserves_previous_database_and_restores_history(self):
+        original = self.store.save_profile(sample('Curva de la copia'))
+        firing = self.store.start('Cocción de la copia', 1, original['segments'], 'app')
+        self.store.finish(firing)
+        backup = self.request('backup')['body']
+        self.store.update_firing(firing, {'name': 'Edición posterior', 'notes': ''})
+        self.store.save_profile(sample('Curva añadida después'))
+        headers = {'CONTENT_TYPE': 'application/vnd.sqlite3'}
+        result = self.request('backup', 'POST', backup, headers)
+        self.assertEqual(result['status'], 200, result['json'])
+        self.assertEqual([p['name'] for p in self.store.profiles()], ['Curva de la copia'])
+        self.assertEqual(self.store.firing(firing)['name'], 'Cocción de la copia')
+        previous = self.store.path.parent / result['json']['previous_backup']
+        with closing(sqlite3.connect(previous)) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM profiles').fetchone()[0], 2)
+        self.assertEqual(self.store.events()[0]['kind'], 'backup_restored')
+
+    def test_backup_restore_rejects_invalid_files_and_active_firings(self):
+        original = self.store.save_profile(sample('Conservar'))
+        headers = {'CONTENT_TYPE': 'application/vnd.sqlite3'}
+        self.assertEqual(self.request('backup', 'POST', b'archivo invalido', headers)['status'], 400)
+        backup = self.request('backup')['body']
+        self.order('run', memory=1)
+        self.assertEqual(self.request('backup', 'POST', backup, headers)['status'], 400)
+        self.assertEqual(self.store.profiles()[0]['id'], original['id'])
+
+    def test_backup_restore_reloads_simulator_memories(self):
+        self.worker.adapter_factory = lambda mode: SimulatedRTU(store=self.store)
+        segments = [(25 + index, 10 if index < 19 else 0) for index in range(20)]
+        self.store.save_simulator_memory(1, segments)
+        backup = self.request('backup')['body']
+        self.store.save_simulator_memory(1, [(50, 0)] * 20)
+        result = self.request('backup', 'POST', backup, {'CONTENT_TYPE': 'application/vnd.sqlite3'})
+        self.assertEqual(result['status'], 200, result['json'])
+        self.order('read')
+        self.assertEqual(self.worker.snapshot()['memories'][1][0], {'temperature': 25, 'minutes': 10})
+
     def test_favorite_changes_order_and_survives_profile_edits(self):
         first = self.store.save_profile(sample('Alfa'))
         last = self.store.save_profile(sample('Zeta'))

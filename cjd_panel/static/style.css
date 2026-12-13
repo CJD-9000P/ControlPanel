@@ -478,3 +478,19 @@ footer > a {
 .desktop-curve-options [role="option"]:focus-visible {outline-offset:-3px}
 .live-range{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .live-range select{width:auto;min-height:32px;padding:4px 8px}
+
+.panel-footer {
+  display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;
+}
+.footer-brand {grid-column:2;grid-row:1;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.panel-footer #version {margin-left:0;align-self:auto}
+.panel-footer .footer-help {grid-column:1;grid-row:1;justify-self:start;display:inline-flex;align-items:center;text-decoration:none}
+.panel-footer #backup {grid-column:3;grid-row:1;justify-self:end}
+#control-curve-label {margin:0}
+#control-library > .curve-help-heading {margin:12px 0 7px}
+@media (max-width:480px) {
+  .panel-footer {grid-template-columns:1fr 1fr}
+  .footer-brand {grid-column:1/-1;justify-self:center}
+  .panel-footer .footer-help {grid-column:1;grid-row:2}
+  .panel-footer #backup {grid-column:2;grid-row:2}
+}

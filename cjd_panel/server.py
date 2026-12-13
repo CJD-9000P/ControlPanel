@@ -30,6 +30,7 @@ from .store import MAX_PHOTO_BYTES
 
 STATIC = Path(__file__).parent / "static"
 MAX_BODY = 32 * 1024 * 1024
+MAX_BACKUP_BODY = 512 * 1024 * 1024
 CSV_FIELDS = ["timestamp", "pv", "sv", "state", "step", "minutes", "memory"]
 CSV_FIRING_METADATA = ["cjd_program", "cjd_segment_times"]
 LEGACY_FIRING_FIELDS = {"fecha", "hora", "PV", "SV", "segmento", "estado", "tiempo_CJD"}
@@ -250,6 +251,12 @@ class Application:
             if origin and urlsplit(origin).netloc != env.get("HTTP_HOST"):
                 return self.error(403, "Origen de solicitud no permitido.")
             length = int(env.get("CONTENT_LENGTH") or 0)
+            if path == "/api/backup" and method == "POST":
+                if env.get("CONTENT_TYPE") != "application/vnd.sqlite3":
+                    return self.error(415, "Selecciona un archivo de copia SQLite.")
+                if not 0 < length <= MAX_BACKUP_BODY:
+                    return self.error(413, "La copia debe ocupar más de 0 y como máximo 512 MiB.")
+                return self.restore_backup(env["wsgi.input"], length)
             if not 0 <= length <= MAX_BODY:
                 return self.error(413, "El archivo supera 32 MiB.")
             if photo_route and length > MAX_PHOTO_BYTES:
@@ -402,6 +409,22 @@ class Application:
                 self.store.backup(dest)
                 return self.download(dest.open("rb"), "cjd-backup.sqlite3", "application/vnd.sqlite3")
         raise KeyError("Recurso o método no encontrado.")
+
+    def restore_backup(self, incoming, length):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "backup.sqlite3"
+            with path.open("wb") as target:
+                while length:
+                    block = incoming.read(min(length, 256 * 1024))
+                    if not block:
+                        raise ValueError("La carga de la copia de seguridad está incompleta.")
+                    target.write(block)
+                    length -= len(block)
+            with path.open("rb") as source:
+                if source.read(16) != b"SQLite format 3\x00":
+                    raise ValueError("El archivo no es una copia SQLite.")
+            future = self.worker.submit('restore_backup', {'restore': lambda: self.store.restore_backup(path)})
+            return self.json(future.result())
 
     @staticmethod
     def csv_firing_program(value):

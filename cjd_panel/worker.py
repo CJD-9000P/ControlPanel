@@ -775,6 +775,25 @@ class Worker:
             if historical != (operation == 'repeat_firing'):
                 raise ValueError("El origen del programa no corresponde a la orden.")
             operation = 'run'
+        if operation == 'restore_backup':
+            restore = data.get('restore')
+            if not callable(restore) or not self.snapshot()['update_idle']:
+                raise ValueError('El programador debe estar parado, comunicado y sin cocciones programadas.')
+            self._poll()
+            if not self.snapshot()['update_idle']:
+                raise ValueError('El estado del programador ha cambiado. La copia no se ha restaurado.')
+            with self.lock:
+                saved = restore()
+                # Invalidate commands queued against the previous library and reread the memories.
+                self.generation += 1
+                self.memories = {}
+                self.completed_memory = self.completed_firing_id = None
+                if self.mode == 'simulator' and self.adapter_factory:
+                    replacement = self.adapter_factory('simulator')
+                    self.adapter.close()
+                    self.adapter = replacement
+                self.state = {**self.state, 'online': False}
+            return {'message': 'Copia de seguridad restaurada.', 'previous_backup': saved}
         if operation == 'prepare_update':
             launch = data.get('launch')
             if not callable(launch) or not self.snapshot()['update_idle']:
