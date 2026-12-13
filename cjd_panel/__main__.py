@@ -95,7 +95,7 @@ def main():
                         serial_ports=available_serial_ports, selected_port=selected_port,
                         default_port=serial_config.port,
                         probe_factory=probe_factory if serial_dependencies_available() else None)
-        updater = ProgramUpdater.for_service(base, args.data_dir.resolve(), args.port, worker)
+        updater = ProgramUpdater.for_service(base, args.data_dir.resolve(), args.port, worker, host=args.host)
         bridge = proxy = proxy_thread = None
         try:
             if mqtt_config:

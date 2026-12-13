@@ -104,10 +104,11 @@ def unpack_release(version, directory):
 
 
 class ProgramUpdater:
-    def __init__(self, root, data_dir, port, worker):
+    def __init__(self, root, data_dir, port, worker, *, host="127.0.0.1"):
         self.root = root
         self.data_dir = data_dir
         self.port = port
+        self.host = host
         self.worker = worker
         self.lock = threading.Lock()
         self.next_check = 0
@@ -119,12 +120,12 @@ class ProgramUpdater:
         self.error = None
 
     @classmethod
-    def for_service(cls, root, data_dir, port, worker):
+    def for_service(cls, root, data_dir, port, worker, *, host="127.0.0.1"):
         if not os.environ.get('INVOCATION_ID') or not shutil.which('systemd-run'):
             return None
         try:
             if systemctl('show', SERVICE, '--property=MainPID', '--value', timeout=3) == str(os.getpid()):
-                return cls(root, data_dir, port, worker)
+                return cls(root, data_dir, port, worker, host=host)
         except (OSError, subprocess.SubprocessError):
             pass
         return None
@@ -204,10 +205,10 @@ class ProgramUpdater:
 
             def launch():
                 subprocess.run(
-                    ['systemd-run', '--user', '--quiet', '--no-block',
+                    ['systemd-run', '--user', '--quiet', '--no-block', '--collect',
                      '--unit=cjd-panel-update', '--property=UMask=0077',
                      sys.executable, str(runner),
-                     str(self.root), str(self.data_dir), str(self.port), version],
+                     str(self.root), str(self.data_dir), str(self.port), version, self.host],
                     check=True, timeout=8,
                 )
 

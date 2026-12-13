@@ -3,6 +3,7 @@ from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -100,6 +101,17 @@ class UpdateWorkerTests(unittest.TestCase):
 
 
 class ApplyUpdateTests(unittest.TestCase):
+    def test_health_check_uses_configured_address(self):
+        for host, address in (('100.117.54.73', '100.117.54.73'), ('0.0.0.0', '127.0.0.1')):
+            with self.subTest(host=host), patch.object(apply_update.urllib.request, 'build_opener') as build:
+                opener = build.return_value
+                response = Mock()
+                response.__enter__ = Mock(return_value=BytesIO(b'{"status":"ok","version":"0.7.77"}'))
+                response.__exit__ = Mock(return_value=False)
+                opener.open.return_value = response
+                apply_update.wait_for_version(8080, '0.7.77', host)
+                opener.open.assert_called_once_with(f'http://{address}:8080/healthz', timeout=2)
+
     def test_restart_failure_restores_sources_and_preserves_data(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -119,7 +131,7 @@ class ApplyUpdateTests(unittest.TestCase):
             db.commit()
             db.close()
             with (
-                patch.object(apply_update, 'systemctl', side_effect=[str(root), '', '', '', '', '']) as service,
+                patch.object(apply_update, 'systemctl', side_effect=[str(root), '', '', '', subprocess.CalledProcessError(1, 'reset-failed'), '']) as service,
                 patch.object(apply_update, 'wait_for_version', side_effect=RuntimeError('health failure')),
                 self.assertRaisesRegex(RuntimeError, 'health failure'),
             ):

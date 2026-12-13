@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.76
+## 0.7.77
+
+- El actualizador web comprueba el panel en la dirección configurada y libera la unidad temporal tras cada intento. Si revierte una actualización, vuelve a arrancar la versión anterior aunque systemd ya haya descargado el estado de su unidad.
+
+## 0.7.76 — referencia histórica, sustituida
 
 - El CSV de una cocción incluye el programa original si está disponible y los tiempos observados por tramo. Los CSV antiguos siguen siendo compatibles.
 

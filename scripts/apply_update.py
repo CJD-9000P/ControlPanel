@@ -21,12 +21,13 @@ def systemctl(*args):
     ).strip()
 
 
-def wait_for_version(port, version):
+def wait_for_version(port, version, host="127.0.0.1"):
+    health_host = "127.0.0.1" if host == "0.0.0.0" else host
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         try:
-            with opener.open(f'http://127.0.0.1:{port}/healthz', timeout=2) as response:
+            with opener.open(f'http://{health_host}:{port}/healthz', timeout=2) as response:
                 state = json.load(response)
             if state == {'status': 'ok', 'version': version}:
                 return
@@ -36,7 +37,7 @@ def wait_for_version(port, version):
     raise RuntimeError('El servicio actualizado no respondió con la versión esperada.')
 
 
-def apply(root, data, port, version, workspace):
+def apply(root, data, port, version, workspace, *, host="127.0.0.1"):
     prepared = workspace / 'prepared'
     previous = workspace / 'previous'
     previous.mkdir()
@@ -60,7 +61,7 @@ def apply(root, data, port, version, workspace):
                 incoming.rename(target)
                 installed.append(target)
         systemctl('start', SERVICE)
-        wait_for_version(port, version)
+        wait_for_version(port, version, host)
     except Exception:
         systemctl('stop', SERVICE)
         with (data / 'service.lock').open('a') as lock:
@@ -69,7 +70,11 @@ def apply(root, data, port, version, workspace):
                 target.rename(prepared / target.name)
             for target in backups:
                 (previous / target.name).rename(target)
-        systemctl('reset-failed', SERVICE)
+        try:
+            systemctl('reset-failed', SERVICE)
+        except subprocess.CalledProcessError:
+            # A stopped unit may already have been unloaded.
+            pass
         systemctl('start', SERVICE)
         raise
 
@@ -77,9 +82,10 @@ def apply(root, data, port, version, workspace):
 def main():
     root, data = map(Path, sys.argv[1:3])
     port, version = int(sys.argv[3]), sys.argv[4]
+    host = sys.argv[5] if len(sys.argv) > 5 else "127.0.0.1"
     workspace = Path(__file__).resolve().parent
     try:
-        apply(root, data, port, version, workspace)
+        apply(root, data, port, version, workspace, host=host)
     except Exception:
         error = 'No se pudo actualizar el programa. Consulta el registro cjd-panel-update.service.'
         (data / '.update-error.tmp').write_text(json.dumps(error))
