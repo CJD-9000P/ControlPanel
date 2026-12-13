@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.77
+## 0.7.78
+
+- Mis curvas empieza por las memorias y muestra ayuda bajo demanda en las memorias, la biblioteca y el editor.
+
+## 0.7.77 — referencia histórica, sustituida
 
 - El actualizador web comprueba el panel en la dirección configurada y libera la unidad temporal tras cada intento. Si revierte una actualización, vuelve a arrancar la versión anterior aunque systemd ya haya descargado el estado de su unidad.
 

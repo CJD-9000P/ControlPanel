@@ -393,7 +393,7 @@ function renderState(){
   $('control-curve').value='';
  }
  lastCompletion=completion?.id??null;
- $('memory-inventory-title').textContent=physical?'Memorias en el programador':'Memorias del simulador';
+ $('memory-inventory-title').textContent=physical?'Memorias del programador':'Memorias del simulador';
  $('version').textContent=state.version?'v'+state.version:'';
  for(const id of ['pv','sv'])$(id).textContent=online?state[id]:'—';
  const scheduled=state.scheduled_start;
@@ -872,7 +872,6 @@ function formProfile(){
 }
 function previewCurve(){
  const p=formProfile(),start=profilePreviewStart(p.segments);
- $('editor-pv').textContent=start.label;
  $('initial-pv').textContent=start.label;
  const preview=previewSegments(p.segments,start.temperature);
  const points=curvePoints(preview),programmedSteps=Math.max(0,points.length-1);
@@ -1604,6 +1603,13 @@ $('run').onclick=safe(async()=>{
 });
 $('pause').onclick=safe(()=>command('pause'));$('resume').onclick=safe(()=>command('resume'));
 $('stop').onclick=safe(async()=>{if(await confirmAction('Parar la cocción','Se enviara la orden que detiene la cocción, ¿esta segur@?'))await command('stop');});
+for(const button of document.querySelectorAll('#page-curves [data-curve-help]')){
+ button.onclick=()=>{
+  const help=$(button.getAttribute('aria-controls'));
+  help.hidden=!help.hidden;
+  button.setAttribute('aria-expanded',String(!help.hidden));
+ };
+}
 $('new-profile').onclick=safe(()=>editProfile({name:'',notes:'',segments:Array.from({length:20},(_,i)=>({temperature:i?100:state.online?state.pv:0,minutes:i===0?10:0}))}));
 $('profile-search').oninput=renderProfileList;
 $('profile-list').onclick=safe(async e=>{const b=e.target.closest('[data-profile-action]');if(!b)return;const p=profiles.find(p=>p.id===b.dataset.id);if(!p)throw Error('Curva no disponible.');switch(b.dataset.profileAction){case'favorite':{

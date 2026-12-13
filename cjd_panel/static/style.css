@@ -56,6 +56,13 @@
 .section-actions {display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
 .section-actions > strong {color:var(--ink);font-size:13px;font-weight:650}
 .section-actions .tool-buttons {gap:6px}
+.curve-help-heading {display:flex;align-items:center;gap:8px;min-width:0}
+.curve-help-button {flex:none;min-width:36px;font-size:14px;line-height:1}
+.curve-help-button[aria-expanded="true"] {border-color:var(--green)}
+.curve-help-content {background:var(--raised);border-radius:8px;padding:8px 12px;color:var(--ink);font-size:13px;margin:8px 0 12px}
+.curve-help-content p {margin:4px 0}
+.section-actions > .curve-help-content {flex-basis:100%;margin:0}
+#profile-form > .curve-help-heading {margin-bottom:8px}
 #history-detail .card-heading > div {min-width:0;overflow-wrap:anywhere}
 #control-library[data-awaiting-curve="true"] :is(select,.desktop-curve-button) {
   border-color:var(--green);background:var(--green-dark);color:var(--ink);
