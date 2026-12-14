@@ -52,7 +52,15 @@
     <p id="progress-method" class="warning-text" hidden>Sin comunicación. El avance está pendiente de confirmar.</p>
     <div class="tool-buttons"><button id="toggle-program-chart" class="button secondary" aria-controls="program-chart-panel" aria-expanded="true">Ocultar gráfica</button><button id="toggle-program-table" class="button secondary" aria-controls="program-table" aria-expanded="true">Ocultar tabla</button></div>
   </div>
-  <div id="program-chart-panel"><div id="program-chart" class="chart chart-mini" role="button" tabindex="-1" aria-disabled="true" aria-label="Ampliar gráfica del programa del horno"></div><div class="legend"><span class="legend-green">Recorrido observado</span><span class="legend-orange">Avance</span><span>Programa pendiente</span></div></div>
+  <div id="program-chart-panel">
+    <div class="program-chart-help">
+      <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre la gráfica a pantalla completa" aria-controls="program-chart-help-text" aria-expanded="false" data-curve-help>❓</button>
+    </div>
+    <div id="program-chart-help-text" class="curve-help-content" hidden>
+      <p>Durante una cocción, toca o haz clic en la gráfica para verla a pantalla completa. Verás el estado del horno, el tramo actual y el total, y las temperaturas real (PV) y objetivo (SV) junto al punto de avance.</p>
+      <p>El tiempo real del tramo suma los intervalos en marcha que registra el servidor. El contador CJD (CCH) muestra los minutos que informa el programador. La barra indica el avance del contador sobre la duración programada.</p>
+    </div>
+    <div id="program-chart" class="chart chart-mini" role="button" tabindex="-1" aria-disabled="true" aria-label="Ampliar gráfica del programa del horno"></div><div class="legend"><span class="legend-green">Recorrido observado</span><span class="legend-orange">Avance</span><span>Programa pendiente</span></div></div>
 </div>
 <div id="program-table"><h3>Tramos · solo lectura</h3><div class="control-segment-table"><table><thead><tr><th scope="col">Tramo</th><th scope="col">Tª inicial</th><th scope="col">Programada</th><th scope="col">Real</th><th scope="col">Tª final</th></tr></thead><tbody id="control-segments"></tbody></table></div></div></article>
 <details id="live-readings" class="card"><summary>Lecturas en tiempo real · PV y SV</summary>
@@ -236,8 +244,9 @@
       <div><span>Tramo actual</span><strong id="firing-chart-step">—</strong></div>
       <div id="firing-chart-state" class="state-metric"><strong id="firing-chart-state-label">—</strong></div>
       <div class="firing-chart-timer">
-        <span>Tiempo del tramo</span><strong id="firing-chart-time">—</strong>
-        <progress id="firing-chart-progress" max="100" value="0" aria-label="Progreso del tiempo del tramo" hidden></progress>
+        <span>Tiempo real del tramo</span><strong id="firing-chart-time">—</strong>
+        <span>Contador CJD (CCH)</span><strong id="firing-chart-cjd">—</strong>
+        <progress id="firing-chart-progress" max="100" value="0" aria-label="Progreso del contador CJD sobre el tiempo programado" hidden></progress>
       </div>
     </div>
     <header class="firing-chart-toolbar">

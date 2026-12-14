@@ -163,30 +163,32 @@ async function runModeMemoryUITests(source) {
  check(startsAt('mini-sim',25)&&$('mini-sim').innerHTML.includes('referencia'),'Un perfil ajeno no hereda la PV de la cocción activa');
  const viewer=$('firing-chart-viewport');
  viewer.clientWidth=360;viewer.clientHeight=600;
- await receiveState({...running,minutes:3});
+ await receiveState({...running,minutes:3,segment_run_seconds:{4:{1:241}}});
  $('program-chart').onclick();
  check($('firing-chart-dialog').open&&!$('firing-chart-live').hidden,'La gráfica activa se amplía con los indicadores en directo');
  check($('firing-chart-step').textContent==='1 / 1'&&$('firing-chart-state-label').textContent==='FUNCIONANDO',
   'El visor refleja el tramo y estado del horno');
- check($('firing-chart-time').textContent.startsWith('3:00 / 42')&&!$('firing-chart-progress').hidden,
-  'El visor reutiliza el reloj y el progreso del tramo');
+ check($('firing-chart-time').textContent==='4 min 1 s'&&$('firing-chart-cjd').textContent==='3 min'&&!$('firing-chart-progress').hidden,
+  'El visor distingue el reloj del servidor del contador CJD y conserva el progreso');
  check(viewer.innerHTML.includes('PV 89 °C')&&viewer.innerHTML.includes('SV 130 °C'),
   'Junto al punto se muestran PV y SV');
  setChartView(2,20,25);
- await receiveState({...running,minutes:4,pv:99,sv:140});
+ await receiveState({...running,minutes:4,pv:99,sv:140,segment_run_seconds:{4:{1:302}}});
  check(viewer.innerHTML.includes('PV 99 °C')&&viewer.innerHTML.includes('SV 140 °C')
-  &&$('firing-chart-time').textContent.startsWith('4:00'),
+  &&$('firing-chart-time').textContent==='5 min 2 s'&&$('firing-chart-cjd').textContent==='4 min',
   'El punto y el reloj se actualizan con una nueva lectura');
  check(svgViews.get(viewer.id)==='20 25 180 300','Una lectura conserva el zoom y el desplazamiento');
- await receiveState({...running,state:2,pv:240,memories:{4:curve(200,780,42)}});
+ await receiveState({...running,state:2,pv:240,minutes:4,segment_run_seconds:{4:{1:302}},memories:{4:curve(200,780,42)}});
  check($('run').hidden&&$('pause').hidden&&!$('resume').hidden&&!$('stop').hidden,'En pausa solo muestra Reanudar y Parar');
  check($('step').textContent==='1 / 1','Una pausa conserva el tramo activo');
- check($('firing-chart-state-label').textContent==='PAUSADO','El visor refleja la pausa');
+ check($('firing-chart-state-label').textContent==='PAUSADO'&&$('firing-chart-time').textContent==='5 min 2 s'
+  &&$('firing-chart-cjd').textContent==='4 min','El visor conserva la última duración acumulada y el contador en pausa');
  check(startsAt('mini-physical',88),'Una pausa y una lectura posterior no cambian la C01 registrada');
- await receiveState({...running,online:false});
+ await receiveState({...running,online:false,minutes:4,segment_run_seconds:{4:{1:302}}});
  check($('pause').disabled&&$('stop').disabled,'Un corte bloquea los mandos visibles');
  check(startsAt('program-chart',88)&&!startsAt('program-chart',25),'Un corte durante la cocción conserva la C01 observada');
- check($('firing-chart-state-label').textContent==='SIN COMUNICACIÓN'&&!viewer.innerHTML.includes('chart-point-label'),
+ check($('firing-chart-state-label').textContent==='SIN COMUNICACIÓN'&&!viewer.innerHTML.includes('chart-point-label')
+  &&$('firing-chart-time').textContent==='—'&&$('firing-chart-cjd').textContent==='—',
   'Sin conexión se retira la etiqueta de lectura y se informa del estado');
  check(startsAt('mini-physical',88),'Mis curvas conserva la C01 registrada durante un corte');
  await receiveState(physical);

@@ -1090,7 +1090,11 @@ function renderEnlargedProgramStatus(){
  $('firing-chart-step').textContent=$('step').textContent;
  $('firing-chart-state').className=$('programmer-state').className;
  $('firing-chart-state-label').textContent=$('state-text').textContent;
- $('firing-chart-time').textContent=$('segment-time').textContent;
+ const {online,state:runState,memory,step,minutes}=state;
+ const active=online&&[1,2].includes(runState)&&Number.isInteger(step)&&step>=1&&step<=19;
+ const elapsed=active?state.segment_run_seconds?.[memory]?.[step]:null;
+ $('firing-chart-time').textContent=Number.isFinite(elapsed)?elapsedLabel(elapsed):'—';
+ $('firing-chart-cjd').textContent=active&&Number.isInteger(minutes)&&minutes>=0?fmt(minutes)+' min':'—';
  const progress=$('firing-chart-progress');
  progress.hidden=$('segment-progress-display').hidden;
  progress.value=$('segment-progress').value;

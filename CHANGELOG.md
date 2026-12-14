@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.80
+## 0.7.81
+
+- La gráfica ampliada de Control del horno muestra el tiempo real del tramo y el contador CJD. Un botón de ayuda explica cómo abrir la gráfica y leer sus indicadores.
+
+## 0.7.80 — referencia histórica, sustituida
 
 - El pie muestra Ayuda y Copia de seguridad como enlaces verdes, en la misma línea que el nombre y la versión.
 
