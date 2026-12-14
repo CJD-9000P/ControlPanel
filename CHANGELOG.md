@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.79
+## 0.7.80
+
+- El pie muestra Ayuda y Copia de seguridad como enlaces verdes, en la misma línea que el nombre y la versión.
+
+## 0.7.79 — referencia histórica, sustituida
 
 - Control del horno y Mis cocciones muestran las explicaciones al pulsar el botón de ayuda.
 - El pie reúne nombre y versión y abre un diálogo para exportar o restaurar copias SQLite.

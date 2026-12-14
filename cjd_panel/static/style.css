@@ -481,16 +481,18 @@ footer > a {
 
 .panel-footer {
   display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;
+  font-size:12px;white-space:nowrap;
 }
-.footer-brand {grid-column:2;grid-row:1;display:flex;align-items:center;gap:6px;white-space:nowrap}
-.panel-footer #version {margin-left:0;align-self:auto}
-.panel-footer .footer-help {grid-column:1;grid-row:1;justify-self:start;display:inline-flex;align-items:center;text-decoration:none}
-.panel-footer #backup {grid-column:3;grid-row:1;justify-self:end}
+.footer-brand {display:flex;align-items:baseline;gap:5px}
+.panel-footer #version {margin-left:0;align-self:auto;font-size:inherit}
+.footer-link {
+  display:inline-flex;align-items:center;justify-self:start;min-height:44px;
+  padding:0;border:0;background:transparent;color:var(--green);text-decoration:underline;
+}
+.panel-footer #backup {justify-self:end}
 #control-curve-label {margin:0}
 #control-library > .curve-help-heading {margin:12px 0 7px}
 @media (max-width:480px) {
-  .panel-footer {grid-template-columns:1fr 1fr}
-  .footer-brand {grid-column:1/-1;justify-self:center}
-  .panel-footer .footer-help {grid-column:1;grid-row:2}
-  .panel-footer #backup {grid-column:2;grid-row:2}
+  .panel-footer {grid-template-columns:auto 1fr auto;gap:6px;font-size:clamp(10px,2.9vw,12px)}
+  .footer-brand {justify-self:center}
 }
