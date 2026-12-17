@@ -112,6 +112,15 @@ class PanelTest(unittest.TestCase):
                                peer_name='Anterior remoto', peer_url='https://anterior.example/')
         self.assertEqual(self.request('state', headers=web)['json']['oven'], one_oven)
 
+    def test_dedicated_physical_configuration_keeps_explicit_usb_port(self):
+        from cjd_panel.config import PanelConfig
+        config = PanelConfig(dedicated_mode='physical', fixed_serial_port='/dev/ttyUSB1')
+        self.assertEqual(config.fixed_serial_port, '/dev/ttyUSB1')
+        with self.assertRaises(ValueError):
+            PanelConfig(dedicated_mode='physical')
+        with self.assertRaises(ValueError):
+            PanelConfig(fixed_serial_port='/dev/ttyUSB1')
+
     def test_dedicated_simulator_cannot_change_to_usb(self):
         self.worker.dedicated = True
         self.assertTrue(self.request('state')['json']['dedicated_oven'])

@@ -82,3 +82,6 @@ Instala el simulador como un panel dedicado en otra carpeta y puerto. El instala
 Añade la URL del simulador al selector del horno real y a los perfiles de Android. Puedes añadir el enlace de vuelta con **Guardar y enlazar ambos**. Desde ese momento usa el panel dedicado para las prácticas, con su propia base SQLite, memorias y actividad. Las cocciones anteriores se conservan en su base original.
 
 Para fijar un panel a USB al instalarlo, usa `--dedicated-mode physical --fixed-serial-port "/dev/serial/by-id/ADAPTADOR"`. Un panel dedicado cambia de horno mediante el selector de paneles. Si el panel físico ya está instalado, puedes conservar su carpeta y servicio y aplicar esos ajustes al reinstalarlo. Así conservará sus cocciones.
+
+
+En una instalación dedicada al horno físico puedes indicar un puerto como `/dev/ttyUSB1` si esa es la asignación del equipo. Para varios adaptadores, conviene usar rutas estables `/dev/serial/by-id/` o `/dev/serial/by-path/`. Si el puerto asignado falta al arrancar, el panel espera al programador en modo físico y muestra el estado de comunicación. El simulador dedicado tiene su propia URL y muestra **Simulador · Activo** al responder.

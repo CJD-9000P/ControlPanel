@@ -49,13 +49,18 @@ class PanelConfig:
                     or address.path not in ('', '/') or address.query or address.fragment
                     or address.port == 0 or any(c.isspace() or c == chr(92) for c in self.peer_url)):
                 raise ValueError('La dirección del otro horno debe ser una URL HTTP o HTTPS sin ruta ni credenciales.')
-        if not isinstance(self.fixed_serial_port, str) or (self.fixed_serial_port and not re.fullmatch(
-                r'/dev/serial/by-(?:id|path)/[^/\s\x00-\x1f]+', self.fixed_serial_port)):
-            raise ValueError('Fija el adaptador USB con una ruta /dev/serial/by-id/ o /dev/serial/by-path/.')
         if self.dedicated_mode not in ('', 'simulator', 'physical'):
             raise ValueError('Dedica la instalación al simulador o al programador físico.')
+        if not isinstance(self.fixed_serial_port, str):
+            raise ValueError('Puerto USB no válido.')
+        if self.fixed_serial_port:
+            stable = re.fullmatch(r'/dev/serial/by-(?:id|path)/[^/\s\x00-\x1f]+', self.fixed_serial_port)
+            dedicated_usb = self.dedicated_mode == 'physical' and re.fullmatch(
+                r'/dev/tty(?:USB|ACM)[0-9]+', self.fixed_serial_port)
+            if not (stable or dedicated_usb):
+                raise ValueError('Asigna un adaptador con una ruta /dev/serial/by-id/ o /dev/serial/by-path/.')
         if self.dedicated_mode == 'physical' and not self.fixed_serial_port:
-            raise ValueError('Asigna un adaptador fijo y estable al horno físico.')
+            raise ValueError('Asigna un adaptador fijo al horno físico.')
         if self.host not in ('127.0.0.1','0.0.0.0','localhost'):
             raise ValueError('Dirección HTTP no compatible.')
         integer(self.port,'Puerto HTTP',1024,65535)

@@ -120,14 +120,14 @@ async function runHistoryUITests(source) {
  check(details[0].samples===3,'detalle abierto actualizado hasta cierre');
  check($('firing-notes').value==='Borrador sin guardar'&&$('firing-name').value==='Nombre editado','borrador preservado');
  check(!$('delete-firing').disabled,'cierre observado habilita eliminar');
- state={online:true,state:0,memory:1,step:1,minutes:0,pv:20,sv:20,memories:{1:snapshot}};$('editor-view').hidden=true;
+ state={mode:'simulator',online:true,state:0,memory:1,step:1,minutes:0,pv:20,sv:20,memories:{1:snapshot}};$('editor-view').hidden=true;
  await setData(state);await setEventFailure(true);page='control';await refresh();
  check($('activity-content').hidden&&countActivityRequests()===0,'Panel plegado al abrir, sin consultar eventos');
  $('toggle-activity').onclick();
  check(!$('activity-content').hidden&&$('toggle-activity').textContent==='Ocultar actividad reciente','Vuelve a mostrar los eventos');
  check(countActivityRequests()===1,'Consulta los eventos en cuanto se abre la actividad');
  check(state.online,'fallo de eventos no falsea conexión RTU');
- check($('connection').textContent.includes('MODBUS'),'modo simulado explícito');
+ check($('connection').textContent.includes('SIMULADOR'),'modo simulado explícito');
  $('toggle-activity').onclick();
  check($('activity-content').hidden&&$('toggle-activity').textContent==='Mostrar actividad reciente','Oculta el contenido y deja el botón disponible');
  await refresh();

@@ -411,6 +411,12 @@ async function runModeMemoryUITests(source) {
  await $('oven-settings-form').onsubmit({preventDefault(){},submitter:$('oven-settings-save')});
  check(!location.hash&&$('oven-destination').options[2].value==='http://192.168.1.1:8080'
    &&visited.length===1,'La confirmación guarda la vuelta y evita abrir otra invitación');
+ await receiveState({...awaitingUSB,dedicated_oven:true,communication_status:'offline'});
+ check($('connection-mode-label').hidden&&$('connection').textContent==='MODBUS · Sin comunicación',
+   'Un horno físico dedicado sin respuesta no permite cambiar a simulador');
+ await receiveState({...simulator,dedicated_oven:true});
+ check($('connection-mode-label').hidden&&$('connection').textContent==='SIMULADOR · Activo',
+   'Un simulador dedicado responde sin mostrar conexión Modbus');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  class URL {
   constructor(value){

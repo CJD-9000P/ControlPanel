@@ -499,11 +499,14 @@ function renderState(){
   if(!dirty&&!firingDirty&&!savingProfile)location.reload();
   else toast('Programa actualizado. Guarda tus cambios y recarga el panel.');
  }
- const physical=state.mode==='physical';
- document.querySelector('.topbar').classList.toggle('simulator-mode',state.mode==='simulator');
- $('connection').textContent=unconfirmed?'MODBUS · Sin confirmar':online?'MODBUS · Conectado':state.communication_status==='connecting'?'MODBUS · Conectando':'MODBUS · Desconectado';
- $('connection').className='connection '+(unconfirmed?'unknown':online?'online':state.communication_status==='connecting'?'pending':'offline');
- $('connection').title=physical?(state.port||''):'Adaptador del simulador';
+ const physical=state.mode==='physical',simulated=state.mode==='simulator';
+ document.querySelector('.topbar').classList.toggle('simulator-mode',simulated);
+ const linkLabel=unconfirmed?'Sin confirmar':online?(simulated?'Activo':'Conectado')
+  :state.communication_status==='connecting'?'Esperando conexión':'Sin comunicación';
+ $('connection').textContent=(simulated?'SIMULADOR':'MODBUS')+' · '+linkLabel;
+ $('connection').className='connection '+(unconfirmed?'unknown':online?(simulated?'pending':'online')
+  :state.communication_status==='connecting'?'pending':'offline');
+ $('connection').title=physical?(state.port||''):simulated?'Lecturas ficticias del simulador':'';
  const connectionMode=$('connection-mode');
  $('connection-mode-label').hidden=!!state.dedicated_oven;
  const selectedPort=physical?state.port:null;

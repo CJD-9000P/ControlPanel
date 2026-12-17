@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.86
+## 0.7.87
+
+- El estado del simulador se distingue de la comunicación Modbus real.
+- Un panel físico dedicado puede conservar una asignación explícita como `/dev/ttyUSB1` cuando el adaptador está desconectado.
+
+## 0.7.86 — referencia histórica, sustituida
 
 - El panel web permite añadir, editar y quitar varios hornos en su selector.
 - Se puede instalar el simulador como un horno dedicado, con servicio e historial propios.
