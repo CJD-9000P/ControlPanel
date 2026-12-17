@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.85
+## 0.7.86
+
+- El panel web permite añadir, editar y quitar varios hornos en su selector.
+- Se puede instalar el simulador como un horno dedicado, con servicio e historial propios.
+
+## 0.7.85 — referencia histórica, sustituida
 
 - Mis cocciones indica cuándo se carga la lista, un detalle o una comparación.
 

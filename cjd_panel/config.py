@@ -28,6 +28,7 @@ class PanelConfig:
     peer_name: str = ''
     peer_url: str = ''
     fixed_serial_port: str = ''
+    dedicated_mode: str = ''
     tailscale_proxy_port: int | None = None
 
     def __post_init__(self):
@@ -51,6 +52,10 @@ class PanelConfig:
         if not isinstance(self.fixed_serial_port, str) or (self.fixed_serial_port and not re.fullmatch(
                 r'/dev/serial/by-(?:id|path)/[^/\s\x00-\x1f]+', self.fixed_serial_port)):
             raise ValueError('Fija el adaptador USB con una ruta /dev/serial/by-id/ o /dev/serial/by-path/.')
+        if self.dedicated_mode not in ('', 'simulator', 'physical'):
+            raise ValueError('Dedica la instalación al simulador o al programador físico.')
+        if self.dedicated_mode == 'physical' and not self.fixed_serial_port:
+            raise ValueError('Asigna un adaptador fijo y estable al horno físico.')
         if self.host not in ('127.0.0.1','0.0.0.0','localhost'):
             raise ValueError('Dirección HTTP no compatible.')
         integer(self.port,'Puerto HTTP',1024,65535)

@@ -380,36 +380,36 @@ async function runModeMemoryUITests(source) {
  request('/api/profiles').resolve([saved]);
  await navigate('curves');
  check($('editor-view').hidden&&!$('curves-list-view').hidden&&!dirty,'Cerrar el editor vuelve a mostrar la lista');
- const configuredOven={name:'Casa',peer_name:'Taller',peer_url:'http://192.168.1.10:8081'};
+ const configuredOven={name:'Casa',peers:[{name:'Taller',url:'http://192.168.1.10:8081'}]};
  await receiveState({...simulator,oven:{name:'',peer_name:'',peer_url:''},oven_settings_allowed:true});
  check(!$('configure-ovens').hidden&&$('oven-picker-label').hidden,'Se puede configurar un panel sin horno asignado');
  $('configure-ovens').onclick();
  check($('oven-settings-dialog').open,'Se abre el formulario de hornos');
  $('oven-settings-name').value=configuredOven.name;
- $('oven-settings-peer-name').value=configuredOven.peer_name;
- $('oven-settings-peer-url').value=configuredOven.peer_url;
+ $('oven-settings-peer-name').value=configuredOven.peers[0].name;
+ $('oven-settings-peer-url').value=configuredOven.peers[0].url;
  request('/api/oven-settings').resolve(configuredOven);
  await $('oven-settings-form').onsubmit({preventDefault(){}});
  check(!$('oven-settings-dialog').open&&!$('oven-picker-label').hidden
-   &&$('oven-destination').options[1].value===configuredOven.peer_url,'Al guardar aparece el otro horno en el selector');
+   &&$('oven-destination').options[1].value===configuredOven.peers[0].url,'Al guardar aparece el otro horno en el selector');
  $('configure-ovens').onclick();
  request('/api/oven-settings').resolve(configuredOven);
  await $('oven-settings-form').onsubmit({preventDefault(){},submitter:$('oven-settings-pair')});
  const invitation=new URL(visited.at(-1));
- check(invitation.origin===configuredOven.peer_url&&invitation.hash.startsWith(ovenLinkPrefix),
+ check(invitation.origin===configuredOven.peers[0].url&&invitation.hash.startsWith(ovenLinkPrefix),
    'Enlazar ambos abre el segundo panel con los datos del primero');
  location.hash=invitation.hash;
  location.origin=invitation.origin;
- const alreadyConfigured={name:'Taller existente',peer_name:'Estudio',peer_url:'http://192.168.1.30:8080'};
+ const alreadyConfigured={name:'Taller existente',peers:[{name:'Estudio',url:'http://192.168.1.30:8080'}]};
  const beforePair=calls.filter(path=>path==='/api/oven-settings').length;
  await receiveState({...simulator,oven:alreadyConfigured,oven_settings_allowed:true});
  check($('oven-settings-dialog').open&&$('oven-settings-peer-url').value==='http://192.168.1.1:8080'
    &&$('oven-settings-name').value==='Taller existente'&&$('oven-settings-pair').hidden
-   &&$('oven-settings-invitation').textContent.includes('Estudio'),'El segundo panel confirma el reemplazo y conserva su nombre');
+   &&peerDraft[0].name==='Estudio','El enlace de vuelta conserva los otros hornos y el nombre del panel');
  check(calls.filter(path=>path==='/api/oven-settings').length===beforePair,'Abrir la invitación no guarda cambios');
- request('/api/oven-settings').resolve({name:'Taller existente',peer_name:'Casa',peer_url:'http://192.168.1.1:8080'});
+ request('/api/oven-settings').resolve({name:'Taller existente',peers:[...alreadyConfigured.peers,{name:'Casa',url:'http://192.168.1.1:8080'}]});
  await $('oven-settings-form').onsubmit({preventDefault(){},submitter:$('oven-settings-save')});
- check(!location.hash&&$('oven-destination').options[1].value==='http://192.168.1.1:8080'
+ check(!location.hash&&$('oven-destination').options[2].value==='http://192.168.1.1:8080'
    &&visited.length===1,'La confirmación guarda la vuelta y evita abrir otra invitación');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  class URL {

@@ -528,3 +528,6 @@ footer > a {
   border-radius:8px;
   background:var(--surface);
 }
+
+.oven-peer-controls {display:flex;align-items:center;gap:8px}
+.oven-peer-controls select {min-width:0;flex:1}

@@ -52,7 +52,7 @@ Si el móvil y el equipo Linux no están en la misma red, la dirección del pane
 MQTT es opcional. El servidor guarda en SQLite el historial local y publica mensajes al broker cuando está configurado. El registro de otro sistema, como Home Assistant, requiere su propio consumidor. [Configuración, entrega y diagnóstico de MQTT](MQTT.md)
 
 
-## Dos hornos
+## Varios hornos
 
 Cada horno tiene su propia instalación, base SQLite y URL. En ubicaciones distintas, configura una instalación en cada equipo y usa desde Android una URL que sea accesible en cada red.
 
@@ -66,6 +66,19 @@ En un mismo ordenador, instala en **dos carpetas distintas** y elige puertos HTT
 
 Sustituye la URL y la ruta USB del ejemplo. Asigna un adaptador diferente a cada instalación con una ruta de `ls -l /dev/serial/by-id/ /dev/serial/by-path/`. Si los adaptadores tienen el mismo identificador, usa los enlaces por puerto físico USB y mantén cada adaptador conectado a ese puerto. Cada servicio conserva la elección de simulador o programador físico.
 
-En la cabecera de cada panel web, pulsa **Configurar hornos** y guarda el nombre local, el nombre del otro horno y su URL. El selector aparece al guardar. Con la 0.7.84 o posterior en ambos paneles, pulsa **Guardar y enlazar ambos** para abrir el otro panel con los datos del enlace de vuelta ya rellenados. Pulsa **Guardar** allí para confirmarlo. Si solo quieres el enlace de ida, pulsa **Guardar** en el primer panel. La asignación fija del adaptador USB se gestiona durante la instalación o con `fixed_serial_port` en la configuración privada. Si ambos paneles usan el mismo broker MQTT, los campos `topic_prefix`, `client_id` y `device_id` deben ser distintos en los dos archivos MQTT. El instalador asigna valores propios al crear la configuración de una instancia con nombre.
+En la cabecera de cada panel web, pulsa **Configurar hornos** y guarda el nombre local, el nombre del otro horno y su URL. Selecciona **Añadir horno** para incorporar más destinos y guarda la lista. Puedes quitar un enlace sin borrar el historial ni la configuración del panel remoto. El selector aparece al guardar. Pulsa **Guardar y enlazar ambos** para abrir el otro panel con los datos del enlace de vuelta ya rellenados. Pulsa **Guardar** allí para confirmarlo. Si solo quieres el enlace de ida, pulsa **Guardar** en el primer panel. La asignación fija del adaptador USB se gestiona durante la instalación o con `fixed_serial_port` en la configuración privada. Si ambos paneles usan el mismo broker MQTT, los campos `topic_prefix`, `client_id` y `device_id` deben ser distintos en los dos archivos MQTT. El instalador asigna valores propios al crear la configuración de una instancia con nombre.
 
-En Android, toca el nombre del horno para elegir o configurar el segundo perfil. Cada uno tiene dirección, contraseña, alias y ajustes de avisos propios. Android vigila ambos con el servicio de avisos activo. Al tocar un aviso, se abre el horno cuyo nombre aparece en la notificación. El alias es el nombre declarado en el perfil y aparece al entrar en **Actividad reciente** en paneles con esta función.
+En Android, toca el nombre del horno para elegir un perfil o pulsar **Añadir horno**. Cada uno tiene dirección, contraseña, alias y ajustes de avisos propios. Android vigila los perfiles configurados con el servicio de avisos activo. Al tocar un aviso, se abre el horno cuyo nombre aparece en la notificación. El alias es el nombre declarado en el perfil y aparece al entrar en **Actividad reciente** en paneles con esta función.
+
+
+### Simulador con historial propio
+
+Instala el simulador como un panel dedicado en otra carpeta y puerto. El instalador propone la carpeta `cjd-control-panel-simulador`, el servicio `cjd-panel-simulador.service` y el puerto 8082. Elige un puerto libre y permite el acceso desde la red si vas a usar Android u otro equipo.
+
+```sh
+./instalar.sh --dedicated-mode simulator
+```
+
+Añade la URL del simulador al selector del horno real y a los perfiles de Android. Puedes añadir el enlace de vuelta con **Guardar y enlazar ambos**. Desde ese momento usa el panel dedicado para las prácticas, con su propia base SQLite, memorias y actividad. Las cocciones anteriores se conservan en su base original.
+
+Para fijar un panel a USB al instalarlo, usa `--dedicated-mode physical --fixed-serial-port "/dev/serial/by-id/ADAPTADOR"`. Un panel dedicado cambia de horno mediante el selector de paneles. Si el panel físico ya está instalado, puedes conservar su carpeta y servicio y aplicar esos ajustes al reinstalarlo. Así conservará sus cocciones.

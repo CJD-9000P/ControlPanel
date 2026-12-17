@@ -145,7 +145,8 @@ class Application:
         self.worker, self.store, self.token, self.host = worker, store, token, host
         self.mqtt_bridge = mqtt_bridge
         self.updater = updater
-        self.oven = {"name": oven_name, "peer_name": peer_name, "peer_url": peer_url}
+        self.oven = self.validate_oven_settings(
+            {"name": oven_name, "peer_name": peer_name, "peer_url": peer_url})
         self.oven_settings_file = store.path.parent / "oven-settings.json" if store is not None else None
         self.oven_settings_lock = Lock()
         if self.oven_settings_file is not None:
@@ -162,13 +163,36 @@ class Application:
 
     @staticmethod
     def validate_oven_settings(data):
-        fields = ("name", "peer_name", "peer_url")
-        if not isinstance(data, dict) or set(data) != set(fields) or any(
-                not isinstance(data[field], str) for field in fields):
-            raise ValueError("Indica el nombre de este horno y los datos del otro.")
-        oven = {field: data[field].strip() for field in fields}
-        PanelConfig(oven_name=oven["name"], peer_name=oven["peer_name"], peer_url=oven["peer_url"])
-        return oven
+        if not isinstance(data, dict) or not isinstance(data.get("name"), str):
+            raise ValueError("Indica el nombre de este horno.")
+        name = data["name"].strip()
+        PanelConfig(oven_name=name)
+        if set(data) == {"name", "peer_name", "peer_url"}:
+            candidates = ([{"name": data["peer_name"], "url": data["peer_url"]}]
+                          if data["peer_name"] != "" or data["peer_url"] != "" else [])
+        elif set(data) == {"name", "peers"} and isinstance(data["peers"], list):
+            candidates = data["peers"]
+        else:
+            raise ValueError("La lista de hornos no es válida.")
+        if len(candidates) > 32:
+            raise ValueError("Puedes guardar hasta 32 enlaces de hornos en este panel.")
+        peers, addresses, names = [], set(), {name.casefold()}
+        for entry in candidates:
+            if not isinstance(entry, dict) or set(entry) != {"name", "url"} or any(
+                    not isinstance(value, str) for value in entry.values()):
+                raise ValueError("Cada horno necesita un nombre y una URL.")
+            label, url = entry["name"].strip(), entry["url"].strip()
+            if not label or not url:
+                raise ValueError("Cada horno necesita un nombre y una URL.")
+            PanelConfig(oven_name=name, peer_name=label, peer_url=url)
+            parsed = urlsplit(url)
+            address = parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+            if address in addresses or label.casefold() in names:
+                raise ValueError("Usa una URL y un nombre distintos para cada horno.")
+            addresses.add(address)
+            names.add(label.casefold())
+            peers.append({"name": label, "url": url})
+        return {"name": name, "peers": peers}
 
     def save_oven_settings(self, data):
         oven = self.validate_oven_settings(data)

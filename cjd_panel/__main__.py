@@ -72,7 +72,7 @@ def main():
         settings_path = args.data_dir/'connection.json'
         mode = 'simulator'
         selected_port = None
-        if settings_path.exists():
+        if settings_path.exists() and not settings.dedicated_mode:
             try:
                 connection = json.loads(settings_path.read_text())
                 mode = connection['mode']
@@ -84,7 +84,9 @@ def main():
             except (OSError,ValueError,KeyError,TypeError):
                 store.close()
                 parser.error('No se pudo leer el modo de conexión guardado.')
-        if settings.fixed_serial_port:
+        if settings.dedicated_mode:
+            mode = settings.dedicated_mode
+        if settings.fixed_serial_port and mode == 'physical':
             selected_port = settings.fixed_serial_port
 
         def adapter_factory(selected, port=None):
@@ -96,6 +98,8 @@ def main():
             return PhysicalRTU(replace(serial_config, port=port, timeout=min(serial_config.timeout, 1)))
 
         def serial_ports():
+            if settings.dedicated_mode == 'simulator':
+                return []
             if settings.fixed_serial_port:
                 return [settings.fixed_serial_port] if Path(settings.fixed_serial_port).exists() else []
             return available_serial_ports()
@@ -105,7 +109,8 @@ def main():
                         serial_ports=serial_ports,
                         selected_port=selected_port,
                         default_port=serial_config.port,
-                        probe_factory=probe_factory if serial_dependencies_available() else None)
+                        probe_factory=probe_factory if not settings.dedicated_mode and serial_dependencies_available() else None,
+                        dedicated=bool(settings.dedicated_mode))
         updater = ProgramUpdater.for_service(base, args.data_dir.resolve(), args.port, worker, host=args.host, service=settings.service_unit)
         bridge = proxy = proxy_thread = None
         try:

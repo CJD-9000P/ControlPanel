@@ -95,17 +95,29 @@ class PanelTest(unittest.TestCase):
         initial = self.request('state', headers=web)['json']
         self.assertTrue(initial['oven_settings_allowed'])
         self.assertEqual(initial['oven']['name'], 'Horno inicial')
-        oven = {'name': 'Casa', 'peer_name': 'Taller', 'peer_url': 'https://taller.example/'}
+        legacy = {'name': 'Casa', 'peer_name': 'Taller', 'peer_url': 'https://taller.example/'}
+        self.app.oven_settings_file.write_text(json.dumps(legacy))
+        self.app = Application(self.worker, self.store)
+        first = {'name': 'Taller', 'url': 'https://taller.example/'}
+        self.assertEqual(self.request('state', headers=web)['json']['oven'], {'name': 'Casa', 'peers': [first]})
+        oven = {'name': 'Casa', 'peers': [first, {'name': 'Simulador', 'url': 'http://localhost:8082'}]}
         self.assertEqual(self.request('oven-settings', 'PUT', oven, web)['json'], oven)
-        invalid = {**oven, 'peer_url': 'javascript:alert(1)'}
+        invalid = {'name': 'Casa', 'peers': [first, {'name': 'Duplicado', 'url': 'https://taller.example:443'}]}
         self.assertEqual(self.request('oven-settings', 'PUT', invalid, web)['status'], 400)
         self.app = Application(self.worker, self.store)
         self.assertEqual(self.request('state', headers=web)['json']['oven'], oven)
-        one_oven = {'name': 'Casa', 'peer_name': '', 'peer_url': ''}
+        one_oven = {'name': 'Casa', 'peers': []}
         self.assertEqual(self.request('oven-settings', 'PUT', one_oven, web)['json'], one_oven)
         self.app = Application(self.worker, self.store, oven_name='Anterior',
                                peer_name='Anterior remoto', peer_url='https://anterior.example/')
         self.assertEqual(self.request('state', headers=web)['json']['oven'], one_oven)
+
+    def test_dedicated_simulator_cannot_change_to_usb(self):
+        self.worker.dedicated = True
+        self.assertTrue(self.request('state')['json']['dedicated_oven'])
+        result = self.request('commands', 'POST', {'operation': 'set_mode', 'mode': 'physical'})
+        self.assertEqual(result['status'], 400)
+        self.assertEqual(self.request('state')['json']['mode'], 'simulator')
 
     def test_oven_settings_write_requires_private_access_or_password(self):
         public = {'REMOTE_ADDR': '203.0.113.5', 'HTTP_HOST': 'cjd.example'}

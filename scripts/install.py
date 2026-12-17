@@ -105,9 +105,12 @@ def main():
     parser.add_argument('--peer-name', help='Nombre visible del otro horno')
     parser.add_argument('--peer-url', help='URL del otro horno')
     parser.add_argument('--fixed-serial-port', help='Ruta estable del adaptador asignado a este horno')
+    parser.add_argument('--dedicated-mode', choices=('simulator','physical'), help='Instala un horno dedicado')
     args=parser.parse_args()
     if os.getuid()==0:raise ValueError('Ejecuta ./instalar.sh como usuario normal, sin sudo.')
-    destination=Path(input(f'Carpeta de instalación [{Path.home()/"cjd-control-panel"}]: ').strip() or Path.home()/'cjd-control-panel').expanduser().resolve()
+    default_instance = args.instance or ('simulador' if args.dedicated_mode == 'simulator' else '')
+    default_destination = Path.home() / ('cjd-control-panel-' + default_instance if default_instance else 'cjd-control-panel')
+    destination=Path(input(f'Carpeta de instalación [{default_destination}]: ').strip() or default_destination).expanduser().resolve()
     if destination==Path('/') or destination==Path.home():raise ValueError('Elige una subcarpeta propia para la aplicación.')
     if (destination/'data/service.lock').exists():
         import fcntl
@@ -116,7 +119,10 @@ def main():
             except BlockingIOError:raise ValueError('El panel está en ejecución. Detén su servicio o proceso antes de actualizar esta carpeta; se conservarán sus datos.') from None
     original=PanelConfig.read(destination/'.panel.json') if (destination/'.panel.json').exists() else PanelConfig()
     oven_options={name: getattr(args,name) if getattr(args,name) is not None else getattr(original,name)
-                  for name in ('instance','oven_name','peer_name','peer_url','fixed_serial_port')}
+                  for name in ('instance','oven_name','peer_name','peer_url','fixed_serial_port','dedicated_mode')}
+    if args.dedicated_mode == 'simulator' and not (destination/'.panel.json').exists():
+        oven_options['instance'] = default_instance
+        oven_options['oven_name'] = args.oven_name or 'Simulador'
     oven=PanelConfig(**oven_options)
     if (destination/'.panel.json').exists() and original.instance != oven.instance:
         raise ValueError('Para cambiar el identificador de servicio, utiliza una carpeta de instalación distinta.')
@@ -137,7 +143,7 @@ def main():
                                  client_id=f'cjd-control-panel-{oven.instance}', device_id=f'cjd9000p-{oven.instance}')
             MQTTConfig(**mqtt_data)
     lan=yes('¿Permitir acceso desde otros equipos de la red?')
-    http_port=port('Puerto HTTP',original.port if (destination/'.panel.json').exists() else 8081 if oven.instance else 8080)
+    http_port=port('Puerto HTTP',original.port if (destination/'.panel.json').exists() else 8082 if oven.dedicated_mode == 'simulator' else 8081 if oven.instance else 8080)
     auth=yes('¿Proteger el acceso web con contraseña?')
     record=None
     if auth:
@@ -151,7 +157,8 @@ def main():
                 if password!=confirmation:print('Las contraseñas no coinciden.');continue
                 try:record=password_record(password);break
                 except ValueError as exc:print(exc)
-    usb=yes('¿Instalar soporte Modbus USB? (Se iniciará en simulador en instalaciones nuevas)')
+    usb=oven.dedicated_mode == 'physical' or (not oven.dedicated_mode and
+        yes('¿Instalar soporte Modbus USB? (Se iniciará en simulador en instalaciones nuevas)'))
     service=yes('¿Instalar como servicio con arranque automático?')
     unit=Path.home()/'.config/systemd/user'/oven.service_unit
     if unit.exists():

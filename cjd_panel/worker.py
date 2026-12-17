@@ -23,9 +23,10 @@ READING_GAP_SECONDS = 5
 
 class Worker:
     def __init__(self, adapter, store, interval=1, *, adapter_factory=None, settings_path=None,
-                 serial_ports=None, selected_port=None, default_port=None, probe_factory=None):
+                 serial_ports=None, selected_port=None, default_port=None, probe_factory=None, dedicated=False):
         self.adapter, self.store, self.interval = adapter, store, interval
         self.adapter_factory = adapter_factory
+        self.dedicated = dedicated
         self.serial_ports = serial_ports
         self.selected_port = selected_port
         self.default_port = default_port
@@ -171,6 +172,7 @@ class Worker:
                 status = 'stale'
             result.update(communication_status=status, last_success_age_seconds=age,
                           freshness_limit_seconds=self.freshness_limit, physical_usb_supported=self.adapter_factory is not None or self.mode=='physical',
+                          dedicated_oven=self.dedicated,
                           simulator_enabled=self.mode == 'simulator', mode_generation=self.generation,
                           scheduled_start=self.scheduled and self._schedule_summary(self.scheduled, include_program=not compact),
                           port=getattr(self.adapter, 'port', None),
@@ -250,6 +252,8 @@ class Worker:
         self.offline_reported = True
 
     def _can_show_connection_prompt(self):
+        if self.dedicated:
+            return False
         if self.active or self.completed_firing is not None or self.scheduled is not None or time.monotonic() < self.update_until:
             return False
         if self.mode == 'simulator':
@@ -646,6 +650,8 @@ class Worker:
         raise CommunicationError("Estado final no confirmado en CAH; resultado incierto.")
 
     def _switch_mode(self, mode, port=None):
+        if self.dedicated:
+            raise ValueError('Este panel está dedicado a un solo horno. Usa el selector de hornos para cambiar de panel.')
         if mode not in ('simulator','physical') or self.adapter_factory is None:
             raise ValueError('Modo de comunicación no disponible.')
         if port is not None and (mode != 'physical' or not self.serial_ports

@@ -319,20 +319,23 @@ async function respondConnectionPrompt(action){
  }
 }
 let lastOven;
+function ovenPeers(oven){
+ return oven?.peers??(oven?.peer_name&&oven?.peer_url?[{name:oven.peer_name,url:oven.peer_url}]:[]);
+}
 function renderOven(oven,settingsAllowed){
  const app=!!window.cjdAndroidSession;
  const editable=settingsAllowed&&!app;
  const key=JSON.stringify([oven,editable]);
  if(key===lastOven)return;
  lastOven=key;
- const name=oven?.name||'',picker=$('oven-destination');
- const switchable=!!(name&&oven.peer_name&&oven.peer_url&&!app);
+ const name=oven?.name||'',picker=$('oven-destination'),peers=ovenPeers(oven);
+ const switchable=!!(name&&peers.length&&!app);
  $('oven-switcher').hidden=app||(!name&&!editable);
  $('configure-ovens').hidden=!editable;
  $('oven-picker-label').hidden=!switchable;
  $('oven-name').hidden=switchable||!name;
  $('oven-name').textContent=name;
- if(switchable)picker.replaceChildren(new Option(name,''),new Option(oven.peer_name,oven.peer_url));
+ if(switchable)picker.replaceChildren(new Option(name,''),...peers.map(peer=>new Option(peer.name,peer.url)));
 }
 $('oven-destination').onchange=event=>{
  const picker=event.currentTarget,target=picker.value;
@@ -346,10 +349,41 @@ $('oven-destination').onchange=event=>{
 };
 const ovenSettingsDialog=$('oven-settings-dialog');
 const ovenLinkPrefix='#enlazar-hornos?';
-function openOvenSettings(oven,message=''){
+let peerDraft=[],editingPeer=-1;
+function currentPeerInputs(){
+ return {name:$('oven-settings-peer-name').value.trim(),url:$('oven-settings-peer-url').value.trim()};
+}
+function savePeerInputs(){
+ const peer=currentPeerInputs();
+ if(editingPeer>=0)peerDraft[editingPeer]=peer;
+ else if(peer.name||peer.url){editingPeer=peerDraft.length;peerDraft.push(peer);}
+}
+function renderPeerEditor(){
+ const peer=peerDraft[editingPeer]||{},selector=$('oven-settings-peer-selection');
+ selector.replaceChildren(...peerDraft.map((item,index)=>new Option(item.name||'Horno '+(index+1),String(index))),
+  new Option('Añadir horno','-1'));
+ selector.value=String(editingPeer);
+ $('oven-settings-peer-name').value=peer.name||'';
+ $('oven-settings-peer-url').value=peer.url||'';
+ $('oven-settings-peer-remove').disabled=editingPeer<0;
+}
+$('oven-settings-peer-selection').onchange=event=>{
+ const next=Number(event.currentTarget.value);
+ savePeerInputs();
+ editingPeer=next;
+ renderPeerEditor();
+};
+$('oven-settings-peer-remove').onclick=()=>{
+ if(editingPeer<0)return;
+ peerDraft.splice(editingPeer,1);
+ editingPeer=peerDraft.length?Math.min(editingPeer,peerDraft.length-1):-1;
+ renderPeerEditor();
+};
+function openOvenSettings(oven,message='',peerIndex=0){
  $('oven-settings-name').value=oven.name||'';
- $('oven-settings-peer-name').value=oven.peer_name||'';
- $('oven-settings-peer-url').value=oven.peer_url||'';
+ peerDraft=ovenPeers(oven).map(peer=>({...peer}));
+ editingPeer=peerDraft.length?peerIndex:-1;
+ renderPeerEditor();
  $('oven-settings-invitation').textContent=message;
  $('oven-settings-invitation').hidden=!message;
  $('oven-settings-pair').hidden=!!message;
@@ -377,15 +411,16 @@ function offerOvenReturnLink(){
   toast('No se puede usar esta invitación para enlazar hornos.',true);
   return;
  }
- const current=state.oven||{};
- if(current.name&&ovenOrigin(current.peer_url)===source&&current.peer_name===sourceName){
+ const current=state.oven||{},peers=[...ovenPeers(current)];
+ const existing=peers.findIndex(peer=>ovenOrigin(peer.url)===source);
+ if(existing>=0&&peers[existing].name===sourceName){
   toast('El enlace de vuelta ya está guardado.');
   return;
  }
- const existing=current.peer_url&&ovenOrigin(current.peer_url)!==source;
- openOvenSettings({name:current.name||targetName,peer_name:sourceName,peer_url:source},
-  existing?'Al guardar sustituirás el enlace a '+current.peer_name+' ('+current.peer_url+').'
-   :'Revisa los datos y guarda el enlace de vuelta a '+sourceName+'.');
+ const index=existing>=0?existing:peers.length;
+ peers[index]={name:sourceName,url:source};
+ openOvenSettings({name:current.name||targetName,peers},
+  'Revisa los datos y guarda el enlace de vuelta a '+sourceName+'.',index);
 }
 $('oven-settings-cancel').onclick=()=>ovenSettingsDialog.close();
 ovenSettingsDialog.addEventListener('cancel',event=>{
@@ -396,19 +431,22 @@ $('oven-settings-form').onsubmit=async event=>{
  const save=$('oven-settings-save'),pair=$('oven-settings-pair'),cancel=$('oven-settings-cancel'),error=$('oven-settings-error');
  if(save.disabled)return;
  const pairRequested=event.submitter===pair;
- const values={
-  name:$('oven-settings-name').value,
-  peer_name:$('oven-settings-peer-name').value,
-  peer_url:$('oven-settings-peer-url').value
- };
+ const selected=currentPeerInputs();
+ savePeerInputs();
+ const values={name:$('oven-settings-name').value.trim(),peers:peerDraft.filter(peer=>peer.name||peer.url)};
  let destination;
  if(pairRequested){
-  destination=ovenOrigin(values.peer_url.trim());
-  if(!destination||destination===location.origin||!values.name.trim()||!values.peer_name.trim()){
-   error.textContent='Indica los nombres de ambos hornos y una URL válida y distinta para el otro panel.';
+  destination=ovenOrigin(selected.url);
+  if(!destination||destination===location.origin||!values.name||!selected.name){
+   error.textContent='Selecciona un horno con nombre y una URL válida y distinta para crear el enlace de vuelta.';
    error.hidden=false;
    return;
   }
+ }
+ if(values.peers.some(peer=>ovenOrigin(peer.url)===location.origin)){
+  error.textContent='La URL de este panel no se puede añadir como otro horno.';
+  error.hidden=false;
+  return;
  }
  save.disabled=pair.disabled=cancel.disabled=true;
  error.hidden=true;
@@ -419,7 +457,7 @@ $('oven-settings-form').onsubmit=async event=>{
   renderOven(oven,state.oven_settings_allowed);
   ovenSettingsDialog.close();
   if(pairRequested){
-   const params=new URLSearchParams({origen:location.origin,horno:oven.name,destino:oven.peer_name});
+   const params=new URLSearchParams({origen:location.origin,horno:oven.name,destino:selected.name});
    location.assign(destination+'/'+ovenLinkPrefix+params);
   }else{
    toast('Ajustes de hornos guardados.');
@@ -467,6 +505,7 @@ function renderState(){
  $('connection').className='connection '+(unconfirmed?'unknown':online?'online':state.communication_status==='connecting'?'pending':'offline');
  $('connection').title=physical?(state.port||''):'Adaptador del simulador';
  const connectionMode=$('connection-mode');
+ $('connection-mode-label').hidden=!!state.dedicated_oven;
  const selectedPort=physical?state.port:null;
  const detectedPorts=state.serial_ports||[];
  const fallbackPort=selectedPort||(!detectedPorts.length&&state.configured_port);
