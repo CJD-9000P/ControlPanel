@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.84
+## 0.7.85
+
+- Mis cocciones indica cuándo se carga la lista, un detalle o una comparación.
+
+## 0.7.84 — referencia histórica, sustituida
 
 - El formulario de hornos puede abrir el otro panel con los datos del enlace de vuelta ya rellenados.
 

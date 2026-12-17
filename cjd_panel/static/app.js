@@ -900,7 +900,7 @@ async function navigate(next){
  if(next===page||savingProfile)return;
  if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
  firingDirty=false;
- if(page==='history'){if(chartDialog.open)chartDialog.close();detailRequest++;for(const url of firingPhotoUrls)URL.revokeObjectURL(url);firingPhotoUrls.clear();$('firing-photo-list').innerHTML='';}
+ if(page==='history'){if(chartDialog.open)chartDialog.close();detailRequest++;setFiringLoading(false);for(const url of firingPhotoUrls)URL.revokeObjectURL(url);firingPhotoUrls.clear();$('firing-photo-list').innerHTML='';}
  closeCurvePicker();
  page=next;
  for(const name of pages)$('page-'+name).hidden=name!==page;
@@ -1122,8 +1122,42 @@ function filteredHistory(){const search=$('history-search').value.toLocaleLowerC
  return compareHistory(a,b,field,order==='asc'?1:-1);
  });}
 function historyRow(f){const elapsed=firingElapsed(f);return`<div class="history-item ${selectedFirings.has(f.id)?'selected':''}" data-select-firing="${f.id}"><input type="checkbox" data-compare="${f.id}" ${selectedFirings.has(f.id)?'checked':''} aria-label="Seleccionar ${escapeHTML(f.name)}"><div class="history-main"><strong>${escapeHTML(f.name)}${f.notes?' <span title="Observaciones guardadas" aria-label="Con observaciones">📝</span>':''}</strong><small>${date(f.started_at)} · ${states[f.status]||escapeHTML(f.status)}${f.status==='imported'?'':f.mode==='physical'?' · Horno físico':' · Simulación'}</small></div><div class="history-item-metric"><small>Máxima PV</small><strong>${fmt(f.pv_max)} °C</strong></div><div class="history-item-metric"><small>Duración entre lecturas</small><strong>${duration(elapsed)}</strong></div><button class="button secondary" data-firing="${f.id}">Ver detalle</button></div>`;}
-function renderHistory(){const rows=filteredHistory();$('history-count').textContent=`Mostrando ${rows.length} de ${firings.length} cocciones`;let html='';if($('history-group').checked){const groups=new Map();for(const f of rows){const key=f.curve_key||'unknown';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(f);}html=[...groups].map(([key,items])=>`<section class="history-group"><h3>${key==='unknown'?'Sin snapshot de curva':escapeHTML(items[0].curve_name||'Programa registrado')} · ${items.length}</h3>${items.map(historyRow).join('')}</section>`).join('');}else html=rows.map(historyRow).join('');$('firings').innerHTML=html||'<div class="empty">No hay cocciones para estos filtros.</div>';$('selection-count').textContent=selectedFirings.size+' seleccionadas';$('compare').textContent=selectedFirings.size>1?'Comparar gráficas':'Ver gráfica';$('compare').disabled=!selectedFirings.size;$('delete-selected').disabled=!selectedFirings.size||[...selectedFirings].some(id=>!firings.find(f=>f.id===id)?.ended_at);}
-async function loadHistory(){firings=await api('firings');selectedFirings=new Set([...selectedFirings].filter(id=>firings.some(f=>f.id===id)));const key=JSON.stringify([firings,Array.from(selectedFirings),$('history-group').checked]);if(key!==historyListKey&&!pointerDown){renderHistory();historyListKey=key;}}
+function renderHistory(){if(!historyLoaded)return;const rows=filteredHistory();$('history-count').textContent=`Mostrando ${rows.length} de ${firings.length} cocciones`;let html='';if($('history-group').checked){const groups=new Map();for(const f of rows){const key=f.curve_key||'unknown';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(f);}html=[...groups].map(([key,items])=>`<section class="history-group"><h3>${key==='unknown'?'Sin snapshot de curva':escapeHTML(items[0].curve_name||'Programa registrado')} · ${items.length}</h3>${items.map(historyRow).join('')}</section>`).join('');}else html=rows.map(historyRow).join('');$('firings').innerHTML=html||'<div class="empty">No hay cocciones para estos filtros.</div>';$('selection-count').textContent=selectedFirings.size+' seleccionadas';$('compare').textContent=selectedFirings.size>1?'Comparar gráficas':'Ver gráfica';$('compare').disabled=!selectedFirings.size;$('delete-selected').disabled=!selectedFirings.size||[...selectedFirings].some(id=>!firings.find(f=>f.id===id)?.ended_at);}
+let historyLoaded=false,historyListRequest=0;
+function setHistoryLoading(loading){
+ $('history-loading').hidden=!loading;
+ $('refresh-history').disabled=loading;
+ $('firings').setAttribute('aria-busy',String(loading));
+}
+async function loadHistory({showProgress=true}={}){
+ const request=++historyListRequest;
+ const error=$('history-load-error');
+ if(showProgress||!historyLoaded)setHistoryLoading(true);
+ error.hidden=true;
+ try{
+  const result=await api('firings');
+  if(request!==historyListRequest)return;
+  firings=result;
+  const ids=new Set(firings.map(firing=>firing.id));
+  selectedFirings=new Set([...selectedFirings].filter(id=>ids.has(id)));
+  const key=JSON.stringify([firings,Array.from(selectedFirings),$('history-group').checked]);
+  const needsRender=!historyLoaded||key!==historyListKey&&!pointerDown;
+  historyLoaded=true;
+  if(needsRender){
+   renderHistory();
+   historyListKey=key;
+  }
+ }catch(failure){
+  if(request!==historyListRequest)return;
+  if(showProgress||!historyLoaded){
+   error.textContent=failure.message+' Pulsa Actualizar para reintentar.';
+   error.hidden=false;
+  }
+  throw failure;
+ }finally{
+  if(request===historyListRequest)setHistoryLoading(false);
+ }
+}
 function eventMarkers(f,color){return f.events.filter(e=>['state','started','offline','online','interrupted'].includes(e.kind)).map(e=>({minute:(new Date(e.timestamp)-new Date(f.started_at))/60000,label:`${f.name}: ${e.message}`,color}));}
 function historyPoints(f,value){
  const points=[];
@@ -1475,13 +1509,26 @@ function fetchFiringDetail(id){
  pendingFiringDetails.set(id,request);
  return request;
 }
-async function showFiring(ids){if(firingDirty&&!await confirmAction('¿Cambiar de cocción?','Las observaciones sin guardar se perderán.'))return;
+function setFiringLoading(loading){
+ $('firing-loading').hidden=!loading;
+ $('history-detail').setAttribute('aria-busy',String(loading));
+}
+async function showFiring(ids){
+ if(firingDirty&&!await confirmAction('¿Cambiar de cocción?','Las observaciones sin guardar se perderán.'))return;
  const request=++detailRequest;
- let loaded;
- try{loaded=await Promise.all(ids.map(fetchFiringDetail));}
- catch(e){if(request===detailRequest&&page==='history')throw e;return;}
- if(request!==detailRequest||page!=='history')return;
- details=loaded;firingDirty=false;detailID=ids.length===1?ids[0]:null;renderFiringDetail();$('history-detail').scrollIntoView({behavior:'smooth',block:'start'});
+ $('firing-loading-text').textContent=ids.length===1?'Cargando detalle de la cocción…':'Cargando datos para la comparación…';
+ setFiringLoading(true);
+ try{
+  const loaded=await Promise.all(ids.map(fetchFiringDetail));
+  if(request!==detailRequest||page!=='history')return;
+  details=loaded;firingDirty=false;detailID=ids.length===1?ids[0]:null;
+  renderFiringDetail();
+  $('history-detail').scrollIntoView({behavior:'smooth',block:'start'});
+ }catch(error){
+  if(request===detailRequest&&page==='history')throw error;
+ }finally{
+  if(request===detailRequest)setFiringLoading(false);
+ }
 }
 async function refreshOpenFiring(){if($('history-detail').hidden||!details.some(f=>!f.ended_at))return;const current=details,request=detailRequest;
  try{const loaded=await Promise.all(current.map(f=>f.ended_at?f:fetchFiringDetail(f.id)));if(request!==detailRequest||current!==details||page!=='history')return;details=loaded;renderFiringDetail(!firingDirty);}catch(e){if(request===detailRequest&&current===details&&page==='history')$('detail-update-status').textContent='No se pudo actualizar el detalle: '+e.message;}
@@ -1837,7 +1884,7 @@ async function init(){
     lastHistoryFiring=state.active_firing;
     nextHistory=now+(state.active_firing?10000:30000);
     refreshingHistory=true;
-    loadHistory().then(()=>page==='history'&&refreshOpenFiring()).catch(()=>{}).finally(()=>{refreshingHistory=false;});
+    loadHistory({showProgress:false}).then(()=>page==='history'&&refreshOpenFiring()).catch(()=>{}).finally(()=>{refreshingHistory=false;});
    }
   }finally{setTimeout(tick,document.hidden?10000:refreshDelay());}
  }

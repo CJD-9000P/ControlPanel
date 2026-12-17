@@ -504,3 +504,27 @@ footer > a {
 .oven-switcher select {width:auto;min-height:34px;padding:4px 8px;max-width:min(38vw,16rem)}
 .oven-switcher strong {color:var(--green)}
 #oven-settings-form .dialog-actions {flex-wrap:wrap}
+
+.history-loading {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-height:38px;
+  color:var(--ink);
+  font-size:13px;
+}
+.history-loading progress {
+  width:3rem;
+  height:.55rem;
+  accent-color:var(--green);
+}
+.firing-loading-overlay {
+  position:fixed;
+  z-index:9;
+  right:14px;
+  bottom:14px;
+  padding:8px 12px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--surface);
+}

@@ -7,8 +7,20 @@ async function runHistoryUITests(source) {
  const sessionStorage={getItem:()=>''};
  class AbortController{constructor(){this.signal={};}abort(){}}
  let responseData=null,failEvents=false,activityRequests=0;
+ let nextHistoryResponse;
+ function delayHistoryResponse(){
+  let resolve,reject;
+  nextHistoryResponse=new Promise((yes,no)=>{resolve=yes;reject=no;});
+  return {resolve,reject};
+ }
  async function fetch(path){
   if(path.endsWith('/events')){activityRequests++;if(failEvents)throw Error('Eventos no disponibles');}
+  if(path.includes('/api/firings')&&nextHistoryResponse){
+   const response=nextHistoryResponse;
+   nextHistoryResponse=null;
+   const data=await response;
+   return {ok:true,status:200,json:async()=>data};
+  }
   return {ok:true,status:200,json:async()=>responseData};
  }
  const body=source.replace(/\ninit\(\);\s*$/,'\n')+`
@@ -121,8 +133,27 @@ async function runHistoryUITests(source) {
  await refresh();
  check(countActivityRequests()===1,'Se omite la consulta de actividad mientras está oculta');
  check(segmentDuration(3660)==='61 min'&&segmentDuration(3667)==='61 min 7 s'&&segmentDuration(35)==='35 s','Duración real en minutos y segundos, incluidas las cocciones largas');
+ page='history';firingDirty=false;
+ const delayedList=delayHistoryResponse();
+ const loadingList=loadHistory();
+ check(!$('history-loading').hidden&&$('refresh-history').disabled,'La espera de la lista se anuncia antes de recibir datos');
+ delayedList.resolve([f]);
+ await loadingList;
+ check($('history-loading').hidden&&$('firings').innerHTML.includes('Cocción &lt;uno&gt;'),'Al terminar aparecen las cocciones y se retira el aviso');
+ const delayedFailure=delayHistoryResponse();
+ const failedList=loadHistory();
+ delayedFailure.reject(Error('No disponible'));
+ await failedList.catch(()=>{});
+ check($('history-loading').hidden&&!$('history-load-error').hidden
+   &&$('history-load-error').textContent.includes('Actualizar'),'Tras un fallo se ofrece actualizar en lugar de dejar visible la carga');
+ const delayedDetail=delayHistoryResponse();
+ const loadingDetail=showFiring(['f1']);
+ check(!$('firing-loading').hidden&&$('firing-loading-text').textContent.includes('detalle'),'El detalle anuncia su carga');
+ delayedDetail.resolve(f);
+ await loadingDetail;
+ check($('firing-loading').hidden,'El indicador del detalle se retira cuando aparece la gráfica');
  return 'Comprobaciones del historial, escala registrada y ancho adaptable superadas';`;
- const stubs={document,window,sessionStorage,AbortController,fetch,
+ const stubs={document,window,sessionStorage,AbortController,fetch,delayHistoryResponse,
   ResizeObserver:class{constructor(callback){this.callback=callback;}observe(el){resizes.set(el.id,this.callback);}},
   Option:class{constructor(text,value){this.text=text;this.value=value;}},
   getComputedStyle:()=>({paddingLeft:'12px',paddingRight:'12px'}),
