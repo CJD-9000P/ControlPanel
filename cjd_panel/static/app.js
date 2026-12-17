@@ -477,7 +477,7 @@ function renderState(){
  const mqtt=state.mqtt||{},mqttLabel=$('mqtt-connection');
  const mqttOnline=!unconfirmed&&mqtt.connected&&mqtt.subscribed;
  const mqttPending=!unconfirmed&&mqtt.connected&&!mqtt.subscribed;
- mqttLabel.hidden=false;
+ mqttLabel.hidden=!mqtt.enabled;
  mqttLabel.textContent=unconfirmed?'MQTT · Sin confirmar':!mqtt.enabled?'MQTT · Desactivado':mqttOnline?'MQTT · Conectado':mqttPending?'MQTT · Conectando':'MQTT · Desconectado';
  mqttLabel.className='connection '+(unconfirmed?'unknown':mqttOnline?'online':mqttPending||!mqtt.enabled?'pending':'offline');
  mqttLabel.title=mqtt.error||'Ver estado de la conexión MQTT con Home Assistant';

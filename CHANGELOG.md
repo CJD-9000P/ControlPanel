@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.87
+## 0.7.88
+
+- Oculta el indicador MQTT en los paneles que no tienen MQTT habilitado.
+
+## 0.7.87 — referencia histórica, sustituida
 
 - El estado del simulador se distingue de la comunicación Modbus real.
 - Un panel físico dedicado puede conservar una asignación explícita como `/dev/ttyUSB1` cuando el adaptador está desconectado.

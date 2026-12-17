@@ -417,6 +417,10 @@ async function runModeMemoryUITests(source) {
  await receiveState({...simulator,dedicated_oven:true});
  check($('connection-mode-label').hidden&&$('connection').textContent==='SIMULADOR · Activo',
    'Un simulador dedicado responde sin mostrar conexión Modbus');
+ check($('mqtt-connection').hidden,'MQTT desactivado se oculta en la cabecera');
+ await receiveState({...physical,mqtt:{enabled:true,connected:false,subscribed:false}});
+ check(!$('mqtt-connection').hidden&&$('mqtt-connection').textContent.includes('Desconectado'),
+   'Si MQTT está habilitado, una desconexión sigue apareciendo');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  class URL {
   constructor(value){
