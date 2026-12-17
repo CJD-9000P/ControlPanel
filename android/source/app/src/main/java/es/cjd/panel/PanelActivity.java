@@ -225,20 +225,23 @@ public final class PanelActivity extends Activity {
     }
 
     private void chooseOven() {
-        PanelSettings[] profiles = PanelSettings.profiles(this);
-        CharSequence[] labels = new CharSequence[profiles.length];
-        for (int i = 0; i < profiles.length; i++) {
-            labels[i] = profiles[i].configured() ? profiles[i].name() : "Configurar " + profiles[i].name();
-        }
+        java.util.List<PanelSettings> profiles = PanelSettings.profiles(this);
+        if (profiles.isEmpty()) { editSettings(); return; }
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        for (PanelSettings profile : profiles) labels.add(profile.name());
+        if (profiles.size() < PanelSettings.MAX_PROFILES) labels.add("Añadir horno");
         new AlertDialog.Builder(this).setTitle("Hornos")
-                .setItems(labels, (dialog, index) -> {
-                    PanelSettings profile = profiles[index];
-                    if (profile.configured()) switchOven(profile, null);
-                    else editSettings(profile);
+                .setItems(labels.toArray(new String[0]), (dialog, index) -> {
+                    if (index == profiles.size()) editSettings(PanelSettings.newProfile(this));
+                    else switchOven(profiles.get(index), null);
                 }).setNegativeButton("Cancelar", null).show();
     }
 
     private void switchOven(PanelSettings profile, String route) {
+        switchOven(profile, route, () -> {});
+    }
+
+    private void switchOven(PanelSettings profile, String route, Runnable afterSwitch) {
         if (profile.id.equals(settings.id)) {
             if (route != null) {
                 panelTab = route;
@@ -260,6 +263,7 @@ public final class PanelActivity extends Activity {
             androidSession = UUID.randomUUID().toString().replace("-", "");
             updateOvenLabel();
             loadPanel();
+            afterSwitch.run();
         };
         if (page == null) {
             change.run();
@@ -1047,7 +1051,7 @@ public final class PanelActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         int padding = Math.round(20 * getResources().getDisplayMetrics().density);
         form.setPadding(padding, 0, padding, padding);
-        EditText name = field(form, "Nombre del horno", profile.name(), InputType.TYPE_CLASS_TEXT);
+        EditText name = field(form, "Nombre del horno", profile.configured() ? profile.name() : "", InputType.TYPE_CLASS_TEXT);
         EditText alias = field(form, "Alias para Actividad reciente", profile.alias(), InputType.TYPE_CLASS_TEXT);
         EditText url = field(form, "Dirección del panel", profile.configured() ? profile.address() : "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         url.setHint("192.168.1.10:8081");
@@ -1083,8 +1087,22 @@ public final class PanelActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(form);
 
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Ajustes").setView(scroll)
-                .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).create();
+        AlertDialog.Builder settingsDialog = new AlertDialog.Builder(this).setTitle("Ajustes").setView(scroll)
+                .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null);
+        if (profile.configured() && PanelSettings.profiles(this).size() > 1) {
+            settingsDialog.setNeutralButton("Quitar horno", (ignored, which) ->
+                    new AlertDialog.Builder(this).setMessage("¿Quitar " + profile.name() + " de Android y de sus avisos?")
+                            .setNegativeButton("Cancelar", null).setPositiveButton("Quitar", (confirm, action) -> {
+                                for (PanelSettings other : PanelSettings.profiles(this)) {
+                                    if (!other.id.equals(profile.id)) {
+                                        if (profile.id.equals(settings.id)) switchOven(other, null, () -> profile.forget(this));
+                                        else profile.forget(this);
+                                        break;
+                                    }
+                                }
+                            }).show());
+        }
+        AlertDialog dialog = settingsDialog.create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
@@ -1111,7 +1129,9 @@ public final class PanelActivity extends Activity {
                 boolean aliasChanged = !profile.alias().equals(alias.getText().toString().trim());
                 profile.save(name.getText().toString().trim(), alias.getText().toString().trim(),
                         address, password.getText().toString(), maximum, difference, alerts);
+                profile.enroll(this);
                 if (profile.id.equals(settings.id)) {
+                    profile.select(this);
                     updateOvenLabel();
                     if (reconnect || aliasChanged || page == null) {
                         androidSession = UUID.randomUUID().toString().replace("-", "");

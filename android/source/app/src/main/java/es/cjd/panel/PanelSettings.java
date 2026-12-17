@@ -41,19 +41,64 @@ final class PanelSettings {
         return context.getSharedPreferences("panel", Context.MODE_PRIVATE);
     }
 
-    static PanelSettings selected(Context context) {
-        return new PanelSettings(context, application(context).getString("selected_oven", PRIMARY));
+    static final int MAX_PROFILES = 32;
+    private static final String CATALOG = "oven_catalog";
+
+    private static java.util.List<String> profileIds(Context context) {
+        String catalog = application(context).getString(CATALOG, null);
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        if (catalog == null) {
+            for (String id : new String[]{PRIMARY, SECONDARY}) {
+                if (new PanelSettings(context, id).configured()) ids.add(id);
+            }
+        } else if (!catalog.isEmpty()) {
+            ids.addAll(java.util.Arrays.asList(catalog.split(",")));
+        }
+        return ids;
     }
 
-    static PanelSettings[] profiles(Context context) {
-        return new PanelSettings[]{new PanelSettings(context), new PanelSettings(context, SECONDARY)};
+    static PanelSettings selected(Context context) {
+        java.util.List<String> ids = profileIds(context);
+        String id = application(context).getString("selected_oven", PRIMARY);
+        if (!ids.contains(id)) id = ids.isEmpty() ? PRIMARY : ids.get(0);
+        return new PanelSettings(context, id);
+    }
+
+    static java.util.List<PanelSettings> profiles(Context context) {
+        java.util.List<PanelSettings> profiles = new java.util.ArrayList<>();
+        for (String id : profileIds(context)) {
+            PanelSettings profile = new PanelSettings(context, id);
+            if (profile.configured()) profiles.add(profile);
+        }
+        return profiles;
+    }
+
+    static PanelSettings newProfile(Context context) {
+        return new PanelSettings(context, java.util.UUID.randomUUID().toString());
     }
 
     void select(Context context) {
         application(context).edit().putString("selected_oven", id).apply();
     }
 
-    String name() { return prefs.getString("oven_name", PRIMARY.equals(id) ? "Horno 1" : "Horno 2"); }
+    void enroll(Context context) {
+        java.util.List<String> ids = profileIds(context);
+        if (!ids.contains(id)) ids.add(id);
+        application(context).edit().putString(CATALOG, String.join(",", ids)).apply();
+    }
+
+    void forget(Context context) {
+        java.util.List<String> ids = profileIds(context);
+        if (ids.size() <= 1 || !ids.remove(id)) return;
+        application(context).edit().putString(CATALOG, String.join(",", ids)).apply();
+        SharedPreferences.Editor clear = prefs.edit().remove("url").remove("oven_name").remove("operator_alias")
+                .remove("password").remove("iv").remove("max").remove("deviation")
+                .remove("last_reading").remove("last_reading_server");
+        for (Alert alert : Alert.values()) clear.remove("alert_" + alert.name());
+        clear.apply();
+    }
+
+    String name() { return prefs.getString("oven_name", PRIMARY.equals(id) ? "Horno 1" : "Horno"); }
     String alias() { return prefs.getString("operator_alias", ""); }
 
     PanelSettings(Context context) {
@@ -63,7 +108,7 @@ final class PanelSettings {
     PanelSettings(Context context, String id) {
         this.id = id;
         prefs = PRIMARY.equals(id) ? application(context)
-                : context.getSharedPreferences("panel_segundo", Context.MODE_PRIVATE);
+                : context.getSharedPreferences("panel_" + id, Context.MODE_PRIVATE);
     }
 
     boolean enabled(Alert alert) { return prefs.getBoolean("alert_" + alert.name(), true); }

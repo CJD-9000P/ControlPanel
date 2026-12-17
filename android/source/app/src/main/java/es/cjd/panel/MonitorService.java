@@ -49,7 +49,8 @@ public final class MonitorService extends Service {
     private PowerManager.WakeLock wakeLock;
     private volatile boolean monitoring;
     private String lastStatus = WATCHING;
-    private final java.util.Map<String, Watch> watches = new java.util.HashMap<>();
+    private final java.util.concurrent.ConcurrentMap<String, Watch> watches =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     static Connections connections(PanelSettings settings) {
         Watch watch = watchFor(settings.id);
@@ -121,16 +122,35 @@ public final class MonitorService extends Service {
         running = true;
         wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CJD:Monitor");
         wakeLock.acquire();
-        executor = Executors.newScheduledThreadPool(2);
+        executor = Executors.newScheduledThreadPool(4);
+        instance = this;
+        executor.scheduleWithFixedDelay(this::reconcileWatches, 0, 3, TimeUnit.SECONDS);
+        return START_NOT_STICKY;
+    }
+
+    private void reconcileWatches() {
+        if (!monitoring) return;
+        java.util.Set<String> available = new java.util.HashSet<>();
         for (PanelSettings settings : PanelSettings.profiles(this)) {
+            available.add(settings.id);
+            if (watches.containsKey(settings.id)) continue;
             Watch watch = new Watch(settings);
             watches.put(settings.id, watch);
+            try {
+                watch.future = executor.scheduleWithFixedDelay(watch::poll, 0, 3, TimeUnit.SECONDS);
+            } catch (java.util.concurrent.RejectedExecutionException stopped) {
+                watches.remove(settings.id, watch);
+                return;
+            }
         }
-        instance = this;
-        for (Watch watch : watches.values()) {
-            executor.scheduleWithFixedDelay(watch::poll, 0, 3, TimeUnit.SECONDS);
+        for (String id : watches.keySet()) {
+            if (available.contains(id)) continue;
+            Watch removed = watches.remove(id);
+            if (removed == null) continue;
+            removed.future.cancel(true);
+            for (int notification = OUTAGE_ID; notification <= 26; notification++) manager().cancel(id, notification);
         }
-        return START_NOT_STICKY;
+        updateStatus();
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -148,6 +168,7 @@ public final class MonitorService extends Service {
 
     private final class Watch {
         private final PanelSettings settings;
+        private java.util.concurrent.ScheduledFuture<?> future;
         private volatile Connections connections = UNCONFIRMED;
         private volatile String lastUrl, latestReading, summary;
         private String lastPassword;
@@ -164,6 +185,10 @@ public final class MonitorService extends Service {
 
         Watch(PanelSettings settings) { this.settings = settings; }
 
+        private boolean available() {
+            return monitoring && settings.configured() && watches.get(settings.id) == this;
+        }
+
         private String summaryLine() {
             String message = summary;
             return message == null ? null : settings.name() + " · " + message;
@@ -175,7 +200,7 @@ public final class MonitorService extends Service {
         }
 
         private void poll() {
-            if (!monitoring || !settings.configured()) return;
+            if (!available()) return;
             HttpURLConnection connection = null;
             boolean reached = false;
             long attemptStarted = SystemClock.elapsedRealtime();
@@ -197,7 +222,7 @@ public final class MonitorService extends Service {
                 connection = PanelHttp.open(url + "api/state?view=monitor");
                 PanelHttp.authenticate(connection, password);
                 int code = connection.getResponseCode();
-                if (!monitoring || !url.equals(settings.serverUrl())) return;
+                if (!available() || !url.equals(settings.serverUrl())) return;
                 reached = code > 0;
                 if (reached) clearOutage();
                 if (code == 401 || code == 403) {
@@ -208,9 +233,9 @@ public final class MonitorService extends Service {
                 }
                 if (code != 200) throw new IOException("HTTP " + code);
                 JSONObject state = new JSONObject(new String(PanelHttp.read(connection, 2_000_000), StandardCharsets.UTF_8));
-                if (monitoring && url.equals(settings.serverUrl())) apply(state);
+                if (available() && url.equals(settings.serverUrl())) apply(state);
             } catch (Exception error) {
-                if (!monitoring || !settings.serverUrl().equals(lastUrl)) return;
+                if (!available() || !settings.serverUrl().equals(lastUrl)) return;
                 connections = reached
                         ? new Connections(Link.CONFIRMED, Link.UNKNOWN, "El PC responde, pero el panel no devuelve un estado válido")
                         : new Connections(Link.LOST, Link.UNKNOWN, "Panel inaccesible");
@@ -336,7 +361,7 @@ public final class MonitorService extends Service {
         }
 
         private void post(int id, String channel, String title, String detail, String route) {
-            if (!monitoring || !settings.serverUrl().equals(lastUrl)) return;
+            if (!available() || !settings.serverUrl().equals(lastUrl)) return;
             Intent intent = new Intent(MonitorService.this, PanelActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .setData(android.net.Uri.parse("cjd://alert/" + settings.id + "/" + id))
