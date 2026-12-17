@@ -319,15 +319,18 @@ async function respondConnectionPrompt(action){
  }
 }
 let lastOven;
-function renderOven(oven){
- const key=JSON.stringify(oven);
+function renderOven(oven,settingsAllowed){
+ const app=!!window.cjdAndroidSession;
+ const editable=settingsAllowed&&!app;
+ const key=JSON.stringify([oven,editable]);
  if(key===lastOven)return;
  lastOven=key;
  const name=oven?.name||'',picker=$('oven-destination');
- const switchable=!!(name&&oven.peer_name&&oven.peer_url&&!window.cjdAndroidSession);
- $('oven-switcher').hidden=!name||!!window.cjdAndroidSession;
+ const switchable=!!(name&&oven.peer_name&&oven.peer_url&&!app);
+ $('oven-switcher').hidden=app||(!name&&!editable);
+ $('configure-ovens').hidden=!editable;
  $('oven-picker-label').hidden=!switchable;
- $('oven-name').hidden=switchable;
+ $('oven-name').hidden=switchable||!name;
  $('oven-name').textContent=name;
  if(switchable)picker.replaceChildren(new Option(name,''),new Option(oven.peer_name,oven.peer_url));
 }
@@ -341,8 +344,45 @@ $('oven-destination').onchange=event=>{
  }
  location.assign(target);
 };
+const ovenSettingsDialog=$('oven-settings-dialog');
+$('configure-ovens').onclick=()=>{
+ const oven=state.oven||{};
+ $('oven-settings-name').value=oven.name||'';
+ $('oven-settings-peer-name').value=oven.peer_name||'';
+ $('oven-settings-peer-url').value=oven.peer_url||'';
+ $('oven-settings-error').hidden=true;
+ ovenSettingsDialog.showModal();
+};
+$('oven-settings-cancel').onclick=()=>ovenSettingsDialog.close();
+ovenSettingsDialog.addEventListener('cancel',event=>{
+ if($('oven-settings-save').disabled)event.preventDefault();
+});
+$('oven-settings-form').onsubmit=async event=>{
+ event.preventDefault();
+ const save=$('oven-settings-save'),cancel=$('oven-settings-cancel'),error=$('oven-settings-error');
+ if(save.disabled)return;
+ save.disabled=cancel.disabled=true;
+ error.hidden=true;
+ try{
+  const oven=await api('oven-settings',{method:'PUT',body:{
+   name:$('oven-settings-name').value,
+   peer_name:$('oven-settings-peer-name').value,
+   peer_url:$('oven-settings-peer-url').value
+  }});
+  stateRequest++;
+  state.oven=oven;
+  renderOven(oven,state.oven_settings_allowed);
+  ovenSettingsDialog.close();
+  toast('Ajustes de hornos guardados.');
+ }catch(failure){
+  error.textContent=failure.message;
+  error.hidden=false;
+ }finally{
+  save.disabled=cancel.disabled=false;
+ }
+};
 function renderState(){
- renderOven(state.oven);
+ renderOven(state.oven,state.oven_settings_allowed);
 
  const online=!!state.online;
  const unconfirmed=state.server_unavailable||typeof state.online!=='boolean';

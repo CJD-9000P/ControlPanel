@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.82
+## 0.7.83
+
+- Permite configurar desde la cabecera web el nombre del horno local y el nombre y la URL del otro horno.
+
+## 0.7.82 — referencia histórica, sustituida
 
 - Permite nombrar cada horno y elegir el otro panel desde la cabecera web.
 - El registro de accesos Android muestra el alias del perfil cuando está configurado.

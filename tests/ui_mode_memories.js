@@ -380,6 +380,18 @@ async function runModeMemoryUITests(source) {
  request('/api/profiles').resolve([saved]);
  await navigate('curves');
  check($('editor-view').hidden&&!$('curves-list-view').hidden&&!dirty,'Cerrar el editor vuelve a mostrar la lista');
+ const configuredOven={name:'Casa',peer_name:'Taller',peer_url:'http://192.168.1.10:8081'};
+ await receiveState({...simulator,oven:{name:'',peer_name:'',peer_url:''},oven_settings_allowed:true});
+ check(!$('configure-ovens').hidden&&$('oven-picker-label').hidden,'Se puede configurar un panel sin horno asignado');
+ $('configure-ovens').onclick();
+ check($('oven-settings-dialog').open,'Se abre el formulario de hornos');
+ $('oven-settings-name').value=configuredOven.name;
+ $('oven-settings-peer-name').value=configuredOven.peer_name;
+ $('oven-settings-peer-url').value=configuredOven.peer_url;
+ request('/api/oven-settings').resolve(configuredOven);
+ await $('oven-settings-form').onsubmit({preventDefault(){}});
+ check(!$('oven-settings-dialog').open&&!$('oven-picker-label').hidden
+   &&$('oven-destination').options[1].value===configuredOven.peer_url,'Al guardar aparece el otro horno en el selector');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  const stubs={
   document,window,sessionStorage,fetch,request,calls,accessBodies,rowClasses,svgViews,performance:{now:()=>0},

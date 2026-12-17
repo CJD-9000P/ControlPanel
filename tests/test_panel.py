@@ -89,6 +89,33 @@ class PanelTest(unittest.TestCase):
         for key in ('memories', 'serial_ports', 'segment_run_seconds', 'memory_proposals'):
             self.assertEqual(web[key], full[key])
 
+    def test_oven_settings_persist_and_validate_before_replacing_link(self):
+        self.app = Application(self.worker, self.store, oven_name='Horno inicial')
+        web = {'QUERY_STRING': 'view=web', 'REMOTE_ADDR': '127.0.0.1'}
+        initial = self.request('state', headers=web)['json']
+        self.assertTrue(initial['oven_settings_allowed'])
+        self.assertEqual(initial['oven']['name'], 'Horno inicial')
+        oven = {'name': 'Casa', 'peer_name': 'Taller', 'peer_url': 'https://taller.example/'}
+        self.assertEqual(self.request('oven-settings', 'PUT', oven, web)['json'], oven)
+        invalid = {**oven, 'peer_url': 'javascript:alert(1)'}
+        self.assertEqual(self.request('oven-settings', 'PUT', invalid, web)['status'], 400)
+        self.app = Application(self.worker, self.store)
+        self.assertEqual(self.request('state', headers=web)['json']['oven'], oven)
+        one_oven = {'name': 'Casa', 'peer_name': '', 'peer_url': ''}
+        self.assertEqual(self.request('oven-settings', 'PUT', one_oven, web)['json'], one_oven)
+        self.app = Application(self.worker, self.store, oven_name='Anterior',
+                               peer_name='Anterior remoto', peer_url='https://anterior.example/')
+        self.assertEqual(self.request('state', headers=web)['json']['oven'], one_oven)
+
+    def test_oven_settings_write_requires_private_access_or_password(self):
+        public = {'REMOTE_ADDR': '203.0.113.5', 'HTTP_HOST': 'cjd.example'}
+        self.app = Application(self.worker, self.store, host='0.0.0.0')
+        data = {'name': 'Casa', 'peer_name': '', 'peer_url': ''}
+        self.assertEqual(self.request('oven-settings', 'PUT', data, public)['status'], 403)
+        local = {'REMOTE_ADDR': '127.0.0.1', 'HTTP_ORIGIN': 'https://otro.example'}
+        self.assertEqual(self.request('oven-settings', 'PUT', data, local)['status'], 403)
+        self.assertFalse(self.app.oven_settings_file.exists())
+
     def test_static_gzip_revalidates_per_representation(self):
         compressed = self.request('/app.js', headers={'HTTP_ACCEPT_ENCODING': 'gzip'})
         plain = self.request('/app.js')

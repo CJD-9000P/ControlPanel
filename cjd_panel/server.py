@@ -10,6 +10,7 @@ from http.client import HTTPException
 from functools import lru_cache
 from hashlib import sha256
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -24,6 +25,7 @@ from wsgiref.util import FileWrapper
 from socketserver import ThreadingMixIn
 from . import __version__
 from .auth import PasswordVerifier, supplied_password
+from .config import PanelConfig
 from .model import integer, utcnow
 from .modbus import CommunicationError
 from .store import MAX_PHOTO_BYTES
@@ -144,9 +146,47 @@ class Application:
         self.mqtt_bridge = mqtt_bridge
         self.updater = updater
         self.oven = {"name": oven_name, "peer_name": peer_name, "peer_url": peer_url}
+        self.oven_settings_file = store.path.parent / "oven-settings.json" if store is not None else None
+        self.oven_settings_lock = Lock()
+        if self.oven_settings_file is not None:
+            try:
+                with self.oven_settings_file.open(encoding="utf-8") as file:
+                    self.oven = self.validate_oven_settings(json.load(file))
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError):
+                logging.getLogger(__name__).warning("No se pudieron leer los ajustes web de hornos.")
         self.access_sessions = {'android': {}, 'browser': {}}
         self.access_sessions_lock = Lock()
         self.password_verifier = PasswordVerifier(password_record) if password_record else None
+
+    @staticmethod
+    def validate_oven_settings(data):
+        fields = ("name", "peer_name", "peer_url")
+        if not isinstance(data, dict) or set(data) != set(fields) or any(
+                not isinstance(data[field], str) for field in fields):
+            raise ValueError("Indica el nombre de este horno y los datos del otro.")
+        oven = {field: data[field].strip() for field in fields}
+        PanelConfig(oven_name=oven["name"], peer_name=oven["peer_name"], peer_url=oven["peer_url"])
+        return oven
+
+    def save_oven_settings(self, data):
+        oven = self.validate_oven_settings(data)
+        if self.oven_settings_file is None:
+            return self.error(503, "El almacenamiento de los ajustes no está disponible.")
+        with self.oven_settings_lock:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=".oven-settings-",
+                                             dir=self.oven_settings_file.parent, delete=False) as file:
+                temporary = Path(file.name)
+                try:
+                    json.dump(oven, file, ensure_ascii=False)
+                    file.flush()
+                    os.fsync(file.fileno())
+                    os.replace(temporary, self.oven_settings_file)
+                finally:
+                    temporary.unlink(missing_ok=True)
+            self.oven = oven
+        return self.json(oven)
 
     def record_access(self, client, data, remote):
         session = data.get('session') if isinstance(data, dict) else None
@@ -277,13 +317,18 @@ class Application:
                         raise ValueError("Se esperaba un objeto JSON.")
                 else:
                     data = raw.decode("utf-8-sig")
-        updates_allowed = self.updater and (
+        settings_allowed = bool(
             self.token or self.password_verifier or (
                 private_update_address(env.get('REMOTE_ADDR'))
                 and (private_update_address(request_host) or request_host == 'localhost'
                      or (request_host or '').rstrip('.').endswith(('.local', '.ts.net')))
             )
         )
+        updates_allowed = self.updater and settings_allowed
+        if path == "/api/oven-settings" and method == "PUT":
+            if not settings_allowed:
+                return self.error(403, "Abre el panel desde una red privada o con contraseña para cambiar los ajustes.")
+            return self.save_oven_settings(data)
         if path in {"/api/access/android", "/api/access/browser"} and method == "POST":
             return self.record_access(parts[-1], data, env.get('cjd.tailscale_peer') or env.get('REMOTE_ADDR'))
         if path == "/api/state" and method == "GET":
@@ -292,6 +337,7 @@ class Application:
             state = self.worker.snapshot(compact=compact, include_recent=view != ["web"])
             if view == ["web"]:
                 state["oven"] = self.oven
+                state["oven_settings_allowed"] = settings_allowed
                 state["tailscale_client"] = bool(tailscale_address(env.get('cjd.tailscale_peer') or env.get('REMOTE_ADDR')))
             status, headers, body = self.json({**state, "version": __version__,
                 "update": self.updater.snapshot(state) if updates_allowed and not compact else {},

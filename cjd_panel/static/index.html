@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#161819"><title>CJD-9000P · Control Panel</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
-<body><header class="topbar"><a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a><nav aria-label="Navegación principal"><button class="nav" data-page="curves">Mis curvas</button><button class="nav active" data-page="control">Control del horno</button><button class="nav" data-page="history">Mis cocciones</button></nav><div class="oven-switcher" hidden id="oven-switcher"><strong id="oven-name"></strong><label for="oven-destination" hidden id="oven-picker-label">Horno<select id="oven-destination"></select></label></div><div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog">MQTT · Desconectado</button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
+<body><header class="topbar"><a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a><nav aria-label="Navegación principal"><button class="nav" data-page="curves">Mis curvas</button><button class="nav active" data-page="control">Control del horno</button><button class="nav" data-page="history">Mis cocciones</button></nav><div class="oven-switcher" hidden id="oven-switcher"><strong id="oven-name"></strong><label for="oven-destination" hidden id="oven-picker-label">Horno<select id="oven-destination"></select></label><button id="configure-ovens" type="button" class="button secondary" aria-haspopup="dialog" aria-controls="oven-settings-dialog" hidden>Configurar hornos</button></div><div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog">MQTT · Desconectado</button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
 <main><div class="simulation-note"><strong id="mode-label">SIMULADOR AISLADO</strong><span id="mode-description">Datos ficticios · sin conexión al horno físico</span></div>
 <section id="page-control" class="page" aria-label="Control del horno">
 <div id="memory-sync-notice" class="summary-strip section-actions" hidden>
@@ -212,6 +212,23 @@
   <span class="footer-brand">CJD Control Panel <span id="version"></span></span>
   <button id="backup" type="button" class="footer-link" aria-haspopup="dialog">Copia de seguridad</button>
 </footer></main>
+<dialog id="oven-settings-dialog" aria-labelledby="oven-settings-title">
+  <form id="oven-settings-form">
+    <h2 id="oven-settings-title">Configurar hornos</h2>
+    <label for="oven-settings-name">Nombre de este horno</label>
+    <input id="oven-settings-name" maxlength="48" autofocus>
+    <label for="oven-settings-peer-name">Nombre del otro horno</label>
+    <input id="oven-settings-peer-name" maxlength="48">
+    <label for="oven-settings-peer-url">URL del otro panel</label>
+    <input id="oven-settings-peer-url" type="url" maxlength="512" placeholder="http://192.168.1.10:8081">
+    <p>Para quitar el enlace, deja en blanco el nombre y la URL del otro horno. Configura el enlace de vuelta desde el otro panel.</p>
+    <p id="oven-settings-error" class="inline-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button id="oven-settings-cancel" class="button secondary" type="button">Cancelar</button>
+      <button id="oven-settings-save" class="button accent" type="submit">Guardar</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="backup-dialog" aria-labelledby="backup-title">
   <form method="dialog">
     <h2 id="backup-title">Copia de seguridad</h2>
