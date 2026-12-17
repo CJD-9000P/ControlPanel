@@ -43,34 +43,29 @@ public final class MonitorService extends Service {
     }
 
     static final Connections UNCONFIRMED = new Connections(Link.UNKNOWN, Link.UNKNOWN, "Conexión sin confirmar");
-    static volatile Connections connections = UNCONFIRMED;
     static volatile boolean running;
-    private String lastUrl, lastPassword;
-    private static final class Reading {
-        final String server, display;
-        Reading(String server, String display) { this.server = server; this.display = display; }
-    }
-    private static volatile Reading latestReading;
-    private long nextReadingSave;
-
-    static String lastReading(PanelSettings settings) {
-        Reading reading = latestReading;
-        return reading != null && settings.serverUrl().equals(reading.server) ? reading.display : settings.savedReading();
-    }
-
-    private final PanelOutage outage = new PanelOutage();
-    private final Alarm modbus = new Alarm(21, CONNECTION, "Comunicación Modbus perdida", "Comunicación Modbus recuperada", 1);
-    private final Alarm mqtt = new Alarm(22, CONNECTION, "Comunicación MQTT perdida", "Comunicación MQTT recuperada", 2);
-    private final Alarm high = new Alarm(23, TEMPERATURE, "Temperatura alta", null, 1);
-    private final Alarm difference = new Alarm(24, TEMPERATURE, "Desviación entre PV y SV", null, 3);
+    private static volatile MonitorService instance;
     private ScheduledExecutorService executor;
     private PowerManager.WakeLock wakeLock;
-    private String lastStatus;
-    private JSONObject previousReading;
-    private String pendingStart = "";
-    private int startChecks;
-    private boolean hasReference;
     private volatile boolean monitoring;
+    private String lastStatus = WATCHING;
+    private final java.util.Map<String, Watch> watches = new java.util.HashMap<>();
+
+    static Connections connections(PanelSettings settings) {
+        Watch watch = watchFor(settings.id);
+        return watch == null || !settings.serverUrl().equals(watch.lastUrl) ? UNCONFIRMED : watch.connections;
+    }
+
+    static String lastReading(PanelSettings settings) {
+        Watch watch = watchFor(settings.id);
+        String display = watch == null ? null : watch.latestReading;
+        return display != null && settings.serverUrl().equals(watch.lastUrl) ? display : settings.savedReading();
+    }
+
+    private static Watch watchFor(String id) {
+        MonitorService service = instance;
+        return service == null ? null : service.watches.get(id);
+    }
 
     static void channels(NotificationManager manager) {
         manager.createNotificationChannel(new NotificationChannel(MONITOR, "Vigilancia del panel",
@@ -95,12 +90,18 @@ public final class MonitorService extends Service {
                 PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, MONITOR).setSmallIcon(R.drawable.ic_cjd_notification)
                 .setContentTitle("Vigilancia CJD activa").setContentText(message).setOngoing(true)
+                .setStyle(new Notification.BigTextStyle().bigText(message))
                 .setContentIntent(openApp()).addAction(new Notification.Action.Builder(null, "Detener", stop).build())
                 .build();
     }
 
-    private void status(String message) {
-        if (monitoring && !message.equals(lastStatus)) {
+    private synchronized void updateStatus() {
+        if (!monitoring) return;
+        String message = watches.values().stream().map(Watch::summaryLine)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.joining("\n"));
+        if (message.isEmpty()) message = WATCHING;
+        if (!message.equals(lastStatus)) {
             lastStatus = message;
             manager().notify(ONGOING_ID, ongoing(message));
         }
@@ -115,245 +116,283 @@ public final class MonitorService extends Service {
         }
         if (executor != null) return START_NOT_STICKY;
         channels(manager());
-        lastStatus = WATCHING;
-        startForeground(ONGOING_ID, ongoing(lastStatus));
+        startForeground(ONGOING_ID, ongoing(WATCHING));
         monitoring = true;
         running = true;
         wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CJD:Monitor");
         wakeLock.acquire();
-        PanelSettings settings = new PanelSettings(this);
-        executor = Executors.newSingleThreadScheduledExecutor();
-        executor.scheduleWithFixedDelay(() -> poll(settings), 0, 3, TimeUnit.SECONDS);
+        executor = Executors.newScheduledThreadPool(2);
+        for (PanelSettings settings : PanelSettings.profiles(this)) {
+            Watch watch = new Watch(settings);
+            watches.put(settings.id, watch);
+        }
+        instance = this;
+        for (Watch watch : watches.values()) {
+            executor.scheduleWithFixedDelay(watch::poll, 0, 3, TimeUnit.SECONDS);
+        }
         return START_NOT_STICKY;
-    }
-
-    private void poll(PanelSettings settings) {
-        if (!monitoring) return;
-        HttpURLConnection connection = null;
-        boolean reached = false;
-        long attemptStarted = SystemClock.elapsedRealtime();
-        try {
-            String password = settings.password();
-            String url = settings.serverUrl();
-            if (!url.equals(lastUrl) || !password.equals(lastPassword)) {
-                lastUrl = url;
-                lastPassword = password;
-                nextReadingSave = 0;
-                clearOutage();
-                modbus.forget(); mqtt.forget(); high.forget(); difference.forget();
-                hasReference = false;
-                previousReading = null;
-                pendingStart = "";
-                connections = UNCONFIRMED;
-            }
-            connection = PanelHttp.open(url + "api/state?view=monitor");
-            PanelHttp.authenticate(connection, password);
-            int code = connection.getResponseCode();
-            reached = code > 0;
-            if (reached) clearOutage();
-            if (code == 401 || code == 403) {
-                connections = new Connections(Link.CONFIRMED, Link.UNKNOWN, "El PC responde. Revisa la contraseña.");
-                status(WATCHING);
-                modbus.pause(); mqtt.pause(); high.pause(); difference.pause();
-                return;
-            }
-            if (code != 200) throw new IOException("HTTP " + code);
-            JSONObject state = new JSONObject(new String(PanelHttp.read(connection, 2_000_000), StandardCharsets.UTF_8));
-            apply(state, settings);
-        } catch (Exception error) {
-            if (!monitoring) return;
-            connections = reached
-                    ? new Connections(Link.CONFIRMED, Link.UNKNOWN, "El PC responde, pero el panel no devuelve un estado válido")
-                    : new Connections(Link.LOST, Link.UNKNOWN, "Panel inaccesible");
-            boolean eligible = settings.enabled(PANEL) && previousReading != null && previousReading.optInt("state") == 1
-                    && !FiringObservation.active(previousReading).isEmpty();
-            status(eligible ? "Comprobando la conexión con el panel…" : WATCHING);
-            if (!eligible) clearOutage();
-            if (!reached && outage.failed(eligible, attemptStarted, SystemClock.elapsedRealtime())) {
-                post(OUTAGE_ID, CONNECTION, "El móvil no puede conectar con el panel",
-                        "La última lectura confirmada indicaba que la cocción estaba en marcha.");
-            }
-            modbus.pause(); mqtt.pause(); high.pause(); difference.pause();
-        } finally {
-            if (connection != null) connection.disconnect();
-        }
-    }
-
-    private void clearOutage() {
-        if (outage.reset()) manager().cancel(OUTAGE_ID);
-    }
-
-    private JSONArray events(PanelSettings settings) throws Exception {
-        HttpURLConnection connection = PanelHttp.open(settings.serverUrl() + "api/events");
-        try {
-            PanelHttp.authenticate(connection, settings.password());
-            if (connection.getResponseCode() != 200) throw new IOException("No se pudo leer el registro de eventos");
-            return new JSONArray(new String(PanelHttp.read(connection, 200_000), StandardCharsets.UTF_8));
-        } finally {
-            connection.disconnect();
-        }
-    }
-
-    private void firingAlerts(JSONObject state, PanelSettings settings, String device) {
-        String firing = FiringObservation.active(state);
-        if (!firing.equals(pendingStart) || !settings.enabled(SCHEDULED)) pendingStart = "";
-        if (previousReading != null) {
-            if (settings.enabled(SCHEDULED) && state.optInt("state") == 1 && !firing.isEmpty()
-                    && !firing.equals(FiringObservation.active(previousReading))) {
-                pendingStart = firing;
-                startChecks = 0;
-            }
-            if (settings.enabled(FINISH) && FiringObservation.finished(previousReading, state)) {
-                String completedId = state.optString("completed_firing_id", "");
-                if (!completedId.matches("[0-9a-f]{32}")) completedId = FiringObservation.active(previousReading);
-                post(26, CONNECTION, "Cocción finalizada", device + " · Último tramo completado",
-                        completedId.matches("[0-9a-f]{32}") ? "history/" + completedId : "history");
-            }
-        }
-        previousReading = state;
-        if (pendingStart.isEmpty() || state.optInt("state") != 1) return;
-        try {
-            if (FiringObservation.scheduledRun(events(settings), pendingStart, state.optInt("memory"))) {
-                post(25, CONNECTION, "Cocción programada iniciada", device + " · Memoria " + state.optInt("memory"));
-                pendingStart = "";
-            } else if (++startChecks >= 3) {
-                pendingStart = "";
-            }
-        } catch (Exception error) {
-            if (++startChecks >= 3) pendingStart = "";
-        }
-    }
-
-    private void apply(JSONObject state, PanelSettings settings) throws Exception {
-        String link = state.getString("communication_status");
-        boolean online = state.getBoolean("online");
-        connections = new Connections(Link.CONFIRMED,
-                online ? Link.CONFIRMED : "connecting".equals(link) ? Link.UNKNOWN : Link.LOST,
-                "Panel accesible");
-        boolean active = !FiringObservation.active(state).isEmpty() && (state.optInt("state") == 1 || state.optInt("state") == 2);
-        boolean notify = hasReference && active;
-        hasReference = true;
-        boolean physical = "physical".equals(state.optString("mode"));
-        String device = physical ? "Programador físico" : "Simulador";
-        if ("connecting".equals(link)) modbus.pause();
-        else modbus.update(settings.enabled(MODBUS), notify, !online, device + " · " + link);
-        JSONObject broker = state.optJSONObject("mqtt");
-        if (broker != null && broker.optBoolean("enabled")) {
-            mqtt.update(settings.enabled(MQTT), notify, !(broker.optBoolean("connected") && broker.optBoolean("subscribed")),
-                    "Estado de la integración MQTT del servidor.");
-        } else {
-            mqtt.forget();
-        }
-
-        if (online) firingAlerts(state, settings, device);
-        else pendingStart = "";
-        double pv = state.optDouble("pv");
-        double sv = state.optDouble("sv");
-        if (!online || !Double.isFinite(pv) || !Double.isFinite(sv)) {
-            status(active ? device + " · Sin lectura confirmada durante la cocción" : WATCHING);
-            high.pause(); difference.pause();
-            return;
-        }
-        String values = device + " · PV " + number(pv) + " °C · SV " + number(sv) + " °C";
-        String timestamp = state.optString("timestamp");
-        try {
-            java.time.Instant instant = java.time.Instant.parse(timestamp);
-            String time = java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy HH:mm:ss")
-                    .withZone(java.time.ZoneId.systemDefault()).format(instant);
-            String display = values + "\nLectura del " + time;
-            latestReading = new Reading(lastUrl, display);
-            long now = SystemClock.elapsedRealtime();
-            if (now >= nextReadingSave && lastUrl.equals(settings.serverUrl())) {
-                settings.rememberReading(lastUrl, display);
-                nextReadingSave = now + 30000;
-            }
-        } catch (java.time.format.DateTimeParseException ignored) {
-            // Unconfirmed timestamp is unusable as a last reading.
-        }
-        status(active ? values : WATCHING);
-        double max = settings.max();
-        double deviation = settings.deviation();
-        high.update(settings.enabled(HIGH) && max > 0, notify, active && pv > max, values + " · Límite " + number(max) + " °C");
-        difference.update(settings.enabled(DEVIATION) && deviation > 0, notify,
-                active && FiringObservation.checksDeviation(state) && Math.abs(pv - sv) > deviation, values + " · Límite de diferencia " + number(deviation) + " °C");
-    }
-
-    private String number(double value) {
-        return new java.text.DecimalFormat("0.##").format(value);
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public void onDestroy() {
         monitoring = false;
-        connections = UNCONFIRMED;
+        instance = null;
         running = false;
         if (executor != null) executor.shutdownNow();
-        manager().cancel(OUTAGE_ID);
+        for (String id : watches.keySet()) manager().cancel(id, OUTAGE_ID);
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }
 
-    private void post(int id, String channel, String title, String detail) {
-        post(id, channel, title, detail, "control");
-    }
+    private final class Watch {
+        private final PanelSettings settings;
+        private volatile Connections connections = UNCONFIRMED;
+        private volatile String lastUrl, latestReading, summary;
+        private String lastPassword;
+        private long nextReadingSave;
+        private final PanelOutage outage = new PanelOutage();
+        private final Alarm modbus = new Alarm(21, CONNECTION, "Comunicación Modbus perdida", "Comunicación Modbus recuperada", 1);
+        private final Alarm mqtt = new Alarm(22, CONNECTION, "Comunicación MQTT perdida", "Comunicación MQTT recuperada", 2);
+        private final Alarm high = new Alarm(23, TEMPERATURE, "Temperatura alta", null, 1);
+        private final Alarm difference = new Alarm(24, TEMPERATURE, "Desviación entre PV y SV", null, 3);
+        private JSONObject previousReading;
+        private String pendingStart = "";
+        private int startChecks;
+        private boolean hasReference;
 
-    private void post(int id, String channel, String title, String detail, String route) {
-        if (!monitoring) return;
-        Intent intent = new Intent(this, PanelActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(PanelActivity.EXTRA_ROUTE, route).putExtra(PanelActivity.EXTRA_SERVER, lastUrl);
-        PendingIntent destination = PendingIntent.getActivity(this, id, intent,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        manager().notify(id, new Notification.Builder(this, channel)
-                .setSmallIcon(R.drawable.ic_cjd_notification).setContentTitle(title)
-                .setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail))
-                .setContentIntent(destination).setAutoCancel(true).build());
-    }
+        Watch(PanelSettings settings) { this.settings = settings; }
 
-    private final class Alarm {
-        private final int id;
-        private final String channel, failure, recovery;
-        private final int required;
-        private int failures;
-        private boolean active;
-
-        Alarm(int id, String channel, String failure, String recovery, int required) {
-            this.id = id;
-            this.channel = channel;
-            this.failure = failure;
-            this.recovery = recovery;
-            this.required = required;
+        private String summaryLine() {
+            String message = summary;
+            return message == null ? null : settings.name() + " · " + message;
         }
 
-        void pause() { failures = 0; }
-
-        void forget() {
-            pause();
-            active = false;
+        private void status(String message) {
+            summary = message;
+            updateStatus();
         }
 
-        void update(boolean enabled, boolean notify, boolean failed, String detail) {
-            if (!monitoring) return;
-            if (!enabled) {
-                forget();
+        private void poll() {
+            if (!monitoring || !settings.configured()) return;
+            HttpURLConnection connection = null;
+            boolean reached = false;
+            long attemptStarted = SystemClock.elapsedRealtime();
+            try {
+                String password = settings.password();
+                String url = settings.serverUrl();
+                if (!url.equals(lastUrl) || !password.equals(lastPassword)) {
+                    latestReading = null;
+                    lastUrl = url;
+                    lastPassword = password;
+                    nextReadingSave = 0;
+                    clearOutage();
+                    modbus.forget(); mqtt.forget(); high.forget(); difference.forget();
+                    hasReference = false;
+                    previousReading = null;
+                    pendingStart = "";
+                    connections = UNCONFIRMED;
+                }
+                connection = PanelHttp.open(url + "api/state?view=monitor");
+                PanelHttp.authenticate(connection, password);
+                int code = connection.getResponseCode();
+                if (!monitoring || !url.equals(settings.serverUrl())) return;
+                reached = code > 0;
+                if (reached) clearOutage();
+                if (code == 401 || code == 403) {
+                    connections = new Connections(Link.CONFIRMED, Link.UNKNOWN, "El PC responde. Revisa la contraseña.");
+                    status(null);
+                    modbus.pause(); mqtt.pause(); high.pause(); difference.pause();
+                    return;
+                }
+                if (code != 200) throw new IOException("HTTP " + code);
+                JSONObject state = new JSONObject(new String(PanelHttp.read(connection, 2_000_000), StandardCharsets.UTF_8));
+                if (monitoring && url.equals(settings.serverUrl())) apply(state);
+            } catch (Exception error) {
+                if (!monitoring || !settings.serverUrl().equals(lastUrl)) return;
+                connections = reached
+                        ? new Connections(Link.CONFIRMED, Link.UNKNOWN, "El PC responde, pero el panel no devuelve un estado válido")
+                        : new Connections(Link.LOST, Link.UNKNOWN, "Panel inaccesible");
+                boolean eligible = settings.enabled(PANEL) && previousReading != null && previousReading.optInt("state") == 1
+                        && !FiringObservation.active(previousReading).isEmpty();
+                status(eligible ? "Comprobando la conexión con el panel…" : null);
+                if (!eligible) clearOutage();
+                if (!reached && outage.failed(eligible, attemptStarted, SystemClock.elapsedRealtime())) {
+                    post(OUTAGE_ID, CONNECTION, "El móvil no puede conectar con el panel",
+                            "La última lectura confirmada indicaba que la cocción estaba en marcha.");
+                }
+                modbus.pause(); mqtt.pause(); high.pause(); difference.pause();
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }
+
+        private void clearOutage() {
+            if (outage.reset()) manager().cancel(settings.id, OUTAGE_ID);
+        }
+
+        private JSONArray events() throws Exception {
+            HttpURLConnection connection = PanelHttp.open(lastUrl + "api/events");
+            try {
+                PanelHttp.authenticate(connection, lastPassword);
+                if (connection.getResponseCode() != 200) throw new IOException("No se pudo leer el registro de eventos");
+                return new JSONArray(new String(PanelHttp.read(connection, 200_000), StandardCharsets.UTF_8));
+            } finally {
+                connection.disconnect();
+            }
+        }
+
+        private void firingAlerts(JSONObject state, String device) {
+            String firing = FiringObservation.active(state);
+            if (!firing.equals(pendingStart) || !settings.enabled(SCHEDULED)) pendingStart = "";
+            if (previousReading != null) {
+                if (settings.enabled(SCHEDULED) && state.optInt("state") == 1 && !firing.isEmpty()
+                        && !firing.equals(FiringObservation.active(previousReading))) {
+                    pendingStart = firing;
+                    startChecks = 0;
+                }
+                if (settings.enabled(FINISH) && FiringObservation.finished(previousReading, state)) {
+                    String completedId = state.optString("completed_firing_id", "");
+                    if (!completedId.matches("[0-9a-f]{32}")) completedId = FiringObservation.active(previousReading);
+                    post(26, CONNECTION, "Cocción finalizada", device + " · Último tramo completado",
+                            completedId.matches("[0-9a-f]{32}") ? "history/" + completedId : "history");
+                }
+            }
+            previousReading = state;
+            if (pendingStart.isEmpty() || state.optInt("state") != 1) return;
+            try {
+                if (FiringObservation.scheduledRun(events(), pendingStart, state.optInt("memory"))) {
+                    post(25, CONNECTION, "Cocción programada iniciada", device + " · Memoria " + state.optInt("memory"));
+                    pendingStart = "";
+                } else if (++startChecks >= 3) {
+                    pendingStart = "";
+                }
+            } catch (Exception error) {
+                if (++startChecks >= 3) pendingStart = "";
+            }
+        }
+
+        private void apply(JSONObject state) throws Exception {
+            String link = state.getString("communication_status");
+            boolean online = state.getBoolean("online");
+            connections = new Connections(Link.CONFIRMED,
+                    online ? Link.CONFIRMED : "connecting".equals(link) ? Link.UNKNOWN : Link.LOST,
+                    "Panel accesible");
+            boolean active = !FiringObservation.active(state).isEmpty() && (state.optInt("state") == 1 || state.optInt("state") == 2);
+            boolean notify = hasReference && active;
+            hasReference = true;
+            boolean physical = "physical".equals(state.optString("mode"));
+            String device = physical ? "Programador físico" : "Simulador";
+            if ("connecting".equals(link)) modbus.pause();
+            else modbus.update(settings.enabled(MODBUS), notify, !online, device + " · " + link);
+            JSONObject broker = state.optJSONObject("mqtt");
+            if (broker != null && broker.optBoolean("enabled")) {
+                mqtt.update(settings.enabled(MQTT), notify, !(broker.optBoolean("connected") && broker.optBoolean("subscribed")),
+                        "Estado de la integración MQTT del servidor.");
+            } else {
+                mqtt.forget();
+            }
+
+            if (online) firingAlerts(state, device);
+            else pendingStart = "";
+            double pv = state.optDouble("pv");
+            double sv = state.optDouble("sv");
+            if (!online || !Double.isFinite(pv) || !Double.isFinite(sv)) {
+                status(active ? device + " · Sin lectura confirmada durante la cocción" : null);
+                high.pause(); difference.pause();
                 return;
             }
-            if (!notify) {
-                pause();
-                active = failed;
-                return;
+            String values = device + " · PV " + number(pv) + " °C · SV " + number(sv) + " °C";
+            String timestamp = state.optString("timestamp");
+            try {
+                java.time.Instant instant = java.time.Instant.parse(timestamp);
+                String time = java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy HH:mm:ss")
+                        .withZone(java.time.ZoneId.systemDefault()).format(instant);
+                String display = values + "\nLectura del " + time;
+                latestReading = display;
+                long now = SystemClock.elapsedRealtime();
+                if (now >= nextReadingSave && lastUrl.equals(settings.serverUrl())) {
+                    settings.rememberReading(lastUrl, display);
+                    nextReadingSave = now + 30000;
+                }
+            } catch (java.time.format.DateTimeParseException ignored) {
+                // Unconfirmed timestamp is unusable as a last reading.
             }
-            if (!failed) {
+            status(active ? values : null);
+            double max = settings.max();
+            double deviation = settings.deviation();
+            high.update(settings.enabled(HIGH) && max > 0, notify, active && pv > max, values + " · Límite " + number(max) + " °C");
+            difference.update(settings.enabled(DEVIATION) && deviation > 0, notify,
+                    active && FiringObservation.checksDeviation(state) && Math.abs(pv - sv) > deviation, values + " · Límite de diferencia " + number(deviation) + " °C");
+        }
+
+        private String number(double value) {
+            return new java.text.DecimalFormat("0.##").format(value);
+        }
+
+        private void post(int id, String channel, String title, String detail) {
+            post(id, channel, title, detail, "control");
+        }
+
+        private void post(int id, String channel, String title, String detail, String route) {
+            if (!monitoring || !settings.serverUrl().equals(lastUrl)) return;
+            Intent intent = new Intent(MonitorService.this, PanelActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .setData(android.net.Uri.parse("cjd://alert/" + settings.id + "/" + id))
+                    .putExtra(PanelActivity.EXTRA_PROFILE, settings.id)
+                    .putExtra(PanelActivity.EXTRA_ROUTE, route).putExtra(PanelActivity.EXTRA_SERVER, lastUrl);
+            PendingIntent destination = PendingIntent.getActivity(MonitorService.this, id, intent,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            manager().notify(settings.id, id, new Notification.Builder(MonitorService.this, channel)
+                    .setSmallIcon(R.drawable.ic_cjd_notification).setContentTitle(settings.name() + " · " + title)
+                    .setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail))
+                    .setContentIntent(destination).setAutoCancel(true).build());
+        }
+
+        private final class Alarm {
+            private final int id;
+            private final String channel, failure, recovery;
+            private final int required;
+            private int failures;
+            private boolean active;
+
+            Alarm(int id, String channel, String failure, String recovery, int required) {
+                this.id = id;
+                this.channel = channel;
+                this.failure = failure;
+                this.recovery = recovery;
+                this.required = required;
+            }
+
+            void pause() { failures = 0; }
+
+            void forget() {
                 pause();
-                if (active && recovery != null) post(id, channel, recovery, detail);
                 active = false;
-            } else if (!active && ++failures >= required) {
-                active = true;
-                post(id, channel, failure, detail);
             }
-        }
 
+            void update(boolean enabled, boolean notify, boolean failed, String detail) {
+                if (!monitoring) return;
+                if (!enabled) {
+                    forget();
+                    return;
+                }
+                if (!notify) {
+                    pause();
+                    active = failed;
+                    return;
+                }
+                if (!failed) {
+                    pause();
+                    if (active && recovery != null) post(id, channel, recovery, detail);
+                    active = false;
+                } else if (!active && ++failures >= required) {
+                    active = true;
+                    post(id, channel, failure, detail);
+                }
+            }
+
+        }
     }
 }

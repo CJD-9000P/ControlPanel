@@ -64,6 +64,7 @@ import java.util.stream.Collectors;
 
 public final class PanelActivity extends Activity {
     static final String EXTRA_ROUTE = "cjd.open.route";
+    static final String EXTRA_PROFILE = "cjd.open.profile";
     static final String EXTRA_SERVER = "cjd.open.server";
     private static final int NOTIFICATIONS_REQUEST = 11;
     private static final int EXPORT_REQUEST = 12;
@@ -84,7 +85,8 @@ public final class PanelActivity extends Activity {
             + "derivados de su instalación o uso.";
     private PanelSettings settings;
     private LinearLayout layout;
-    private final String androidSession = UUID.randomUUID().toString().replace("-", "");
+    private String androidSession = UUID.randomUUID().toString().replace("-", "");
+    private Button ovenSelector;
     private View fullscreenView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private int previousSystemUi;
@@ -113,7 +115,7 @@ public final class PanelActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        settings = new PanelSettings(this);
+        settings = PanelSettings.selected(this);
         if (state != null) {
             pendingExport = state.getString("pendingExport");
             panelAddress = state.getString("panelAddress");
@@ -148,6 +150,13 @@ public final class PanelActivity extends Activity {
         bar.addView(icon(R.drawable.ic_more, "Menú del panel", this::showMenu),
                 new LinearLayout.LayoutParams(dp(48), dp(48)));
         layout.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        ovenSelector = new Button(this);
+        ovenSelector.setTextColor(0xff29bc6c);
+        ovenSelector.setSingleLine(true);
+        ovenSelector.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        ovenSelector.setOnClickListener(view -> chooseOven());
+        layout.addView(ovenSelector, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        updateOvenLabel();
         panelContent = new FrameLayout(this);
         panelMessage = new TextView(this);
         panelMessage.setGravity(Gravity.CENTER);
@@ -173,28 +182,100 @@ public final class PanelActivity extends Activity {
         layout.addView(panelContent, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(layout);
         refreshIndicators();
-        if (!settings.prefs.getBoolean(NOTICE_SEEN, false)) {
+        if (!PanelSettings.application(this).getBoolean(NOTICE_SEEN, false)) {
             layout.post(() -> showUseNotice(true));
         } else {
             openConfiguredPanel(state == null);
         }
     }
 
+    private PanelSettings notificationProfile(Intent intent) {
+        if (intent == null || knownTab(intent.getStringExtra(EXTRA_ROUTE)) == null) return null;
+        String id = intent.getStringExtra(EXTRA_PROFILE);
+        for (PanelSettings profile : PanelSettings.profiles(this)) {
+            if ((id == null || profile.id.equals(id)) && profile.configured()
+                    && profile.serverUrl().equals(intent.getStringExtra(EXTRA_SERVER))) return profile;
+        }
+        return null;
+    }
+
     private boolean acceptNotificationRoute(Intent intent) {
-        if (intent == null || !settings.configured()
-                || !settings.serverUrl().equals(intent.getStringExtra(EXTRA_SERVER))) return false;
-        String route = knownTab(intent.getStringExtra(EXTRA_ROUTE));
-        if (route == null) return false;
-        panelTab = route;
+        PanelSettings profile = notificationProfile(intent);
+        if (profile == null) return false;
+        settings = profile;
+        settings.select(this);
+        panelAddress = profile.url();
+        panelTab = knownTab(intent.getStringExtra(EXTRA_ROUTE));
         intent.removeExtra(EXTRA_ROUTE);
         return true;
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (!acceptNotificationRoute(intent)) return;
-        if (page == null) loadPanel();
-        else page.loadUrl(panelUrl());
+        PanelSettings profile = notificationProfile(intent);
+        if (profile == null) return;
+        String route = knownTab(intent.getStringExtra(EXTRA_ROUTE));
+        intent.removeExtra(EXTRA_ROUTE);
+        switchOven(profile, route);
+    }
+
+    private void updateOvenLabel() {
+        ovenSelector.setText(settings.configured() ? settings.name() + " ▾" : "Configurar horno ▾");
+        ovenSelector.setContentDescription("Seleccionar horno. " + settings.name());
+    }
+
+    private void chooseOven() {
+        PanelSettings[] profiles = PanelSettings.profiles(this);
+        CharSequence[] labels = new CharSequence[profiles.length];
+        for (int i = 0; i < profiles.length; i++) {
+            labels[i] = profiles[i].configured() ? profiles[i].name() : "Configurar " + profiles[i].name();
+        }
+        new AlertDialog.Builder(this).setTitle("Hornos")
+                .setItems(labels, (dialog, index) -> {
+                    PanelSettings profile = profiles[index];
+                    if (profile.configured()) switchOven(profile, null);
+                    else editSettings(profile);
+                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private void switchOven(PanelSettings profile, String route) {
+        if (profile.id.equals(settings.id)) {
+            if (route != null) {
+                panelTab = route;
+                if (page == null) loadPanel();
+                else page.loadUrl(panelUrl());
+            }
+            return;
+        }
+        Runnable change = () -> {
+            settings = profile;
+            settings.select(this);
+            if (page != null) {
+                panelContent.removeView(page);
+                page.destroy();
+                page = null;
+            }
+            panelAddress = profile.url();
+            panelTab = route;
+            androidSession = UUID.randomUUID().toString().replace("-", "");
+            updateOvenLabel();
+            loadPanel();
+        };
+        if (page == null) {
+            change.run();
+            return;
+        }
+        WebView currentPage = page;
+        currentPage.evaluateJavascript("typeof busy !== 'undefined' && (busy || savingProfile) ? 2 : "
+                + "typeof dirty !== 'undefined' && (dirty || firingDirty) ? 1 : 0", result -> {
+            if (currentPage != page || isFinishing() || isDestroyed()) return;
+            if ("2".equals(result)) showStatus("Espera a que termine la operación en el horno actual.");
+            else if ("1".equals(result)) new AlertDialog.Builder(this)
+                    .setMessage("Tienes cambios sin guardar. ¿Quieres cambiar de horno?")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Cambiar", (dialog, which) -> change.run()).show();
+            else change.run();
+        });
     }
 
     private void openConfiguredPanel(boolean openSettingsIfNeeded) {
@@ -245,7 +326,7 @@ public final class PanelActivity extends Activity {
                 .setCancelable(!firstOpen)
                 .setPositiveButton(firstOpen ? "Continuar" : "Cerrar", (window, which) -> {
                     if (firstOpen) {
-                        settings.prefs.edit().putBoolean(NOTICE_SEEN, true).apply();
+                        PanelSettings.application(this).edit().putBoolean(NOTICE_SEEN, true).apply();
                         openConfiguredPanel(true);
                     }
                 });
@@ -441,7 +522,7 @@ public final class PanelActivity extends Activity {
     }
 
     private void refreshIndicators() {
-        MonitorService.Connections current = MonitorService.connections;
+        MonitorService.Connections current = MonitorService.connections(settings);
         if (page != null) {
             if (panelGrace.expired(current.panel == MonitorService.Link.LOST, SystemClock.elapsedRealtime())) {
                 showPanelUnavailable();
@@ -488,9 +569,9 @@ public final class PanelActivity extends Activity {
 
     private void enableMonitoring() {
         if (MonitorService.running) return;
-        if (Build.VERSION.SDK_INT >= 33 && !settings.prefs.getBoolean("notifications_requested", false) &&
+        if (Build.VERSION.SDK_INT >= 33 && !PanelSettings.application(this).getBoolean("notifications_requested", false) &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            settings.prefs.edit().putBoolean("notifications_requested", true).apply();
+            PanelSettings.application(this).edit().putBoolean("notifications_requested", true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATIONS_REQUEST);
             return;
         }
@@ -703,6 +784,8 @@ public final class PanelActivity extends Activity {
             Toast.makeText(this, "Vuelve a guardar la contraseña en Ajustes.", Toast.LENGTH_LONG).show();
         }
         final String password = savedPassword;
+        final String alias = settings.alias();
+        final String session = androidSession;
         page = new WebView(this);
         page.setBackgroundColor(0xff101213);
         page.getSettings().setJavaScriptEnabled(true);
@@ -786,7 +869,7 @@ public final class PanelActivity extends Activity {
                     return PanelDocument.load(request, tab != null && tab.startsWith("history/") ? "history" : tab);
                 }
                 if (sameOrigin(panelUri, url) && "/app.js".equals(url.getPath())) {
-                    return loadPanelScript(root, password);
+                    return loadPanelScript(root, password, alias, session);
                 }
                 return null;
             }
@@ -832,14 +915,17 @@ public final class PanelActivity extends Activity {
         return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
     }
 
-    private WebResourceResponse loadPanelScript(String root, String password) {
+    private WebResourceResponse loadPanelScript(String root, String password, String alias, String session) {
         HttpURLConnection connection = null;
         try {
             connection = PanelHttp.open(root + "app.js");
             if (connection.getResponseCode() != 200) throw new IllegalStateException("No se pudo cargar app.js");
             String encoded = Base64.encodeToString(password.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+            String encodedAlias = Base64.encodeToString(alias.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
             // Seed the login session before app.js reads it, keeping it on manual refresh.
-            String script = "'use strict';\nwindow.cjdAndroidSession='" + androidSession + "';\n"
+            String script = "'use strict';\nwindow.cjdAndroidSession='" + session + "';\n"
+                    + "window.cjdAndroidAlias=new TextDecoder().decode(Uint8Array.from(atob('"
+                    + encodedAlias + "'),c=>c.charCodeAt(0)));\n"
                     + "if(sessionStorage.getItem('cjd-token')===null) "
                     + "sessionStorage.setItem('cjd-token',new TextDecoder().decode(Uint8Array.from(atob('"
                     + encoded + "'),c=>c.charCodeAt(0))));\n"
@@ -923,14 +1009,17 @@ public final class PanelActivity extends Activity {
             return;
         }
         Uri destination = data.getData();
-        new Thread(() -> saveExport(address, destination), "cjd-export").start();
+        PanelSettings sourceProfile = settings;
+        new Thread(() -> saveExport(sourceProfile, address, destination), "cjd-export").start();
     }
 
-    private void saveExport(String address, Uri destination) {
+    private void saveExport(PanelSettings sourceProfile, String address, Uri destination) {
         HttpURLConnection connection = null;
         try {
             connection = PanelHttp.open(address);
-            PanelHttp.authenticate(connection, settings.password());
+            if (!sameOrigin(Uri.parse(sourceProfile.serverUrl()), Uri.parse(address)))
+                throw new IOException("La dirección del perfil ha cambiado.");
+            PanelHttp.authenticate(connection, sourceProfile.password());
             connection.setReadTimeout(20_000);
             int code = connection.getResponseCode();
             if (code != 200) throw new IOException(code == 401 ? "Revisa la contraseña del panel." : "Error HTTP " + code);
@@ -951,23 +1040,27 @@ public final class PanelActivity extends Activity {
         }
     }
 
-    private void editSettings() {
+    private void editSettings() { editSettings(settings); }
+
+    private void editSettings(PanelSettings profile) {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         int padding = Math.round(20 * getResources().getDisplayMetrics().density);
         form.setPadding(padding, 0, padding, padding);
-        EditText url = field(form, "Dirección del panel", settings.address(), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        EditText name = field(form, "Nombre del horno", profile.name(), InputType.TYPE_CLASS_TEXT);
+        EditText alias = field(form, "Alias para Actividad reciente", profile.alias(), InputType.TYPE_CLASS_TEXT);
+        EditText url = field(form, "Dirección del panel", profile.configured() ? profile.address() : "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         url.setHint("192.168.1.10:8081");
         EditText password = field(form, "Contraseña del panel", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         try {
-            password.setText(settings.password());
+            password.setText(profile.password());
         } catch (Exception ignored) {
             password.setHint("Introduce la contraseña de nuevo");
         }
         int signed = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
                 | InputType.TYPE_NUMBER_FLAG_SIGNED;
-        EditText max = field(form, "Temperatura máxima (°C)", formatTemperature(settings.max()), signed);
-        EditText deviation = field(form, "Diferencia máxima PV/SV (°C)", formatTemperature(settings.deviation()), signed);
+        EditText max = field(form, "Temperatura máxima (°C)", formatTemperature(profile.max()), signed);
+        EditText deviation = field(form, "Diferencia máxima PV/SV (°C)", formatTemperature(profile.deviation()), signed);
         TextView note = new TextView(this);
         note.setText("El aviso de desviación entre la temperatura leída y la temperatura objetivo solo se activa en las rampas de subida.");
         form.addView(note);
@@ -979,7 +1072,7 @@ public final class PanelActivity extends Activity {
         for (PanelSettings.Alert alert : PanelSettings.Alert.values()) {
             CheckBox checkbox = new CheckBox(this);
             checkbox.setText(alert.label);
-            checkbox.setChecked(settings.enabled(alert));
+            checkbox.setChecked(profile.enabled(alert));
             checkbox.setButtonTintList(ColorStateList.valueOf(0xff29bc6c));
             form.addView(checkbox);
             checkboxes.put(alert, checkbox);
@@ -996,19 +1089,37 @@ public final class PanelActivity extends Activity {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
                 String address = PanelSettings.normalize(url.getText().toString());
+                for (PanelSettings other : PanelSettings.profiles(this)) {
+                    if (!other.id.equals(profile.id) && other.configured()) {
+                        if (other.address().equals(address))
+                            throw new IllegalArgumentException("Esta dirección ya está asignada al otro horno.");
+                        if (other.name().equalsIgnoreCase(name.getText().toString().trim()))
+                            throw new IllegalArgumentException("Usa un nombre distinto para identificar cada horno.");
+                    }
+                }
                 double maximum = value(max);
                 double difference = value(deviation);
                 String previousPassword;
                 try {
-                    previousPassword = settings.password();
+                    previousPassword = profile.password();
                 } catch (Exception ignored) {
                     previousPassword = null;
                 }
-                boolean reconnect = !address.equals(settings.address()) || !password.getText().toString().equals(previousPassword);
+                boolean reconnect = !address.equals(profile.address()) || !password.getText().toString().equals(previousPassword);
                 EnumMap<PanelSettings.Alert, Boolean> alerts = new EnumMap<>(PanelSettings.Alert.class);
                 checkboxes.forEach((alert, checkbox) -> alerts.put(alert, checkbox.isChecked()));
-                settings.save(address, password.getText().toString(), maximum, difference, alerts);
-                if (reconnect || page == null) loadPanel();
+                boolean aliasChanged = !profile.alias().equals(alias.getText().toString().trim());
+                profile.save(name.getText().toString().trim(), alias.getText().toString().trim(),
+                        address, password.getText().toString(), maximum, difference, alerts);
+                if (profile.id.equals(settings.id)) {
+                    updateOvenLabel();
+                    if (reconnect || aliasChanged || page == null) {
+                        androidSession = UUID.randomUUID().toString().replace("-", "");
+                        loadPanel();
+                    }
+                } else {
+                    switchOven(profile, null);
+                }
                 if (!MonitorService.running) enableMonitoring();
                 dialog.dismiss();
             } catch (Exception error) {

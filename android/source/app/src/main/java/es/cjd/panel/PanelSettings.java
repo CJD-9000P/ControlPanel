@@ -32,10 +32,38 @@ final class PanelSettings {
         Alert(String label) { this.label = label; }
     }
 
+    static final String PRIMARY = "principal";
+    static final String SECONDARY = "segundo";
     final SharedPreferences prefs;
+    final String id;
+
+    static SharedPreferences application(Context context) {
+        return context.getSharedPreferences("panel", Context.MODE_PRIVATE);
+    }
+
+    static PanelSettings selected(Context context) {
+        return new PanelSettings(context, application(context).getString("selected_oven", PRIMARY));
+    }
+
+    static PanelSettings[] profiles(Context context) {
+        return new PanelSettings[]{new PanelSettings(context), new PanelSettings(context, SECONDARY)};
+    }
+
+    void select(Context context) {
+        application(context).edit().putString("selected_oven", id).apply();
+    }
+
+    String name() { return prefs.getString("oven_name", PRIMARY.equals(id) ? "Horno 1" : "Horno 2"); }
+    String alias() { return prefs.getString("operator_alias", ""); }
 
     PanelSettings(Context context) {
-        prefs = context.getSharedPreferences("panel", Context.MODE_PRIVATE);
+        this(context, PRIMARY);
+    }
+
+    PanelSettings(Context context, String id) {
+        this.id = id;
+        prefs = PRIMARY.equals(id) ? application(context)
+                : context.getSharedPreferences("panel_segundo", Context.MODE_PRIVATE);
     }
 
     boolean enabled(Alert alert) { return prefs.getBoolean("alert_" + alert.name(), true); }
@@ -80,7 +108,10 @@ final class PanelSettings {
     }
 
     private static String origin(URI uri) {
-        return uri.getScheme().toLowerCase(Locale.ROOT) + "://" + uri.getRawAuthority();
+        String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+        int port = uri.getPort();
+        boolean defaultPort = port < 0 || port == ("https".equals(scheme) ? 443 : 80);
+        return scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT) + (defaultPort ? "" : ":" + port);
     }
 
     private static SecretKey key() throws Exception {
@@ -105,8 +136,15 @@ final class PanelSettings {
         return new String(cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)), StandardCharsets.UTF_8);
     }
 
-    void save(String url, String password, double max, double deviation, java.util.Map<Alert, Boolean> alerts) throws Exception {
+    void save(String name, String alias, String url, String password, double max, double deviation,
+              java.util.Map<Alert, Boolean> alerts) throws Exception {
+        if (name.isEmpty() || name.length() > 48 || alias.length() > 64
+                || name.codePoints().anyMatch(Character::isISOControl)
+                || alias.codePoints().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Revisa el nombre del horno y el alias.");
+        }
         SharedPreferences.Editor changes = prefs.edit().putString("url", url)
+                .putString("oven_name", name).putString("operator_alias", alias)
                 .putString("max", Double.toString(max)).putString("deviation", Double.toString(deviation));
         alerts.forEach((alert, enabled) -> changes.putBoolean("alert_" + alert.name(), enabled));
         if (password.isEmpty()) {
@@ -118,6 +156,7 @@ final class PanelSettings {
             changes.putString("password", Base64.encodeToString(
                     cipher.doFinal(password.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP));
         }
+        if (!url.equals(address())) changes.remove("last_reading").remove("last_reading_server");
         if (!changes.commit()) throw new IllegalStateException("No se pudieron guardar los ajustes.");
     }
 }
