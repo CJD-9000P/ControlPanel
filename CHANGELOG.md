@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.83
+## 0.7.84
+
+- El formulario de hornos puede abrir el otro panel con los datos del enlace de vuelta ya rellenados.
+
+## 0.7.83 — referencia histórica, sustituida
 
 - Permite configurar desde la cabecera web el nombre del horno local y el nombre y la URL del otro horno.
 

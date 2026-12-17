@@ -215,17 +215,19 @@
 <dialog id="oven-settings-dialog" aria-labelledby="oven-settings-title">
   <form id="oven-settings-form">
     <h2 id="oven-settings-title">Configurar hornos</h2>
+    <p id="oven-settings-invitation" class="warning-text" hidden></p>
     <label for="oven-settings-name">Nombre de este horno</label>
     <input id="oven-settings-name" maxlength="48" autofocus>
     <label for="oven-settings-peer-name">Nombre del otro horno</label>
     <input id="oven-settings-peer-name" maxlength="48">
     <label for="oven-settings-peer-url">URL del otro panel</label>
     <input id="oven-settings-peer-url" type="url" maxlength="512" placeholder="http://192.168.1.10:8081">
-    <p>Para quitar el enlace, deja en blanco el nombre y la URL del otro horno. Configura el enlace de vuelta desde el otro panel.</p>
+    <p>Para quitar el enlace, deja en blanco el nombre y la URL del otro horno.</p>
     <p id="oven-settings-error" class="inline-error" role="alert" hidden></p>
     <div class="dialog-actions">
       <button id="oven-settings-cancel" class="button secondary" type="button">Cancelar</button>
       <button id="oven-settings-save" class="button accent" type="submit">Guardar</button>
+      <button id="oven-settings-pair" class="button secondary" type="submit">Guardar y enlazar ambos</button>
     </div>
   </form>
 </dialog>

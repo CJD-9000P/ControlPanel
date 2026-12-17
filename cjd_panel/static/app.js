@@ -345,40 +345,90 @@ $('oven-destination').onchange=event=>{
  location.assign(target);
 };
 const ovenSettingsDialog=$('oven-settings-dialog');
-$('configure-ovens').onclick=()=>{
- const oven=state.oven||{};
+const ovenLinkPrefix='#enlazar-hornos?';
+function openOvenSettings(oven,message=''){
  $('oven-settings-name').value=oven.name||'';
  $('oven-settings-peer-name').value=oven.peer_name||'';
  $('oven-settings-peer-url').value=oven.peer_url||'';
+ $('oven-settings-invitation').textContent=message;
+ $('oven-settings-invitation').hidden=!message;
+ $('oven-settings-pair').hidden=!!message;
  $('oven-settings-error').hidden=true;
  ovenSettingsDialog.showModal();
-};
+}
+$('configure-ovens').onclick=()=>openOvenSettings(state.oven||{});
+function ovenOrigin(value){
+ try{
+  const url=new URL(value);
+  if(['http:','https:'].includes(url.protocol)&&!url.username&&!url.password
+    &&url.pathname==='/'&&!url.search&&!url.hash)return url.origin;
+ }catch(error){/* A complete panel URL is required. */}
+ return null;
+}
+function offerOvenReturnLink(){
+ if(!state.oven_settings_allowed||window.cjdAndroidSession||!location.hash.startsWith(ovenLinkPrefix)
+    ||document.hidden||document.querySelector('dialog[open]'))return;
+ const params=new URLSearchParams(location.hash.slice(ovenLinkPrefix.length));
+ const source=ovenOrigin(params.get('origen')||'');
+ const sourceName=(params.get('horno')||'').trim();
+ const targetName=(params.get('destino')||'').trim();
+ history.replaceState(history.state,'',location.pathname+location.search);
+ if(!source||source===location.origin||!sourceName||sourceName.length>48||!targetName||targetName.length>48){
+  toast('No se puede usar esta invitación para enlazar hornos.',true);
+  return;
+ }
+ const current=state.oven||{};
+ if(current.name&&ovenOrigin(current.peer_url)===source&&current.peer_name===sourceName){
+  toast('El enlace de vuelta ya está guardado.');
+  return;
+ }
+ const existing=current.peer_url&&ovenOrigin(current.peer_url)!==source;
+ openOvenSettings({name:current.name||targetName,peer_name:sourceName,peer_url:source},
+  existing?'Al guardar sustituirás el enlace a '+current.peer_name+' ('+current.peer_url+').'
+   :'Revisa los datos y guarda el enlace de vuelta a '+sourceName+'.');
+}
 $('oven-settings-cancel').onclick=()=>ovenSettingsDialog.close();
 ovenSettingsDialog.addEventListener('cancel',event=>{
  if($('oven-settings-save').disabled)event.preventDefault();
 });
 $('oven-settings-form').onsubmit=async event=>{
  event.preventDefault();
- const save=$('oven-settings-save'),cancel=$('oven-settings-cancel'),error=$('oven-settings-error');
+ const save=$('oven-settings-save'),pair=$('oven-settings-pair'),cancel=$('oven-settings-cancel'),error=$('oven-settings-error');
  if(save.disabled)return;
- save.disabled=cancel.disabled=true;
+ const pairRequested=event.submitter===pair;
+ const values={
+  name:$('oven-settings-name').value,
+  peer_name:$('oven-settings-peer-name').value,
+  peer_url:$('oven-settings-peer-url').value
+ };
+ let destination;
+ if(pairRequested){
+  destination=ovenOrigin(values.peer_url.trim());
+  if(!destination||destination===location.origin||!values.name.trim()||!values.peer_name.trim()){
+   error.textContent='Indica los nombres de ambos hornos y una URL válida y distinta para el otro panel.';
+   error.hidden=false;
+   return;
+  }
+ }
+ save.disabled=pair.disabled=cancel.disabled=true;
  error.hidden=true;
  try{
-  const oven=await api('oven-settings',{method:'PUT',body:{
-   name:$('oven-settings-name').value,
-   peer_name:$('oven-settings-peer-name').value,
-   peer_url:$('oven-settings-peer-url').value
-  }});
+  const oven=await api('oven-settings',{method:'PUT',body:values});
   stateRequest++;
   state.oven=oven;
   renderOven(oven,state.oven_settings_allowed);
   ovenSettingsDialog.close();
-  toast('Ajustes de hornos guardados.');
+  if(pairRequested){
+   const params=new URLSearchParams({origen:location.origin,horno:oven.name,destino:oven.peer_name});
+   location.assign(destination+'/'+ovenLinkPrefix+params);
+  }else{
+   toast('Ajustes de hornos guardados.');
+  }
  }catch(failure){
   error.textContent=failure.message;
   error.hidden=false;
  }finally{
-  save.disabled=cancel.disabled=false;
+  save.disabled=pair.disabled=cancel.disabled=false;
  }
 };
 function renderState(){
@@ -807,6 +857,7 @@ async function refresh({events=true}={}){
  if(request!==stateRequest)return;
  state=next;
  renderState();
+ offerOvenReturnLink();
  reportPanelAccess();
  void safe(maybeReviewMemorySync)();
  void safe(maybeOfferUpdate)();

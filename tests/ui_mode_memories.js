@@ -392,10 +392,48 @@ async function runModeMemoryUITests(source) {
  await $('oven-settings-form').onsubmit({preventDefault(){}});
  check(!$('oven-settings-dialog').open&&!$('oven-picker-label').hidden
    &&$('oven-destination').options[1].value===configuredOven.peer_url,'Al guardar aparece el otro horno en el selector');
+ $('configure-ovens').onclick();
+ request('/api/oven-settings').resolve(configuredOven);
+ await $('oven-settings-form').onsubmit({preventDefault(){},submitter:$('oven-settings-pair')});
+ const invitation=new URL(visited.at(-1));
+ check(invitation.origin===configuredOven.peer_url&&invitation.hash.startsWith(ovenLinkPrefix),
+   'Enlazar ambos abre el segundo panel con los datos del primero');
+ location.hash=invitation.hash;
+ location.origin=invitation.origin;
+ const alreadyConfigured={name:'Taller existente',peer_name:'Estudio',peer_url:'http://192.168.1.30:8080'};
+ const beforePair=calls.filter(path=>path==='/api/oven-settings').length;
+ await receiveState({...simulator,oven:alreadyConfigured,oven_settings_allowed:true});
+ check($('oven-settings-dialog').open&&$('oven-settings-peer-url').value==='http://192.168.1.1:8080'
+   &&$('oven-settings-name').value==='Taller existente'&&$('oven-settings-pair').hidden
+   &&$('oven-settings-invitation').textContent.includes('Estudio'),'El segundo panel confirma el reemplazo y conserva su nombre');
+ check(calls.filter(path=>path==='/api/oven-settings').length===beforePair,'Abrir la invitación no guarda cambios');
+ request('/api/oven-settings').resolve({name:'Taller existente',peer_name:'Casa',peer_url:'http://192.168.1.1:8080'});
+ await $('oven-settings-form').onsubmit({preventDefault(){},submitter:$('oven-settings-save')});
+ check(!location.hash&&$('oven-destination').options[1].value==='http://192.168.1.1:8080'
+   &&visited.length===1,'La confirmación guarda la vuelta y evita abrir otra invitación');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
+ class URL {
+  constructor(value){
+   const parts=/^(https?:)\/\/([^/?#]+)([^?#]*)(\?[^#]*)?(#.*)?$/.exec(value);
+   if(!parts)throw Error('URL de prueba no válida');
+   this.protocol=parts[1];this.origin=parts[1]+'//'+parts[2];
+   this.pathname=parts[3]||'/';this.search=parts[4]||'';this.hash=parts[5]||'';
+  }
+ }
+ class URLSearchParams {
+  constructor(value){
+   this.fields=typeof value==='string'?Object.fromEntries(value.split('&').map(field=>field.split('=')
+    .map(decodeURIComponent))):value;
+  }
+  get(key){return this.fields[key]??null;}
+  toString(){return Object.entries(this.fields)
+   .map(([key,value])=>encodeURIComponent(key)+'='+encodeURIComponent(value)).join('&');}
+ }
+ const visited=[];
+ const location={hash:'',origin:'http://192.168.1.1:8080',pathname:'/',search:'',assign:url=>visited.push(url)};
  const stubs={
   document,window,sessionStorage,fetch,request,calls,accessBodies,rowClasses,svgViews,performance:{now:()=>0},
-  location:{hash:''},
+  URL,URLSearchParams,visited,location,history:{state:null,replaceState(){location.hash='';}},
   windowPointer:(type,target)=>listeners.get(type)?.({target}),
   AbortController:class{constructor(){this.signal={};}abort(){}},
   ResizeObserver:class{observe(){}},
