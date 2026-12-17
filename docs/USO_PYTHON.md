@@ -50,3 +50,22 @@ El servidor guarda perfiles, cocciones, lecturas, eventos y los cambios en las c
 Si el móvil y el equipo Linux no están en la misma red, la dirección del panel tiene que ser accesible a través de una conexión privada o de un acceso protegido. El panel HTTP local no cifra el tráfico por sí mismo. Evita publicar directamente en Internet la interfaz que controla el horno.
 
 MQTT es opcional. El servidor guarda en SQLite el historial local y publica mensajes al broker cuando está configurado. El registro de otro sistema, como Home Assistant, requiere su propio consumidor. [Configuración, entrega y diagnóstico de MQTT](MQTT.md)
+
+
+## Dos hornos
+
+Cada horno tiene su propia instalación, base SQLite y URL. En ubicaciones distintas, configura una instalación en cada equipo y usa desde Android una URL que sea accesible en cada red.
+
+En un mismo ordenador, instala en **dos carpetas distintas** y elige puertos HTTP diferentes al ejecutar el instalador. Por ejemplo, conserva el panel existente en el puerto 8080 y configura el segundo en el 8081 con un identificador de servicio propio.
+
+```sh
+./instalar.sh --instance taller --oven-name "Horno taller" \
+  --peer-name "Horno casa" --peer-url "http://192.168.1.10:8080/" \
+  --fixed-serial-port "/dev/serial/by-id/ADAPTADOR_DEL_TALLER"
+```
+
+Sustituye la URL y la ruta USB del ejemplo. Asigna un adaptador diferente a cada instalación con una ruta de `ls -l /dev/serial/by-id/ /dev/serial/by-path/`. Si los adaptadores tienen el mismo identificador, usa los enlaces por puerto físico USB y mantén cada adaptador conectado a ese puerto. Cada servicio conserva la elección de simulador o programador físico.
+
+Para configurar el enlace de vuelta, en `.panel.json` del primer horno puedes añadir `oven_name`, `peer_name`, `peer_url` y `fixed_serial_port`, conservando los demás campos. Reinicia ese panel cuando esté parado. Si ambos paneles usan el mismo broker MQTT, los campos `topic_prefix`, `client_id` y `device_id` deben ser distintos en los dos archivos MQTT. El instalador asigna valores propios al crear la configuración de una instancia con nombre.
+
+En Android, toca el nombre del horno para elegir o configurar el segundo perfil. Cada uno tiene dirección, contraseña, alias y ajustes de avisos propios. Android vigila ambos con el servicio de avisos activo. Al tocar un aviso, se abre el horno cuyo nombre aparece en la notificación. El alias es el nombre declarado en el perfil y aparece al entrar en **Actividad reciente** en paneles con esta función.

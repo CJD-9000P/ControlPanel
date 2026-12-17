@@ -318,7 +318,32 @@ async function respondConnectionPrompt(action){
   error.hidden=false;
  }
 }
+let lastOven;
+function renderOven(oven){
+ const key=JSON.stringify(oven);
+ if(key===lastOven)return;
+ lastOven=key;
+ const name=oven?.name||'',picker=$('oven-destination');
+ const switchable=!!(name&&oven.peer_name&&oven.peer_url&&!window.cjdAndroidSession);
+ $('oven-switcher').hidden=!name||!!window.cjdAndroidSession;
+ $('oven-picker-label').hidden=!switchable;
+ $('oven-name').hidden=switchable;
+ $('oven-name').textContent=name;
+ if(switchable)picker.replaceChildren(new Option(name,''),new Option(oven.peer_name,oven.peer_url));
+}
+$('oven-destination').onchange=event=>{
+ const picker=event.currentTarget,target=picker.value;
+ picker.value='';
+ if(!target)return;
+ if(busy||savingProfile||requestedUpdate){
+  toast('Espera a que termine la operación en el horno actual.');
+  return;
+ }
+ location.assign(target);
+};
 function renderState(){
+ renderOven(state.oven);
+
  const online=!!state.online;
  const unconfirmed=state.server_unavailable||typeof state.online!=='boolean';
  const mqtt=state.mqtt||{},mqttLabel=$('mqtt-connection');
@@ -721,7 +746,7 @@ function reportPanelAccess(){
  if(!session)return;
  reportedPanelAccess=true;
  nextPanelAccessAttempt=performance.now()+30000;
- void api(androidSession?'access/android':'access/browser',{method:'POST',body:{session}}).catch(()=>{
+ void api(androidSession?'access/android':'access/browser',{method:'POST',body:{session,...(androidSession?{alias:window.cjdAndroidAlias||''}:{})}}).catch(()=>{
   reportedPanelAccess=false;
  });
 }

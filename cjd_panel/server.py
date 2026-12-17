@@ -138,10 +138,12 @@ def tailscale_peer_name(address):
 
 
 class Application:
-    def __init__(self, worker, store, token=None, host="127.0.0.1", mqtt_bridge=None, password_record=None, updater=None):
+    def __init__(self, worker, store, token=None, host="127.0.0.1", mqtt_bridge=None, password_record=None, updater=None,
+                 *, oven_name="", peer_name="", peer_url=""):
         self.worker, self.store, self.token, self.host = worker, store, token, host
         self.mqtt_bridge = mqtt_bridge
         self.updater = updater
+        self.oven = {"name": oven_name, "peer_name": peer_name, "peer_url": peer_url}
         self.access_sessions = {'android': {}, 'browser': {}}
         self.access_sessions_lock = Lock()
         self.password_verifier = PasswordVerifier(password_record) if password_record else None
@@ -150,6 +152,10 @@ class Application:
         session = data.get('session') if isinstance(data, dict) else None
         if not isinstance(session, str) or not re.fullmatch(r'[0-9a-f]{32}', session):
             raise ValueError('Sesión de acceso no válida.')
+        alias = data.get('alias', '') if client == 'android' else ''
+        if not isinstance(alias, str) or len(alias) > 64 or (alias and not alias.isprintable()):
+            raise ValueError('Alias de acceso no válido.')
+        alias = alias.strip()
         address = tailscale_address(remote)
         if client == 'browser' and not address:
             return self.json({'registered': False})
@@ -159,7 +165,7 @@ class Application:
                 name = tailscale_peer_name(address) if address else None
                 device = f'{name} ({address})' if name else address
                 label = 'Acceso desde la app Android' if client == 'android' else 'Acceso desde navegador'
-                message = f'{label} · {device}.' if device else f'{label}.'
+                message = ' · '.join(part for part in (label, alias, device) if part) + '.'
                 self.store.event(f'{client}_access', 'system', message)
                 sessions[session] = None
                 if len(sessions) > 512:
@@ -285,6 +291,7 @@ class Application:
             compact = view == ["monitor"]
             state = self.worker.snapshot(compact=compact, include_recent=view != ["web"])
             if view == ["web"]:
+                state["oven"] = self.oven
                 state["tailscale_client"] = bool(tailscale_address(env.get('cjd.tailscale_peer') or env.get('REMOTE_ADDR')))
             status, headers, body = self.json({**state, "version": __version__,
                 "update": self.updater.snapshot(state) if updates_allowed and not compact else {},

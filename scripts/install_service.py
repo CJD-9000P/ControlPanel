@@ -19,7 +19,7 @@ sys.path.insert(0,str(ROOT))
 from cjd_panel import __version__
 
 
-UNIT_NAME='cjd-panel.service'
+from cjd_panel.config import PanelConfig
 
 
 def quote(value, *, command=False):
@@ -60,6 +60,8 @@ def manual_instances(root):
 
 def install(root=ROOT, python='/usr/bin/python3'):
     root=Path(root).resolve()
+    settings=PanelConfig.read(root/'.panel.json') if (root/'.panel.json').exists() else PanelConfig()
+    unit_name=settings.service_unit
     uid=os.getuid()
     user=pwd.getpwuid(uid)
     service_home=Path(user.pw_dir)
@@ -79,25 +81,25 @@ def install(root=ROOT, python='/usr/bin/python3'):
     unit=render_unit(root,python)
     preview=root/'data/service-preview'
     preview.mkdir(parents=True,exist_ok=True)
-    (preview/UNIT_NAME).write_text(unit)
+    (preview/unit_name).write_text(unit)
     # Validar antes de reemplazar la instancia que funciona.
-    run(['systemd-analyze','--user','verify',str(preview/UNIT_NAME)])
+    run(['systemd-analyze','--user','verify',str(preview/unit_name)])
     needs_admin=False
     linger=run(['loginctl','show-user',user.pw_name,'--property=Linger','--value'],required=False)
     if linger.stdout.strip()!='yes':
         result=run(['loginctl','--no-ask-password','enable-linger',user.pw_name],required=False)
         if result.returncode:
             needs_admin=True
-    info=ctl('show',UNIT_NAME,'--property=LoadState,WorkingDirectory',required=False).stdout
+    info=ctl('show',unit_name,'--property=LoadState,WorkingDirectory',required=False).stdout
     values=dict(line.split('=',1) for line in info.splitlines() if '=' in line)
     directory=values.get('WorkingDirectory')
     if directory and Path(directory).resolve()!=root:
         raise RuntimeError('Existe un servicio del mismo nombre para otra carpeta; no se modifica.')
-    target=service_home/'.config/systemd/user'/UNIT_NAME
+    target=service_home/'.config/systemd/user'/unit_name
     target.parent.mkdir(parents=True,exist_ok=True)
     stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     if target.exists():
-        (preview/(UNIT_NAME+'.'+stamp+'.bak')).write_bytes(target.read_bytes())
+        (preview/(unit_name+'.'+stamp+'.bak')).write_bytes(target.read_bytes())
     temporary=target.with_suffix('.tmp')
     temporary.write_text(unit)
     temporary.chmod(0o644)
@@ -105,7 +107,7 @@ def install(root=ROOT, python='/usr/bin/python3'):
     ready_limit=time.monotonic()+8
     while ctl('show-environment',required=False).returncode:
         if time.monotonic()>=ready_limit:
-            ctl('--no-reload','enable',UNIT_NAME)
+            ctl('--no-reload','enable',unit_name)
             raise RuntimeError('Unidad instalada y habilitada; el gestor de usuario necesita que un administrador ejecute en este equipo: loginctl enable-linger '+user.pw_name+'. La instancia manual sigue funcionando.')
         time.sleep(.2)
     ctl('daemon-reload')
@@ -115,7 +117,7 @@ def install(root=ROOT, python='/usr/bin/python3'):
             with closing(sqlite3.connect(root/'data'/('cjd.pre-service-'+stamp+'.bak'))) as destination:
                 source.backup(destination)
         print('Copia consistente de datos guardada antes de instalar el servicio.',flush=True)
-    ctl('stop',UNIT_NAME)
+    ctl('stop',unit_name)
     for pid in manual_instances(root):
         os.kill(pid,signal.SIGTERM)
         limit=time.monotonic()+45
@@ -125,30 +127,28 @@ def install(root=ROOT, python='/usr/bin/python3'):
             except FileNotFoundError:break
             time.sleep(.1)
         else:raise RuntimeError('El proceso anterior no terminó; no se arranca otro worker.')
-    ctl('enable',UNIT_NAME)
-    ctl('start',UNIT_NAME)
-    from cjd_panel.config import PanelConfig
-    settings=PanelConfig.read(root/'.panel.json') if (root/'.panel.json').exists() else PanelConfig()
+    ctl('enable',unit_name)
+    ctl('start',unit_name)
     limit=time.monotonic()+20
     state=None
     while time.monotonic()<limit:
-        if ctl('is-active',UNIT_NAME,required=False).stdout.strip()=='active':
+        if ctl('is-active',unit_name,required=False).stdout.strip()=='active':
             try:
                 with urllib.request.urlopen(f'http://127.0.0.1:{settings.port}/healthz',timeout=2) as response:state=json.load(response)
                 if state.get('version')==__version__:break
             except (OSError,ValueError):pass
         time.sleep(.3)
-    else:raise RuntimeError('No se confirmó la API del servicio. Consulta journalctl --user -u '+UNIT_NAME)
-    enabled=ctl('is-enabled',UNIT_NAME).stdout.strip()
-    active=ctl('is-active',UNIT_NAME).stdout.strip()
+    else:raise RuntimeError('No se confirmó la API del servicio. Consulta journalctl --user -u '+unit_name)
+    enabled=ctl('is-enabled',unit_name).stdout.strip()
+    active=ctl('is-active',unit_name).stdout.strip()
     linger=run(['loginctl','show-user',user.pw_name,'--property=Linger','--value']).stdout.strip()
     if enabled!='enabled' or active!='active':
         raise RuntimeError('No se confirmó el servicio activo y habilitado.')
-    pid=ctl('show',UNIT_NAME,'--property=MainPID','--value').stdout.strip()
+    pid=ctl('show',unit_name,'--property=MainPID','--value').stdout.strip()
     instances=manual_instances(root)
     if instances!=[int(pid)]:
         raise RuntimeError('No se pudo confirmar un único proceso del panel.')
-    report=dict(version=state['version'],unit=UNIT_NAME,user=user.pw_name,active=active,
+    report=dict(version=state['version'],unit=unit_name,user=user.pw_name,active=active,
                 enabled=enabled,linger=linger,pid=int(pid),data_dir=str(root/'data'),
                 http='ok',mode=state.get('mode'),boot_ready=linger=='yes',boot_retested=False)
     (root/'data/service-check.json').write_text(json.dumps(report,indent=2)+'\n')

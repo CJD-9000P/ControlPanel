@@ -542,7 +542,7 @@ class PanelTest(unittest.TestCase):
 
     def test_android_access_records_once_and_uses_only_the_actual_peer(self):
         options = dict(REMOTE_ADDR='100.72.33.44', HTTP_X_FORWARDED_FOR='100.11.22.33')
-        body = {'session': 'a' * 32}
+        body = {'session': 'a' * 32, 'alias': 'Marta'}
         with patch('cjd_panel.server.subprocess.check_output',
                    return_value=b'{"Node":{"Name":"dodo-phone.example.ts.net."}}') as whois:
             for _ in range(2):
@@ -553,7 +553,7 @@ class PanelTest(unittest.TestCase):
             whois.assert_called_once()
             self.assertEqual(whois.call_args.args[0][-1], '100.72.33.44')
         accesses = [event['message'] for event in self.store.events() if event['kind']=='android_access']
-        self.assertEqual(accesses, ['Acceso desde la app Android.', 'Acceso desde la app Android · dodo-phone (100.72.33.44).'])
+        self.assertEqual(accesses, ['Acceso desde la app Android.', 'Acceso desde la app Android · Marta · dodo-phone (100.72.33.44).'])
 
     def test_browser_access_records_only_tailscale_sessions(self):
         path = 'access/browser'

@@ -45,6 +45,8 @@ def main():
         args.modbus_config=args.modbus_config or settings.resolve(base,'modbus_config')
         auth_record=read_record(settings.resolve(base,'auth_file')) if configured and settings.auth_required and not args.no_auth else None
         serial_config = SerialConfig.read(args.modbus_config) if args.modbus_config.exists() else SerialConfig()
+        if settings.fixed_serial_port:
+            serial_config = replace(serial_config, port=settings.fixed_serial_port)
     except ValueError as exc:
         parser.error(str(exc))
     mqtt_config = None
@@ -82,6 +84,9 @@ def main():
             except (OSError,ValueError,KeyError,TypeError):
                 store.close()
                 parser.error('No se pudo leer el modo de conexión guardado.')
+        if settings.fixed_serial_port:
+            selected_port = settings.fixed_serial_port
+
         def adapter_factory(selected, port=None):
             if selected == 'simulator':
                 return SimulatedRTU(segment_seconds=args.segment_seconds, store=store)
@@ -90,19 +95,26 @@ def main():
         def probe_factory(port):
             return PhysicalRTU(replace(serial_config, port=port, timeout=min(serial_config.timeout, 1)))
 
+        def serial_ports():
+            if settings.fixed_serial_port:
+                return [settings.fixed_serial_port] if Path(settings.fixed_serial_port).exists() else []
+            return available_serial_ports()
+
         worker = Worker(adapter_factory(mode, selected_port), store,
                         adapter_factory=adapter_factory, settings_path=settings_path,
-                        serial_ports=available_serial_ports, selected_port=selected_port,
+                        serial_ports=serial_ports,
+                        selected_port=selected_port,
                         default_port=serial_config.port,
                         probe_factory=probe_factory if serial_dependencies_available() else None)
-        updater = ProgramUpdater.for_service(base, args.data_dir.resolve(), args.port, worker, host=args.host)
+        updater = ProgramUpdater.for_service(base, args.data_dir.resolve(), args.port, worker, host=args.host, service=settings.service_unit)
         bridge = proxy = proxy_thread = None
         try:
             if mqtt_config:
                 from .mqtt_bridge import MQTTBridge
                 bridge = MQTTBridge(worker, store, mqtt_config, args.data_dir/'mqtt-commands.sqlite3')
             try:
-                app = Application(worker, store, token, args.host, bridge, auth_record, updater)
+                app = Application(worker, store, token, args.host, bridge, auth_record, updater,
+                                  oven_name=settings.oven_name, peer_name=settings.peer_name, peer_url=settings.peer_url)
                 server = serve(app, args.host, args.port)
             except OSError as exc:
                 parser.exit(1, f"No se puede abrir el servidor local: {exc}\n")

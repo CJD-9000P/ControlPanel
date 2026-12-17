@@ -1,8 +1,16 @@
 """Configuración local privada del despliegue; nunca se publica mediante la API."""
 from dataclasses import asdict, dataclass
 import json
+import re
+from urllib.parse import urlsplit
 from pathlib import Path
 from .model import integer
+
+
+def panel_service(instance):
+    if not isinstance(instance, str) or not re.fullmatch(r'(?:[a-z0-9][a-z0-9-]{0,29})?', instance):
+        raise ValueError('El identificador del servicio debe usar minúsculas, números o guiones.')
+    return f'cjd-panel-{instance}.service' if instance else 'cjd-panel.service'
 
 
 @dataclass(frozen=True)
@@ -15,9 +23,34 @@ class PanelConfig:
     mqtt_config: str = '.mqtt.json'
     modbus_config: str = '.modbus.json'
     auth_file: str = '.web-auth.json'
+    instance: str = ''
+    oven_name: str = ''
+    peer_name: str = ''
+    peer_url: str = ''
+    fixed_serial_port: str = ''
     tailscale_proxy_port: int | None = None
 
     def __post_init__(self):
+        panel_service(self.instance)
+        for label in (self.oven_name, self.peer_name):
+            if not isinstance(label, str) or len(label) > 48 or (label and not label.isprintable()):
+                raise ValueError('Nombre de horno no válido.')
+        if not isinstance(self.peer_url, str) or len(self.peer_url) > 512:
+            raise ValueError('Dirección del otro horno no válida.')
+        if self.peer_name or self.peer_url:
+            if not self.oven_name.strip() or not self.peer_name.strip() or not self.peer_url.isprintable():
+                raise ValueError('Indica el nombre de este horno y el nombre y dirección del otro.')
+            if self.peer_name.casefold() == self.oven_name.casefold():
+                raise ValueError('Usa un nombre distinto para cada horno.')
+            address = urlsplit(self.peer_url)
+            if (address.scheme not in ('http', 'https') or not address.hostname
+                    or address.username is not None or address.password is not None
+                    or address.path not in ('', '/') or address.query or address.fragment
+                    or address.port == 0 or any(c.isspace() or c == chr(92) for c in self.peer_url)):
+                raise ValueError('La dirección del otro horno debe ser una URL HTTP o HTTPS sin ruta ni credenciales.')
+        if not isinstance(self.fixed_serial_port, str) or (self.fixed_serial_port and not re.fullmatch(
+                r'/dev/serial/by-(?:id|path)/[^/\s\x00-\x1f]+', self.fixed_serial_port)):
+            raise ValueError('Fija el adaptador USB con una ruta /dev/serial/by-id/ o /dev/serial/by-path/.')
         if self.host not in ('127.0.0.1','0.0.0.0','localhost'):
             raise ValueError('Dirección HTTP no compatible.')
         integer(self.port,'Puerto HTTP',1024,65535)
@@ -29,6 +62,10 @@ class PanelConfig:
             value=getattr(self,name)
             if not isinstance(value,str) or not value or any(c in value for c in '\0\n\r'):
                 raise ValueError('Ruta de configuración no válida.')
+
+    @property
+    def service_unit(self):
+        return panel_service(self.instance)
 
     def resolve(self,root,name):
         path=Path(getattr(self,name)).expanduser()

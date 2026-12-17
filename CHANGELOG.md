@@ -1,6 +1,12 @@
 # Cambios del producto
 
-## 0.7.81
+## 0.7.82
+
+- Permite nombrar cada horno y elegir el otro panel desde la cabecera web.
+- El registro de accesos Android muestra el alias del perfil cuando está configurado.
+- Admite dos instalaciones con servicios, puertos y adaptadores USB independientes en un mismo ordenador.
+
+## 0.7.81 — referencia histórica, sustituida
 
 - La gráfica ampliada de Control del horno muestra el tiempo real del tramo y el contador CJD. Un botón de ayuda explica cómo abrir la gráfica y leer sus indicadores.
 

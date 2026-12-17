@@ -100,6 +100,11 @@ def copy_sources(source,destination):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--wheelhouse',type=Path,help='Carpeta de wheels verificados para instalación sin Internet')
+    parser.add_argument('--instance', help='Identificador del servicio para una instalación adicional')
+    parser.add_argument('--oven-name', help='Nombre visible de este horno')
+    parser.add_argument('--peer-name', help='Nombre visible del otro horno')
+    parser.add_argument('--peer-url', help='URL del otro horno')
+    parser.add_argument('--fixed-serial-port', help='Ruta estable del adaptador asignado a este horno')
     args=parser.parse_args()
     if os.getuid()==0:raise ValueError('Ejecuta ./instalar.sh como usuario normal, sin sudo.')
     destination=Path(input(f'Carpeta de instalación [{Path.home()/"cjd-control-panel"}]: ').strip() or Path.home()/'cjd-control-panel').expanduser().resolve()
@@ -109,6 +114,12 @@ def main():
         with (destination/'data/service.lock').open('a') as lock:
             try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             except BlockingIOError:raise ValueError('El panel está en ejecución. Detén su servicio o proceso antes de actualizar esta carpeta; se conservarán sus datos.') from None
+    original=PanelConfig.read(destination/'.panel.json') if (destination/'.panel.json').exists() else PanelConfig()
+    oven_options={name: getattr(args,name) if getattr(args,name) is not None else getattr(original,name)
+                  for name in ('instance','oven_name','peer_name','peer_url','fixed_serial_port')}
+    oven=PanelConfig(**oven_options)
+    if (destination/'.panel.json').exists() and original.instance != oven.instance:
+        raise ValueError('Para cambiar el identificador de servicio, utiliza una carpeta de instalación distinta.')
     mqtt=yes('¿Activar integración MQTT?',False)
     mqtt_data=None
     if mqtt:
@@ -121,9 +132,12 @@ def main():
             password=getpass.getpass('Contraseña MQTT: ')
             tls=yes('¿El broker utiliza TLS?',False)
             mqtt_data=dict(host=host,port=mqtt_port,username=username,password=password,tls=tls)
+            if oven.instance:
+                mqtt_data.update(topic_prefix=f'horno/cjd9000p/{oven.instance}',
+                                 client_id=f'cjd-control-panel-{oven.instance}', device_id=f'cjd9000p-{oven.instance}')
             MQTTConfig(**mqtt_data)
     lan=yes('¿Permitir acceso desde otros equipos de la red?')
-    http_port=port('Puerto HTTP',8080)
+    http_port=port('Puerto HTTP',original.port if (destination/'.panel.json').exists() else 8081 if oven.instance else 8080)
     auth=yes('¿Proteger el acceso web con contraseña?')
     record=None
     if auth:
@@ -139,7 +153,7 @@ def main():
                 except ValueError as exc:print(exc)
     usb=yes('¿Instalar soporte Modbus USB? (Se iniciará en simulador en instalaciones nuevas)')
     service=yes('¿Instalar como servicio con arranque automático?')
-    unit=Path.home()/'.config/systemd/user/cjd-panel.service'
+    unit=Path.home()/'.config/systemd/user'/oven.service_unit
     if unit.exists():
         current=unit.read_text()
         from scripts.install_service import quote
@@ -147,10 +161,11 @@ def main():
         if service and not matching:
             raise ValueError('Ya existe un servicio para otra carpeta; elige instalación manual o utiliza la carpeta original.')
         if not service and matching:
-            raise ValueError('Esta carpeta ya tiene servicio. Conserva esa opción, o deshabilítalo antes con systemctl --user disable --now cjd-panel.service.')
+            raise ValueError('Esta carpeta ya tiene servicio. Conserva esa opción, o deshabilítalo antes con systemctl --user disable --now '+oven.service_unit+'.')
     from scripts.fedora_setup import collect,apply
     fedora_options=collect(yes,lan,usb)
-    settings=PanelConfig(host='0.0.0.0' if lan else '127.0.0.1',port=http_port,mqtt_enabled=mqtt,auth_required=auth)
+    settings=PanelConfig(host='0.0.0.0' if lan else '127.0.0.1',port=http_port,mqtt_enabled=mqtt,auth_required=auth,
+                         tailscale_proxy_port=original.tailscale_proxy_port,**oven_options)
     print(f'\nDestino: {destination}\nMQTT: {mqtt} · Contraseña web: {auth} · USB: {usb} · Servicio: {service}\nHTTP: puerto {http_port}; acceso '+('desde la red' if lan else 'solo local'))
     if fedora_options:print('Cambios Fedora: '+str(fedora_options))
     if not yes('¿Instalar con estas opciones?'):return

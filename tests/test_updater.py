@@ -135,9 +135,10 @@ class ApplyUpdateTests(unittest.TestCase):
                 patch.object(apply_update, 'wait_for_version', side_effect=RuntimeError('health failure')),
                 self.assertRaisesRegex(RuntimeError, 'health failure'),
             ):
-                apply_update.apply(root, data, 8080, '0.7.11', workspace)
+                apply_update.apply(root, data, 8081, '0.7.11', workspace, service='cjd-panel-taller.service')
             self.assertEqual([call.args[0] for call in service.call_args_list],
                              ['show', 'stop', 'start', 'stop', 'reset-failed', 'start'])
+            self.assertTrue(all(call.args[1] == 'cjd-panel-taller.service' for call in service.call_args_list))
             self.assertEqual((root / 'program.py').read_text(), 'old')
             self.assertFalse((root / 'new.py').exists())
             self.assertEqual(settings.read_text(), 'private')
