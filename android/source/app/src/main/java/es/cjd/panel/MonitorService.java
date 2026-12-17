@@ -34,11 +34,17 @@ public final class MonitorService extends Service {
     static final class Connections {
         final Link panel, modbus;
         final String detail;
+        final boolean simulated;
 
         Connections(Link panel, Link modbus, String detail) {
+            this(panel, modbus, detail, false);
+        }
+
+        Connections(Link panel, Link modbus, String detail, boolean simulated) {
             this.panel = panel;
             this.modbus = modbus;
             this.detail = detail;
+            this.simulated = simulated;
         }
     }
 
@@ -301,15 +307,17 @@ public final class MonitorService extends Service {
         private void apply(JSONObject state) throws Exception {
             String link = state.getString("communication_status");
             boolean online = state.getBoolean("online");
+            boolean simulated = "simulator".equals(state.optString("mode"));
             connections = new Connections(Link.CONFIRMED,
                     online ? Link.CONFIRMED : "connecting".equals(link) ? Link.UNKNOWN : Link.LOST,
-                    "Panel accesible");
+                    "Panel accesible", simulated);
             boolean active = !FiringObservation.active(state).isEmpty() && (state.optInt("state") == 1 || state.optInt("state") == 2);
             boolean notify = hasReference && active;
             hasReference = true;
             boolean physical = "physical".equals(state.optString("mode"));
             String device = physical ? "Programador físico" : "Simulador";
-            if ("connecting".equals(link)) modbus.pause();
+            if (simulated) modbus.forget();
+            else if ("connecting".equals(link)) modbus.pause();
             else modbus.update(settings.enabled(MODBUS), notify, !online, device + " · " + link);
             JSONObject broker = state.optJSONObject("mqtt");
             if (broker != null && broker.optBoolean("enabled")) {

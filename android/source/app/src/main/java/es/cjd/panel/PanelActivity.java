@@ -537,6 +537,15 @@ public final class PanelActivity extends Activity {
         if (current == lastConnections) return;
         lastConnections = current;
         drawLink(panelIndicator, current.panel, R.drawable.ic_wifi_on, R.drawable.ic_wifi_off, current.detail);
+        if (current.simulated) {
+            String description = current.modbus == MonitorService.Link.CONFIRMED
+                    ? "Simulador activo · Sin horno físico" : "Simulador sin lectura";
+            modbusIndicator.setImageResource(R.drawable.ic_cjd_notification);
+            modbusIndicator.setColorFilter(current.modbus == MonitorService.Link.CONFIRMED ? 0xff81b5ff : 0xffa0aaa5);
+            modbusIndicator.setContentDescription(description);
+            modbusIndicator.setTooltipText(description);
+            return;
+        }
         String modbus = "Modbus " + (current.modbus == MonitorService.Link.CONFIRMED ? "conectado"
                 : current.modbus == MonitorService.Link.LOST ? "desconectado" : "sin confirmar");
         drawLink(modbusIndicator, current.modbus, R.drawable.ic_modbus_on, R.drawable.ic_modbus_off, modbus);
