@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#161819"><title>CJD-9000P · Control Panel</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
-<body><header class="topbar"><a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a><nav aria-label="Navegación principal"><button class="nav" data-page="curves">Mis curvas</button><button class="nav active" data-page="control">Control del horno</button><button class="nav" data-page="history">Mis cocciones</button></nav><div class="oven-switcher" hidden id="oven-switcher"><strong id="oven-name"></strong><label for="oven-destination" hidden id="oven-picker-label">Horno<select id="oven-destination"></select></label><button id="configure-ovens" type="button" class="button secondary" aria-haspopup="dialog" aria-controls="oven-settings-dialog" hidden>Configurar hornos</button></div><div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog">MQTT · Desconectado</button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
+<body><header class="topbar"><a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a><div class="oven-switcher" id="oven-switcher" hidden><select id="oven-destination" aria-label="Seleccionar o configurar hornos"></select></div><nav aria-label="Navegación principal"><button class="nav" data-page="curves">Mis curvas</button><button class="nav active" data-page="control">Control del horno</button><button class="nav" data-page="history">Mis cocciones</button></nav><div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog" hidden></button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
 <main><div class="simulation-note"><strong id="mode-label">SIMULADOR AISLADO</strong><span id="mode-description">Datos ficticios · sin conexión al horno físico</span></div>
 <section id="page-control" class="page" aria-label="Control del horno">
 <div id="memory-sync-notice" class="summary-strip section-actions" hidden>
@@ -225,6 +225,10 @@
     <p id="oven-settings-invitation" class="warning-text" hidden></p>
     <label for="oven-settings-name">Nombre de este horno</label>
     <input id="oven-settings-name" maxlength="48" autofocus>
+    <div id="oven-settings-own-address" hidden>
+      <label for="oven-settings-own-url">URL de este horno</label>
+      <input id="oven-settings-own-url" type="url" maxlength="512">
+    </div>
     <label for="oven-settings-peer-selection">Horno enlazado</label>
     <div class="oven-peer-controls">
       <select id="oven-settings-peer-selection"></select>

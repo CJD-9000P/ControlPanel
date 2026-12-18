@@ -382,17 +382,23 @@ async function runModeMemoryUITests(source) {
  check($('editor-view').hidden&&!$('curves-list-view').hidden&&!dirty,'Cerrar el editor vuelve a mostrar la lista');
  const configuredOven={name:'Casa',peers:[{name:'Taller',url:'http://192.168.1.10:8081'}]};
  await receiveState({...simulator,oven:{name:'',peer_name:'',peer_url:''},oven_settings_allowed:true});
- check(!$('configure-ovens').hidden&&$('oven-picker-label').hidden,'Se puede configurar un panel sin horno asignado');
- $('configure-ovens').onclick();
+ check(!$('oven-switcher').hidden&&$('oven-destination').options[1].value===configureOvensOption,
+  'Se puede configurar un panel desde el selector aunque todavía no tenga nombre');
+ function openOvenOption(){
+  const picker=$('oven-destination');
+  picker.value=configureOvensOption;
+  picker.onchange({currentTarget:picker});
+ }
+ openOvenOption();
  check($('oven-settings-dialog').open,'Se abre el formulario de hornos');
  $('oven-settings-name').value=configuredOven.name;
  $('oven-settings-peer-name').value=configuredOven.peers[0].name;
  $('oven-settings-peer-url').value=configuredOven.peers[0].url;
  request('/api/oven-settings').resolve(configuredOven);
  await $('oven-settings-form').onsubmit({preventDefault(){}});
- check(!$('oven-settings-dialog').open&&!$('oven-picker-label').hidden
+ check(!$('oven-settings-dialog').open&&!$('oven-switcher').hidden
    &&$('oven-destination').options[1].value===configuredOven.peers[0].url,'Al guardar aparece el otro horno en el selector');
- $('configure-ovens').onclick();
+ openOvenOption();
  request('/api/oven-settings').resolve(configuredOven);
  await $('oven-settings-form').onsubmit({preventDefault(){},submitter:$('oven-settings-pair')});
  const invitation=new URL(visited.at(-1));
@@ -417,7 +423,7 @@ async function runModeMemoryUITests(source) {
  await receiveState({...simulator,dedicated_oven:true});
  check($('connection-mode-label').hidden&&$('connection').textContent==='SIMULADOR · Activo',
    'Un simulador dedicado responde sin mostrar conexión Modbus');
- check($('mqtt-connection').hidden,'MQTT desactivado se oculta en la cabecera');
+ check($('mqtt-connection').hidden&&$('mqtt-connection').textContent==='','MQTT desactivado no añade texto a la cabecera');
  await receiveState({...physical,mqtt:{enabled:true,connected:false,subscribed:false}});
  check(!$('mqtt-connection').hidden&&$('mqtt-connection').textContent.includes('Desconectado'),
    'Si MQTT está habilitado, una desconexión sigue apareciendo');

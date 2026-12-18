@@ -1,6 +1,12 @@
 # Cambios del producto
 
-## 0.7.88
+## 0.7.89
+
+- Varios paneles pueden usar un catálogo de hornos compartido, editable desde cualquiera de sus miembros.
+- Cada panel conserva una copia local de los enlaces si el coordinador queda inaccesible.
+- El selector se sitúa a la izquierda e incluye Configurar hornos. MQTT desactivado no genera texto en la cabecera.
+
+## 0.7.88 — referencia histórica, sustituida
 
 - Oculta el indicador MQTT en los paneles que no tienen MQTT habilitado.
 

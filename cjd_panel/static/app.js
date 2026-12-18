@@ -319,6 +319,7 @@ async function respondConnectionPrompt(action){
  }
 }
 let lastOven;
+const configureOvensOption='configure-ovens';
 function ovenPeers(oven){
  return oven?.peers??(oven?.peer_name&&oven?.peer_url?[{name:oven.peer_name,url:oven.peer_url}]:[]);
 }
@@ -329,18 +330,15 @@ function renderOven(oven,settingsAllowed){
  if(key===lastOven)return;
  lastOven=key;
  const name=oven?.name||'',picker=$('oven-destination'),peers=ovenPeers(oven);
- const switchable=!!(name&&peers.length&&!app);
  $('oven-switcher').hidden=app||(!name&&!editable);
- $('configure-ovens').hidden=!editable;
- $('oven-picker-label').hidden=!switchable;
- $('oven-name').hidden=switchable||!name;
- $('oven-name').textContent=name;
- if(switchable)picker.replaceChildren(new Option(name,''),...peers.map(peer=>new Option(peer.name,peer.url)));
+ picker.replaceChildren(new Option(name||'Este panel',''),...peers.map(peer=>new Option(peer.name,peer.url)),
+  ...(editable?[new Option('Configurar hornos…',configureOvensOption)]:[]));
 }
 $('oven-destination').onchange=event=>{
  const picker=event.currentTarget,target=picker.value;
  picker.value='';
  if(!target)return;
+ if(target===configureOvensOption){openOvenSettings(state.oven||{});return;}
  if(busy||savingProfile||requestedUpdate){
   toast('Espera a que termine la operación en el horno actual.');
   return;
@@ -349,13 +347,13 @@ $('oven-destination').onchange=event=>{
 };
 const ovenSettingsDialog=$('oven-settings-dialog');
 const ovenLinkPrefix='#enlazar-hornos?';
-let peerDraft=[],editingPeer=-1;
+let peerDraft=[],editingPeer=-1,editingDirectory=null;
 function currentPeerInputs(){
  return {name:$('oven-settings-peer-name').value.trim(),url:$('oven-settings-peer-url').value.trim()};
 }
 function savePeerInputs(){
  const peer=currentPeerInputs();
- if(editingPeer>=0)peerDraft[editingPeer]=peer;
+ if(editingPeer>=0)peerDraft[editingPeer]={...peerDraft[editingPeer],...peer};
  else if(peer.name||peer.url){editingPeer=peerDraft.length;peerDraft.push(peer);}
 }
 function renderPeerEditor(){
@@ -381,16 +379,20 @@ $('oven-settings-peer-remove').onclick=()=>{
 };
 function openOvenSettings(oven,message='',peerIndex=0){
  $('oven-settings-name').value=oven.name||'';
+ editingDirectory=oven.shared?{revision:oven.revision}:null;
+ $('oven-settings-own-address').hidden=!editingDirectory;
+ $('oven-settings-own-url').value=oven.url||'';
  peerDraft=ovenPeers(oven).map(peer=>({...peer}));
  editingPeer=peerDraft.length?peerIndex:-1;
  renderPeerEditor();
- $('oven-settings-invitation').textContent=message;
- $('oven-settings-invitation').hidden=!message;
- $('oven-settings-pair').hidden=!!message;
+ const explanation=editingDirectory?(oven.available?'Los cambios se aplican a todos los paneles del catálogo.'
+  :'La lista compartida está sin conexión. Puedes seguir usando los enlaces guardados.'):message;
+ $('oven-settings-invitation').textContent=explanation;
+ $('oven-settings-invitation').hidden=!explanation;
+ $('oven-settings-pair').hidden=!!message||!!editingDirectory;
  $('oven-settings-error').hidden=true;
  ovenSettingsDialog.showModal();
 }
-$('configure-ovens').onclick=()=>openOvenSettings(state.oven||{});
 function ovenOrigin(value){
  try{
   const url=new URL(value);
@@ -400,7 +402,7 @@ function ovenOrigin(value){
  return null;
 }
 function offerOvenReturnLink(){
- if(!state.oven_settings_allowed||window.cjdAndroidSession||!location.hash.startsWith(ovenLinkPrefix)
+ if(state.oven?.shared||!state.oven_settings_allowed||window.cjdAndroidSession||!location.hash.startsWith(ovenLinkPrefix)
     ||document.hidden||document.querySelector('dialog[open]'))return;
  const params=new URLSearchParams(location.hash.slice(ovenLinkPrefix.length));
  const source=ovenOrigin(params.get('origen')||'');
@@ -430,10 +432,16 @@ $('oven-settings-form').onsubmit=async event=>{
  event.preventDefault();
  const save=$('oven-settings-save'),pair=$('oven-settings-pair'),cancel=$('oven-settings-cancel'),error=$('oven-settings-error');
  if(save.disabled)return;
- const pairRequested=event.submitter===pair;
+ const pairRequested=!editingDirectory&&event.submitter===pair;
  const selected=currentPeerInputs();
  savePeerInputs();
  const values={name:$('oven-settings-name').value.trim(),peers:peerDraft.filter(peer=>peer.name||peer.url)};
+ if(editingDirectory){
+  values.url=$('oven-settings-own-url').value.trim();
+  values.revision=editingDirectory.revision;
+  values.peers=values.peers.map(peer=>({...peer,id:peer.id||Array.from(
+   window.crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('')}));
+ }
  let destination;
  if(pairRequested){
   destination=ovenOrigin(selected.url);
@@ -443,7 +451,7 @@ $('oven-settings-form').onsubmit=async event=>{
    return;
   }
  }
- if(values.peers.some(peer=>ovenOrigin(peer.url)===location.origin)){
+ if(values.peers.some(peer=>ovenOrigin(peer.url)===(editingDirectory?ovenOrigin(values.url):location.origin))){
   error.textContent='La URL de este panel no se puede añadir como otro horno.';
   error.hidden=false;
   return;
@@ -478,10 +486,11 @@ function renderState(){
  const mqttOnline=!unconfirmed&&mqtt.connected&&mqtt.subscribed;
  const mqttPending=!unconfirmed&&mqtt.connected&&!mqtt.subscribed;
  mqttLabel.hidden=!mqtt.enabled;
- mqttLabel.textContent=unconfirmed?'MQTT · Sin confirmar':!mqtt.enabled?'MQTT · Desactivado':mqttOnline?'MQTT · Conectado':mqttPending?'MQTT · Conectando':'MQTT · Desconectado';
+ mqttLabel.textContent=!mqtt.enabled?'':unconfirmed?'MQTT · Sin confirmar':mqttOnline?'MQTT · Conectado'
+  :mqttPending?'MQTT · Conectando':'MQTT · Desconectado';
  mqttLabel.className='connection '+(unconfirmed?'unknown':mqttOnline?'online':mqttPending||!mqtt.enabled?'pending':'offline');
  mqttLabel.title=mqtt.error||'Ver estado de la conexión MQTT con Home Assistant';
- $('mqtt-detail-status').textContent=unconfirmed?'El navegador no ha podido confirmar el estado de MQTT.':!mqtt.enabled?'MQTT está desactivado.':mqttOnline?'Conexión y suscripciones MQTT confirmadas.':mqtt.error||'Esperando conexión y suscripciones MQTT.';
+ $('mqtt-detail-status').textContent=!mqtt.enabled?'':unconfirmed?'El navegador no ha podido confirmar el estado de MQTT.':mqttOnline?'Conexión y suscripciones MQTT confirmadas.':mqtt.error||'Esperando conexión y suscripciones MQTT.';
  $('mqtt-detail-broker').textContent=mqtt.enabled?`${mqtt.host}:${mqtt.port}`:'—';
  $('mqtt-detail-prefix').textContent=mqtt.topic_prefix||'—';
  $('mqtt-detail-pending').textContent=state.server_unavailable?'Sin confirmar':Number.isInteger(mqtt.history_pending)?String(mqtt.history_pending):'—';

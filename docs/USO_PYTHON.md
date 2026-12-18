@@ -85,3 +85,10 @@ Para fijar un panel a USB al instalarlo, usa `--dedicated-mode physical --fixed-
 
 
 En una instalación dedicada al horno físico puedes indicar un puerto como `/dev/ttyUSB1` si esa es la asignación del equipo. Para varios adaptadores, conviene usar rutas estables `/dev/serial/by-id/` o `/dev/serial/by-path/`. Si el puerto asignado falta al arrancar, el panel espera al programador en modo físico y muestra el estado de comunicación. El simulador dedicado tiene su propia URL y muestra **Simulador · Activo** al responder.
+
+
+### Catálogo de hornos compartido
+
+A partir de la 0.7.89, varios paneles pueden compartir una lista única. Elige un panel accesible de forma habitual como coordinador. En la carpeta de datos de cada panel, configura `oven-directory-member.json` con `id` (32 dígitos hexadecimales únicos), `local_url` (la URL de ese panel), `token` (la misma clave aleatoria de 64 dígitos hexadecimales en todo el grupo) y `coordinator` (la URL del coordinador, vacía en el propio coordinador). Guarda el archivo con permisos `0600` y conecta los miembros por una red privada de confianza o HTTPS.
+
+Inicializa `oven-directory.json` en la carpeta de datos de cada miembro con una lista de objetos con `id`, `name` y `url`, incluyendo a su propio panel. Los identificadores deben coincidir con los de los miembros. Tras reiniciar los paneles, usa **Configurar hornos** en cualquiera de ellos para cambiar el catálogo. Las actualizaciones llegan a los demás selectores en unos segundos. Si el coordinador queda inaccesible, los enlaces guardados siguen disponibles y las ediciones se pueden reintentar cuando vuelva. Las credenciales y los perfiles de avisos de Android se gestionan en la app.

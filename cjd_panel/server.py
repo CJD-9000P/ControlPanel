@@ -26,6 +26,8 @@ from socketserver import ThreadingMixIn
 from . import __version__
 from .auth import PasswordVerifier, supplied_password
 from .config import PanelConfig
+from .oven_directory import (DIRECTORY_PATH, MAX_DIRECTORY_BYTES, DirectoryConflict, DirectoryUnavailable,
+                            OvenDirectory)
 from .model import integer, utcnow
 from .modbus import CommunicationError
 from .store import MAX_PHOTO_BYTES
@@ -149,6 +151,14 @@ class Application:
             {"name": oven_name, "peer_name": peer_name, "peer_url": peer_url})
         self.oven_settings_file = store.path.parent / "oven-settings.json" if store is not None else None
         self.oven_settings_lock = Lock()
+        self.oven_directory = None
+        self.oven_directory_failed = False
+        if store is not None:
+            try:
+                self.oven_directory = OvenDirectory.load(store.path.parent)
+            except (OSError, ValueError, TypeError):
+                self.oven_directory_failed = True
+                logging.getLogger(__name__).exception('No se pudo cargar el catálogo de hornos compartido.')
         if self.oven_settings_file is not None:
             try:
                 with self.oven_settings_file.open(encoding="utf-8") as file:
@@ -194,7 +204,37 @@ class Application:
             peers.append({"name": label, "url": url})
         return {"name": name, "peers": peers}
 
+    def handle_oven_directory(self, env):
+        directory = self.oven_directory
+        if directory is None or directory.coordinator:
+            return self.error(404, 'Este panel no aloja el catálogo.')
+        if not directory.accepts(env.get('HTTP_X_CJD_DIRECTORY_KEY')):
+            return self.error(403, 'Acceso al catálogo denegado.')
+        if env['REQUEST_METHOD'] == 'GET':
+            return self.json(directory.snapshot())
+        if env['REQUEST_METHOD'] != 'PUT':
+            return self.error(405, 'Método no permitido.')
+        length = int(env.get('CONTENT_LENGTH') or 0)
+        if not 0 < length <= MAX_DIRECTORY_BYTES:
+            return self.error(413, 'Tamaño de catálogo no válido.')
+        data = json.loads(env['wsgi.input'].read(length))
+        if not isinstance(data, dict) or set(data) != {'entries', 'revision'}:
+            raise ValueError('Datos de catálogo no válidos.')
+        try:
+            return self.json(directory.commit(data['entries'], data['revision']))
+        except DirectoryConflict as error:
+            return self.error(409, str(error))
+
     def save_oven_settings(self, data):
+        if self.oven_directory_failed:
+            return self.error(503, 'No se pudo cargar el catálogo de hornos compartido.')
+        if self.oven_directory is not None:
+            try:
+                return self.json(self.oven_directory.save_panel_view(data, self.oven))
+            except DirectoryConflict as error:
+                return self.error(409, str(error))
+            except DirectoryUnavailable as error:
+                return self.error(503, str(error))
         oven = self.validate_oven_settings(data)
         if self.oven_settings_file is None:
             return self.error(503, "El almacenamiento de los ajustes no está disponible.")
@@ -262,7 +302,7 @@ class Application:
                     ("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
                     ("Referrer-Policy", "no-referrer")]
         try:
-            start_response(f"{status} { {200:'OK',201:'Created',304:'Not Modified',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',413:'Payload Too Large',500:'Internal Server Error',503:'Service Unavailable',504:'Gateway Timeout'}.get(status,'Error')}", headers)
+            start_response(f"{status} { {200:'OK',201:'Created',304:'Not Modified',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',409:'Conflict',413:'Payload Too Large',500:'Internal Server Error',503:'Service Unavailable',504:'Gateway Timeout'}.get(status,'Error')}", headers)
         except BaseException:
             if streamed:
                 body.close()
@@ -305,6 +345,8 @@ class Application:
                               if name in ("ETag", "Cache-Control", "Vary")]
                 return 304, validators + [("Content-Length", str(len(body)))], b""
             return 200, headers, body
+        if path == DIRECTORY_PATH:
+            return self.handle_oven_directory(env)
         if self.token or self.password_verifier:
             candidate=supplied_password(env.get('HTTP_AUTHORIZATION',''))
             authorized=(self.password_verifier.verify(candidate) if self.password_verifier else
@@ -360,8 +402,8 @@ class Application:
             compact = view == ["monitor"]
             state = self.worker.snapshot(compact=compact, include_recent=view != ["web"])
             if view == ["web"]:
-                state["oven"] = self.oven
-                state["oven_settings_allowed"] = settings_allowed
+                state["oven"] = self.oven_directory.panel_view(self.oven) if self.oven_directory else self.oven
+                state["oven_settings_allowed"] = settings_allowed and not self.oven_directory_failed
                 state["tailscale_client"] = bool(tailscale_address(env.get('cjd.tailscale_peer') or env.get('REMOTE_ADDR')))
             status, headers, body = self.json({**state, "version": __version__,
                 "update": self.updater.snapshot(state) if updates_allowed and not compact else {},

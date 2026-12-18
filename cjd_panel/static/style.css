@@ -499,10 +499,9 @@ footer > a {
   .footer-brand {justify-self:center}
 }
 
-.oven-switcher {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.oven-switcher label {display:flex;align-items:center;gap:6px;margin:0}
-.oven-switcher select {width:auto;min-height:34px;padding:4px 8px;max-width:min(38vw,16rem)}
-.oven-switcher strong {color:var(--green)}
+.oven-switcher {flex:0 0 auto;align-self:center}
+.oven-switcher select {width:auto;min-height:34px;padding:4px 8px;max-width:min(64vw,16rem)}
+.compact-panel .topbar {flex-wrap:wrap}
 #oven-settings-form .dialog-actions {flex-wrap:wrap}
 
 .history-loading {
