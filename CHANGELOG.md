@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.89
+## 0.7.90
+
+- Cuando la biblioteca del horno está vacía, Control del horno muestra cómo añadir una curva para habilitar el inicio de cocción.
+
+## 0.7.89 — referencia histórica, sustituida
 
 - Varios paneles pueden usar un catálogo de hornos compartido, editable desde cualquiera de sus miembros.
 - Cada panel conserva una copia local de los enlaces si el coordinador queda inaccesible.

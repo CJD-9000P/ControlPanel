@@ -77,6 +77,18 @@ async function runModeMemoryUITests(source) {
   await refresh({events:false});
  }
 
+ await receiveState({...simulator,dedicated_oven:true});
+ check($('control-empty-library').hidden&&$('run').disabled,'El aviso espera a que se cargue la biblioteca');
+ request('/api/profiles').resolve([]);
+ await loadProfiles();
+ check(!$('control-empty-library').hidden&&$('run').disabled,'La biblioteca vacía indica cómo habilitar Iniciar');
+ request('/api/profiles').resolve([simProfile]);
+ await loadProfiles();
+ check($('control-empty-library').hidden&&!$('run').disabled,'Un simulador dedicado permite iniciar al tener una curva');
+ await receiveState({...awaitingUSB,dedicated_oven:true});
+ check($('run').disabled,'Sin lectura física confirmada, Iniciar permanece bloqueado');
+ await receiveState({...physical,dedicated_oven:true});
+ check(!$('run').disabled,'Iniciar se habilita cuando se recupera la lectura física');
  page='curves';
  profiles=[simProfile,physicalProfile];state=simulator;renderProfileList();renderCurveSelect();
  checkGrids('Curva del simulador','Curva del programador');

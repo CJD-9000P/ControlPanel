@@ -97,6 +97,35 @@ class SerialPTYTest(unittest.TestCase):
             time.sleep(.01)
         self.fail(f"Expected state not observed: {worker.snapshot()}")
 
+    def test_dedicated_physical_can_start_saved_curve_after_recovery(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        store = Store(Path(directory) / 'test.sqlite3')
+        self.addCleanup(store.close)
+        segments = [{'temperature': 25 if i == 0 else 100,
+                     'minutes': 10 if i == 0 else 0} for i in range(20)]
+        saved = store.save_profile({'name': 'Curva de ensayo', 'segments': segments})
+        self.sim.simulate('offline')
+        worker = Worker(self.physical, store, interval=.05, dedicated=True,
+                        selected_port=self.config.port, serial_ports=lambda: [self.config.port])
+        worker.start()
+        self.addCleanup(worker.close)
+        self.wait_for_state(worker, lambda state: state['communication_status'] == 'offline')
+        self.assertEqual(self.sim.furnace.write_log, [])
+
+        self.sim.simulate('online')
+        ready = self.wait_for_state(worker, lambda state: state['online'])
+        self.assertEqual(ready['mode'], 'physical')
+        self.assertEqual(ready['state'], 0)
+        self.assertEqual(set(ready['memories']), {1, 2, 3, 4})
+        self.assertEqual(self.sim.furnace.write_log, [])
+        result = worker.submit('run_library', dict(
+            memory=4, profile_id=saved['id'], expected_program=saved['segments'],
+            expected_memory=ready['memories'][4], mode_generation=ready['mode_generation'],
+        )).result(5)
+        self.assertEqual(result['state']['state'], 1)
+        self.assertEqual(store.firing(result['state']['active_firing'])['name'], saved['name'])
+        self.assertEqual(sum(address == 0xC4 and values == [1] for address, values, *_ in self.sim.furnace.write_log), 1)
+
     def start_worker_with_usb_in_backoff(self):
         # Move the reconnect and prompt clocks together while PyModbus still sees real PTY timeouts.
         now = [1_000.0]

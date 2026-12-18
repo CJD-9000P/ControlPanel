@@ -11,7 +11,7 @@ const elapsedLabel=seconds=>{
 const states={running:'En curso',paused:'Pausada',ended:'Finalizada',interrupted:'Interrumpida',imported:'Importada'};
 const colors=['#11a77c','#d97706','#8b5cf6','#2386e2','#cf4779','#778b17','#a46a39'];
 let state={},profiles=[],selected=null,draft=null,dirty=false,firingDirty=false,busy=false,page='control';
-let savingProfile=false,profileCreationId=null;
+let savingProfile=false,profileCreationId=null,profilesLoaded=false;
 let firings=[],selectedFirings=new Set(),details=[],detailID=null,loadProfileID=null,importType=null,token=sessionStorage.getItem('cjd-token')||'';
 let requestedUpdate=null,lastUpdateError=null;
 let editingSchedule=null;
@@ -600,6 +600,7 @@ function renderState(){
  }
  $('control-library').hidden=[1,2].includes(state.state)||!!completion||!!scheduled;
  $('control-curve').disabled=busy||!profiles.length;
+ $('control-empty-library').hidden=!profilesLoaded||profiles.length>0;
  syncCurvePicker();
  $('control-curve-help').textContent=profiles.length?'Elige una curva para revisar su programa antes de iniciar.':'Guarda una curva en Mis curvas para iniciar una cocción.';
  const actions=completion?['run']:scheduled?[]:
@@ -969,7 +970,7 @@ async function navigate(next){
  }
  if(page==='history'){await loadHistory();if(details.length)renderFiringPhotos();}
 }
-async function loadProfiles(){profiles=await api('profiles');lastMemoryKey='';renderCurveSelect();renderProfileList();}
+async function loadProfiles(){profiles=await api('profiles');profilesLoaded=true;lastMemoryKey='';renderCurveSelect();renderProfileList();}
 function renderProfileList(){
  const search=$('profile-search').value.toLocaleLowerCase();
  const filtered=profiles.filter(p=>(p.name+' '+p.notes).toLocaleLowerCase().includes(search));
