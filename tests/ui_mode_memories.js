@@ -376,6 +376,7 @@ async function runModeMemoryUITests(source) {
  $('profile-name').value='Nombre sin guardar';
  $('profile-notes').value='Descripción sin guardar';
  let editorPreviews=0;
+ const renderEditorPreview=previewCurve;
  previewCurve=()=>editorPreviews++;
  await navigate('control');
  renderState();
@@ -439,6 +440,20 @@ async function runModeMemoryUITests(source) {
  await receiveState({...physical,mqtt:{enabled:true,connected:false,subscribed:false}});
  check(!$('mqtt-connection').hidden&&$('mqtt-connection').textContent.includes('Desconectado'),
    'Si MQTT está habilitado, una desconexión sigue apareciendo');
+ const draftWithLastTemperature=curve(25,100,10);
+ draftWithLastTemperature[19].temperature=810;
+ const labels=Array.from({length:19},()=>({hidden:true}));
+ document.querySelectorAll=selector=>selector==='#segments [data-unprogrammed]'?labels:[];
+ formProfile=()=>({segments:draftWithLastTemperature});
+ renderEditorPreview();
+ check(labels[0].hidden&&!labels[18].hidden&&!$('editor-last-programmed').hidden
+    &&$('editor-last-programmed').textContent.includes('programado: 1'),
+   'Un último tramo de 0 min queda marcado como sin programar');
+ check(curveMetrics(draftWithLastTemperature).maximum===100,'La temperatura de una fila final sin tiempo queda fuera de las métricas');
+ draftWithLastTemperature[18].minutes=5;
+ renderEditorPreview();
+ check(labels[18].hidden&&$('editor-last-programmed').hidden&&curveMetrics(draftWithLastTemperature).maximum===810,
+   'Al dar tiempo al tramo 19, se incluye su temperatura en la gráfica y en las métricas');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  class URL {
   constructor(value){

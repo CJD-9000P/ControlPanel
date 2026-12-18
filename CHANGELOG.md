@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.90
+## 0.7.91
+
+- El editor identifica las filas finales sin duración y muestra el último tramo que se incluye en la gráfica.
+
+## 0.7.90 — referencia histórica, sustituida
 
 - Cuando la biblioteca del horno está vacía, Control del horno muestra cómo añadir una curva para habilitar el inicio de cocción.
 

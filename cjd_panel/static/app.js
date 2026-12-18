@@ -1031,7 +1031,7 @@ for(const [id,render] of [['profile-list',drawProfileCharts],['program-chart',re
  }).observe($(id));
 }
 async function editProfile(p,ident=null){if(savingProfile||dirty&&!await confirmAction('¿Cambiar de curva?','Los cambios sin guardar se perderán.'))return;selected=ident;profileCreationId=null;draft=structuredClone(p);dirty=false;$('curves-list-view').hidden=true;$('editor-view').hidden=false;$('editor-title').textContent=ident?'Editar curva':'Nueva curva';$('profile-name').value=p.name;$('profile-notes').value=p.notes||'';$('export-profile').disabled=!ident;
- $('segments').innerHTML=p.segments.slice(0,19).map((s,i)=>`<tr><td>${i+1}</td><td>${i===0?'<strong class="initial-pv" id="initial-pv">PV · —</strong>':`<span data-start="${i}"></span>`}</td><td><input type="number" min="0" max="32767" step="1" required value="${s.minutes}" data-minutes="${i}" aria-label="Duración del tramo ${i+1}"></td><td><input type="number" min="0" max="1200" step="1" required value="${p.segments[i+1].temperature}" data-temperature="${i+1}" aria-label="Temperatura final C${i+2}"></td></tr>`).join('');previewCurve();$('profile-name').focus();}
+ $('segments').innerHTML=p.segments.slice(0,19).map((s,i)=>`<tr><td>${i+1}</td><td>${i===0?'<strong class="initial-pv" id="initial-pv">PV · —</strong>':`<span data-start="${i}"></span>`}</td><td><input type="number" min="0" max="32767" step="1" required value="${s.minutes}" data-minutes="${i}" aria-label="Duración del tramo ${i+1}"><small class="unprogrammed-segment" data-unprogrammed="${i}" hidden>Sin programar</small></td><td><input type="number" min="0" max="1200" step="1" required value="${p.segments[i+1].temperature}" data-temperature="${i+1}" aria-label="Temperatura final C${i+2}"></td></tr>`).join('');previewCurve();$('profile-name').focus();}
 function formProfile(){
  const fallback=draft?.segments?.[0]?.temperature??0;
  const initial=state.active_firing?fallback:(confirmedPV()??fallback);
@@ -1045,6 +1045,12 @@ function previewCurve(){
  $('initial-pv').textContent=start.label;
  const preview=previewSegments(p.segments,start.temperature);
  const points=curvePoints(preview),programmedSteps=Math.max(0,points.length-1);
+ const last=$('editor-last-programmed');
+ last.hidden=programmedSteps===19;
+ last.textContent=programmedSteps
+  ?`Último tramo programado: ${programmedSteps}. Las filas posteriores con 0 min quedan fuera de la curva. Para incluir otra fila, dale una duración.`
+  :'Introduce una duración mayor que 0 en al menos un tramo.';
+ document.querySelectorAll('#segments [data-unprogrammed]').forEach((label,i)=>{label.hidden=i<programmedSteps;});
  for(let i=1;i<19;i++){
   const el=document.querySelector(`[data-start="${i}"]`);
   if(!el)continue;

@@ -530,3 +530,6 @@ footer > a {
 
 .oven-peer-controls {display:flex;align-items:center;gap:8px}
 .oven-peer-controls select {min-width:0;flex:1}
+
+.unprogrammed-segment {display:block;margin-top:3px;color:var(--muted)}
+.unprogrammed-segment[hidden] {display:none}
