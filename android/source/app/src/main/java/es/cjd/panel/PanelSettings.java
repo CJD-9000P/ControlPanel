@@ -18,7 +18,8 @@ import javax.crypto.spec.GCMParameterSpec;
 
 final class PanelSettings {
     private static final String KEY = "cjd-panel-password";
-    static final String DEFAULT_URL = "http://127.0.0.1:8081";
+    static final String DEFAULT_URL = "http://127.0.0.1:8080";
+    static final int PHYSICAL_PORT = 8080, SIMULATOR_PORT = 8090;
     enum Alert {
         MODBUS("Modbus desconectado o recuperado"),
         PANEL("Panel inaccesible durante dos minutos de cocción"),
@@ -137,7 +138,14 @@ final class PanelSettings {
     double deviation() { return Double.parseDouble(prefs.getString("deviation", "50")); }
 
     static String normalize(String raw) throws Exception {
+        return origin(parseAddress(raw));
+    }
+
+    static URI parseAddress(String raw) throws Exception {
         String input = raw.trim();
+        if (!input.contains("://") && !input.startsWith("[")
+                && input.chars().filter(character -> character == ':').count() > 1)
+            input = "[" + input + "]";
         URI uri = new URI(input.contains("://") ? input : "http://" + input);
         String path = uri.getPath();
         boolean compact = "/movil".equals(path) || "/movil/".equals(path)
@@ -147,9 +155,21 @@ final class PanelSettings {
                 || uri.getRawQuery() != null || uri.getRawFragment() != null
                 || !(compact || "".equals(path) || "/".equals(path))
                 || uri.getPort() == 0 || uri.getPort() > 65535) {
-            throw new IllegalArgumentException("Introduce la IP y el puerto del panel. Ejemplo: 192.168.1.10:8081.");
+            throw new IllegalArgumentException("Introduce la IP del servidor o una dirección del panel válida. Ejemplo: 192.168.1.10.");
         }
-        return origin(uri);
+        return uri;
+    }
+
+    static String standardAddress(URI uri, int port) throws Exception {
+        return origin(new URI(uri.getScheme(), null, uri.getHost(), port, null, null, null));
+    }
+
+    static String addressRole(String address) {
+        switch (URI.create(address).getPort()) {
+            case PHYSICAL_PORT: return "Horno físico";
+            case SIMULATOR_PORT: return "Simulador";
+            default: return "Panel";
+        }
     }
 
     private static String origin(URI uri) {

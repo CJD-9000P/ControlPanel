@@ -250,6 +250,9 @@ public final class PanelActivity extends Activity {
             }
             return;
         }
+        if (page != null) rememberTab(page.getUrl());
+        String currentTab = panelTab != null && panelTab.startsWith("history/") ? "history" : panelTab;
+        String destinationTab = route == null ? currentTab : route;
         Runnable change = () -> {
             settings = profile;
             settings.select(this);
@@ -259,7 +262,7 @@ public final class PanelActivity extends Activity {
                 page = null;
             }
             panelAddress = profile.url();
-            panelTab = route;
+            panelTab = destinationTab;
             androidSession = UUID.randomUUID().toString().replace("-", "");
             updateOvenLabel();
             loadPanel();
@@ -1062,8 +1065,8 @@ public final class PanelActivity extends Activity {
         form.setPadding(padding, 0, padding, padding);
         EditText name = field(form, "Nombre del horno", profile.configured() ? profile.name() : "", InputType.TYPE_CLASS_TEXT);
         EditText alias = field(form, "Alias para Actividad reciente", profile.alias(), InputType.TYPE_CLASS_TEXT);
-        EditText url = field(form, "Dirección del panel", profile.configured() ? profile.address() : "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        url.setHint("192.168.1.10:8081");
+        EditText url = field(form, "IP o dirección del panel", profile.configured() ? profile.address() : "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        url.setHint("192.168.1.10");
         EditText password = field(form, "Contraseña del panel", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         try {
             password.setText(profile.password());
@@ -1113,14 +1116,18 @@ public final class PanelActivity extends Activity {
         }
         AlertDialog dialog = settingsDialog.create();
         dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+        java.util.function.Consumer<String> save = address -> {
             try {
-                String address = PanelSettings.normalize(url.getText().toString());
+                String ovenName = name.getText().toString().trim();
+                if (ovenName.isEmpty()) {
+                    String suggested = PanelSettings.addressRole(address) + " · " + java.net.URI.create(address).getHost();
+                    ovenName = suggested.substring(0, Math.min(48, suggested.length()));
+                }
                 for (PanelSettings other : PanelSettings.profiles(this)) {
                     if (!other.id.equals(profile.id) && other.configured()) {
                         if (other.address().equals(address))
                             throw new IllegalArgumentException("Esta dirección ya está asignada al otro horno.");
-                        if (other.name().equalsIgnoreCase(name.getText().toString().trim()))
+                        if (other.name().equalsIgnoreCase(ovenName))
                             throw new IllegalArgumentException("Usa un nombre distinto para identificar cada horno.");
                     }
                 }
@@ -1136,7 +1143,7 @@ public final class PanelActivity extends Activity {
                 EnumMap<PanelSettings.Alert, Boolean> alerts = new EnumMap<>(PanelSettings.Alert.class);
                 checkboxes.forEach((alert, checkbox) -> alerts.put(alert, checkbox.isChecked()));
                 boolean aliasChanged = !profile.alias().equals(alias.getText().toString().trim());
-                profile.save(name.getText().toString().trim(), alias.getText().toString().trim(),
+                profile.save(ovenName, alias.getText().toString().trim(),
                         address, password.getText().toString(), maximum, difference, alerts);
                 profile.enroll(this);
                 if (profile.id.equals(settings.id)) {
@@ -1154,6 +1161,47 @@ public final class PanelActivity extends Activity {
             } catch (Exception error) {
                 validation.setText(error instanceof IllegalArgumentException && !(error instanceof NumberFormatException)
                         ? error.getMessage() : "Revisa la dirección y los dos umbrales de temperatura.");
+            }
+        };
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            try {
+                String raw = url.getText().toString();
+                java.net.URI input = PanelSettings.parseAddress(raw);
+                String address = PanelSettings.normalize(raw);
+                if (input.getPort() >= 0 || (profile.configured() && address.equals(profile.address()))) {
+                    save.accept(address);
+                    return;
+                }
+                String physical = PanelSettings.standardAddress(input, PanelSettings.PHYSICAL_PORT);
+                String simulator = PanelSettings.standardAddress(input, PanelSettings.SIMULATOR_PORT);
+                validation.setText("Buscando paneles en los puertos 8080 y 8090…");
+                view.setEnabled(false);
+                url.setEnabled(false);
+                panelProbe.execute(() -> {
+                    java.util.List<String> found = new java.util.ArrayList<>();
+                    for (String candidate : new String[]{physical, simulator}) {
+                        if (PanelHttp.panelReady(PanelSettings.serverUrl(candidate))) found.add(candidate);
+                    }
+                    if (found.isEmpty() && raw.contains("://")
+                            && PanelHttp.panelReady(PanelSettings.serverUrl(address))) found.add(address);
+                    runOnUiThread(() -> {
+                        if (!dialog.isShowing() || isFinishing() || isDestroyed()) return;
+                        view.setEnabled(true);
+                        url.setEnabled(true);
+                        if (found.isEmpty()) {
+                            validation.setText("No se encontró un panel en esa IP. Revisa la conexión o indica el puerto.");
+                            return;
+                        }
+                        validation.setText("");
+                        String[] labels = found.stream().map(candidate ->
+                                PanelSettings.addressRole(candidate) + " · " + candidate).toArray(String[]::new);
+                        new AlertDialog.Builder(this).setTitle("Elige el panel")
+                                .setItems(labels, (ignored, index) -> save.accept(found.get(index)))
+                                .setNegativeButton("Cancelar", null).show();
+                    });
+                });
+            } catch (Exception error) {
+                validation.setText("Introduce una IP o una dirección de panel válida.");
             }
         });
     }
