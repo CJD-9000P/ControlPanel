@@ -1,66 +1,58 @@
-# Selector de simulador y conexión Modbus USB
+# Horno físico, simulador y conexión Modbus USB
 
 ## Funcionamiento
 
-La cabecera recupera el aspecto de los indicadores de la tarjeta antigua: **MQTT · Conectado** y **MODBUS · Conectado**, con el mismo fondo verde translúcido, punto y bordes. MQTT y Modbus conservan estados independientes.
+En la cabecera web, el **selector de hornos** abre otro panel. El desplegable **Conexión** cambia el modo dentro del panel que ya tienes abierto. Solo aparece en instalaciones que permiten alternar entre el simulador y USB.
 
-El desplegable **Conexión**, junto a los indicadores, selecciona el transporte:
+| Instalación | Qué encontrarás |
+|---|---|
+| **Horno físico dedicado** | Trabaja siempre con el adaptador USB asignado al instalarlo. Si el CJD está apagado o el adaptador no está disponible, el panel espera en modo físico. |
+| **Simulador dedicado** | Tiene su propia URL, biblioteca, memorias simuladas e historial. Puedes pasar al horno físico desde el selector de hornos si está en el catálogo. |
+| **Panel con modos intercambiables** | Abre **Conexión** y elige **Simulador** o el adaptador. La elección se guarda en el servidor en `data/connection.json` y se conserva al reiniciar. Una instalación nueva de este tipo arranca en el simulador. |
 
-- **Simulador**: simulador incluido, sobre un PTY creado por la app.
-- **USB · /dev/ttyUSB1**: cliente Modbus RTU físico, por defecto `/dev/ttyUSB1`.
+El horno real muestra **MODBUS · Conectado** cuando el panel ha confirmado la comunicación con el CJD y sincronizado su estado y las cuatro memorias. Mientras espera o falla la lectura, muestra **Esperando conexión**, **Sin comunicación** o **Sin confirmar**, según el estado. El simulador operativo muestra **SIMULADOR · Activo**. El indicador MQTT aparece cuando MQTT está habilitado y refleja una conexión independiente.
 
-En una instalación nueva arranca con Simulador seleccionado. La elección confirmada se guarda en `data/connection.json` y se conserva al reiniciar. El desplegable refleja la selección del servidor, no una preferencia del navegador. Abrir un puerto no equivale a conexión válida: MODBUS solo se pone verde tras sincronizar estado, escala y las cuatro memorias.
+## Identificar y seleccionar el adaptador
 
-El cambio se ejecuta en el worker existente, cierra el adaptador anterior antes de crear el nuevo y limpia memorias, gráfica reciente y selección de inicio. No escribe RUN, STOP, PAUSE, RESUME ni curvas por cambiar la selección. Las órdenes que estaban en cola para el modo anterior se rechazan por generación; nunca se trasladan automáticamente al nuevo transporte.
+1. Activa el soporte [Modbus USB al instalar](../INSTALLACION.md). El modo físico dedicado lo activa automáticamente.
+2. En Linux, localiza la ruta del adaptador:
 
-Se rechaza el cambio mientras se observa una cocción funcionando o pausada, sin enviar STOP automáticamente. Las herramientas ficticias se ocultan y la API las rechaza en modo físico. La primera conexión a un CJD que ya funciona solo lee y registra el estado observado; no adapta C01 ni envía RUN. La hora de inicio anterior desconocida no se reconstruye.
+   ```sh
+   ls -l /dev/serial/by-id/ /dev/serial/by-path/
+   ls -l /dev/ttyUSB* /dev/ttyACM*
+   ```
+
+3. Para un horno dedicado, asigna preferentemente una ruta estable de `/dev/serial/by-id/` o `/dev/serial/by-path/`. Una ruta como `/dev/ttyUSB1` también es válida si corresponde al adaptador de ese equipo, pero su numeración puede cambiar.
+4. Si el panel permite cambiar de modo, elige el adaptador en **Conexión**. Puede aparecer como **USB 1** cuando se identifica por una ruta estable o como **ttyUSB1** si usa el nombre del dispositivo. Comprueba la ruta completa en la opción.
+
+Ejemplo de instalación dedicada. Sustituye la ruta por la que encontraste en tu equipo:
+
+```sh
+./instalar.sh --dedicated-mode physical --fixed-serial-port "/dev/serial/by-id/ADAPTADOR_DEL_HORNO"
+```
+
+El asistente de Fedora utiliza los mismos argumentos con `./instalar-fedora.sh`. Si tienes varios hornos, consulta [cómo instalar instancias y compartir el selector](USO_PYTHON.md#varios-hornos).
 
 ## Avisos al conectar el programador
 
-Con las dependencias serie instaladas y el simulador en reposo, el panel puede preguntar si quieres pasar a USB cuando el CJD‑9000P responde a una sonda de solo lectura. Usa el último puerto físico seleccionado o el puerto de la configuración Modbus. Para usar otro puerto, selecciónalo explícitamente en la cabecera web. La presencia del adaptador en Linux no confirma la respuesta del programador. El aviso se retira cuando se pierde la respuesta o se retira el adaptador. Si eliges **Mantener el simulador**, se espera a una pérdida y recuperación antes de volver a ofrecer el cambio.
+Los avisos de cambio de modo corresponden a instalaciones que permiten alternar entre USB y simulador:
 
-Si el panel empieza en USB o se acaba de seleccionar ese modo y no se confirma la comunicación en un minuto, pregunta si prefieres **Seguir esperando** o **Pasar al simulador**. El mensaje distingue adaptador ausente, puerto inaccesible y CJD sin una lectura confirmada. Si el programador empieza a responder, el aviso se cierra. Al elegir **Seguir esperando** no vuelve a aparecer durante ese intento de conexión inicial. Una desconexión posterior a una lectura confirmada se sigue indicando como pérdida de comunicación en modo físico.
+- Con el **simulador en reposo**, el panel puede ofrecer el cambio a USB cuando el CJD responde a una lectura de prueba. Si eliges **Mantener el simulador**, espera a que se pierda y se recupere la respuesta antes de ofrecerlo otra vez.
+- Al iniciar en **USB** sin confirmación durante aproximadamente un minuto, el panel puede ofrecer **Seguir esperando** o **Pasar al simulador**. El mensaje distingue entre adaptador ausente, puerto inaccesible y programador sin respuesta confirmada.
+- Si el CJD empieza a responder, el aviso de espera se retira. Si la comunicación vuelve durante la comprobación previa al cambio a simulador, el panel conserva el modo físico.
 
-Si se elige **Pasar al simulador** durante la espera de reconexión o de estabilización del USB, el panel espera una comprobación nueva. Si la comunicación se recupera, conserva el modo USB. Puedes cancelar el cambio pendiente eligiendo **Seguir esperando**.
-
-Los avisos aparecen en la web principal y en `/movil`. Durante una cocción, con una cocción programada o durante una actualización se aplaza el aviso de cambio. Las respuestas del diálogo únicamente seleccionan el origen de comunicación.
+Los paneles dedicados esperan o se mantienen en el modo que se les asignó. Si el programador ya tenía una cocción en marcha al conectar, se empieza a registrar desde la primera lectura confirmada.
 
 ## Parámetros y configuración
 
-Los valores proceden del comunicador recuperado: 9600 baudios, 8 bits, paridad N, 2 bits de parada, dirección Modbus 1, timeout de 2 s y estabilización/reconexión de 5 s. El cambio de puerto a `/dev/ttyUSB1` procede de la petición actual del usuario. No se interpreta literalmente `usbttty1`, que no es el nombre estándar Linux solicitado en contexto.
+Los valores de ejemplo son **9600 baudios, 8 bits, paridad N, 2 bits de parada y dirección Modbus 1**. La plantilla usa `/dev/ttyUSB1` como ruta inicial. Confirma los parámetros en el programador y la ruta en el servidor antes de usar esa configuración. [Plantilla Modbus](../modbus.example.json)
 
-Se puede copiar `modbus.example.json` a `.modbus.json` y ajustar los parámetros. `.modbus.json` está ignorado por Git y excluido del paquete; la plantilla no contiene secretos. También puede elegirse con `--modbus-config RUTA`. El puerto debe ser una ruta absoluta de `/dev/`; no se escanean dispositivos ni se elige uno por azar.
+El archivo privado `.modbus.json` permite ajustar los parámetros serie. También puedes indicar otro archivo con `--modbus-config RUTA`. Si la instalación tiene un adaptador fijo, su ruta tiene prioridad sobre la que figura en `.modbus.json`. El instalador prepara las dependencias serie en el entorno Python del panel. Para una instalación manual, usa [requirements-modbus.txt](../requirements-modbus.txt) en ese entorno.
 
-La versión exacta de la biblioteca utilizada antiguamente con el horno sigue **pendiente de comprobar**. Para este adaptador se fija una instalación nueva reproducible: PyModbus 3.11.4 y pyserial 3.5, probada contra el simulador por PTY. No se afirma que sea la versión histórica físicamente validada. Se reutilizan la detección de `device_id`/`slave`/`unit`, FC03/FC16, signed16, respaldo de lectura dinámica C9/CA + CC + CD/CE, y las validaciones/relecturas del worker del programa local.
+## Reconexión, escrituras e historial
 
-## Dependencias opcionales
+Mantén un solo maestro en el bus RS485. Antes de poner en servicio este panel con un horno real, detén cualquier otro comunicador que esté usando el mismo bus, aunque se ejecute en otro ordenador.
 
-```bash
-python3 -m pip install --require-hashes -r requirements-modbus.txt
-```
+El panel recupera la comunicación mediante lecturas. El cambio de modo y la reconexión no envían órdenes de inicio ni de parada. Si una escritura pierde su acuse, el panel intenta confirmar el resultado mediante relectura y evita repetirla automáticamente. Si no puede confirmarla, comprueba el estado antes de dar otra orden.
 
-En este entorno se instalaron las wheels verificadas en `.serial-deps/`, sin modificar Python del sistema. La carpeta está ignorada y no se distribuye. El modo simulador no necesita importar estas bibliotecas. Si faltan, el modo físico queda seleccionado pero offline y explica qué instalar; no vuelve silenciosamente al simulador.
-
-Referencias de biblioteca: [cliente serie PyModbus](https://pymodbus.readthedocs.io/en/v3.11.0/source/client.html) y [distribución fijada](https://pypi.org/project/pymodbus/3.11.4/). Las versiones son de dependencias; la versión del panel se deriva de `cjd_panel.__version__`.
-
-## Exclusión, reconexión y escrituras
-
-El worker es el único propietario del cliente serie. Hay bloqueo de dispositivo por ruta canónica entre instancias locales, exclusión PySerial y exclusión de nuevas aperturas con TIOCEXCL. Eso no impide que otro ordenador sea maestro del mismo bus RS485: el comunicador del ASUS debe permanecer detenido antes de utilizar este enlace físico.
-
-Se intenta conectar tanto si el USB estaba presente al arrancar como si aparece después. Ausencia, permisos, puerto ocupado o falta de respuesta quedan offline con error; se reintenta desde lecturas. Si se desconecta o cambia la identidad del dispositivo, se cierra el descriptor y se vuelve a abrir el puerto configurado. Se respeta la espera de estabilización sin dormir el worker.
-
-Las escrituras usan `retries=0`: no se reenvían automáticamente. Un ACK perdido permite relectura exacta para determinar el resultado; sin confirmación se informa de incertidumbre. No se abre un puerto desde una escritura ni se continúa escribiendo si hubo una reconexión durante la preparación. El worker mantiene el estado permitido, C01/PV, comparación de 40 registros y confirmación CAH que ya tenía la aplicación.
-
-## Historial y MQTT
-
-El esquema SQLite actual se toma de `store.SCHEMA_VERSION`. El esquema 4 añade el origen `simulator`/`physical` a cada sesión, con backup previo del esquema anterior. Los registros existentes se conservan como simulados, porque las entregas anteriores nunca abrían un puerto físico. El listado y detalle muestran ese origen; el outbox usa el origen guardado de cada cocción y la telemetría identifica el transporte actual.
-
-La selección del desplegable no modifica los temas MQTT ni sus credenciales. Las órdenes de HA siguen pasando por el mismo worker. Un reinicio interrumpe la sesión local anterior porque no se puede asegurar continuidad, pero no envía STOP ni RUN al CJD; si se observa una cocción física en marcha al reconectar, se registra desde la nueva observación.
-
-## Validación y alcance
-
-Las pruebas usan exclusivamente clientes intervenidos y puertos PTY del simulador creado por ellas. Cubren puerto ya presente, ausencia/reaparición, FC03/FC16 y ACK, exclusión, estabilización, ACK perdido sin repetición, respaldo de lectura dinámica, arranque ya funcionando sin escrituras, cambio serializado, bloqueo durante cocción y rechazo de órdenes del modo anterior.
-
-No se ha abierto `/dev/ttyUSB1` del horno ni se ha afirmado validación física/térmica. La instalación se deja en modo simulador; el usuario activa la conexión física al seleccionar USB. Si el adaptador no aparece dentro del LXC, debe revisarse su acceso/passthrough en la fase física, sin modificar el LXC Ubuntu ni el ASUS desde estas pruebas.
-
-Verificación de esta entrega: 77 pruebas Python superadas y comprobaciones V8 de historial e indicadores/selector con DOM simulado. Ninguna prueba abrió el puerto del horno. La revisión visual/táctil y la aceptación con el CJD real siguen pendientes.
+El historial conserva el origen de cada cocción, físico o simulado. Las memorias del simulador se guardan en la base del panel. Las memorias del horno físico se leen del CJD. [Solución de problemas](DIAGNOSTICO.md) · [Copias y recuperación](COPIAS_Y_RECUPERACION.md)

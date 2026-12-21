@@ -161,8 +161,8 @@ La entrega corregida se activó con copia previa de perfiles/historial y migraci
 
 IP (`host`), puerto (`port`), usuario (`username`) y contraseña (`password`) se leen exclusivamente de la configuración privada al activar MQTT; no se copian al código ni a la plantilla pública. `.gitignore` excluye `.mqtt.json`. El generador de paquetes excluye expresamente ese nombre aunque aparezca dentro de fuentes y distribuye `mqtt.example.json` como guía. La configuración ya existente no se sobrescribe. Para aplicar cambios de conexión hay que reiniciar el servicio; el código no recarga credenciales durante una cocción.
 
-## Origen físico seleccionable
+## Origen de la comunicación
 
-El desplegable Conexión permite seleccionar el adaptador físico descrito en `MODBUS_USB.md`. MQTT conserva temas, credenciales y el único worker. La telemetría/resultados publican el modo actual y el historial conserva el origen guardado de cada sesión; no etiqueta como simulados los datos físicos ni transforma sesiones antiguas en físicas. La generación del transporte impide que una orden encolada para el simulador actúe después sobre el puerto físico. Los indicadores MQTT/Modbus siguen siendo independientes.
+En un panel con modos intercambiables, **Conexión** permite elegir el adaptador o el simulador. Un panel dedicado conserva el origen asignado al instalarlo. Cada panel tiene su propia configuración MQTT. La telemetría identifica el modo actual y el historial conserva el origen de cada sesión. El indicador MQTT solo aparece si está habilitado y se muestra por separado de Modbus. [Conexión Modbus USB](MODBUS_USB.md)
 
 Cuando el panel confirma el término natural de una cocción, `state` publica `estado_texto: FINALIZADO` y `finalizado: true` hasta que se pulsa **OK**. El campo numérico `estado` conserva la lectura del controlador, 0 durante ese periodo. El historial publica el evento `FIN` con motivo `finalizado` para el fin natural y `parado` para una detención manual.

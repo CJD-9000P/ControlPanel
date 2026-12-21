@@ -1,12 +1,10 @@
-# Estado histórico y actual del diagnóstico
-
-Las secciones iniciales describen la entrega solo simulador. El adaptador USB seleccionable ya está implementado y probado con PTY: véase [MODBUS_USB.md](MODBUS_USB.md). Para diagnosticar una instalación actual, empieza en [Solución de problemas](DIAGNOSTICO.md). La validación física quedó pendiente en la entrega histórica descrita aquí.
-
 # Diagnóstico histórico de comunicación en el simulador
+
+Este documento conserva las pruebas y requisitos del prototipo anterior al soporte físico. Para diagnosticar la versión actual consulta [Solución de problemas](DIAGNOSTICO.md) o [Horno físico, simulador y conexión Modbus USB](MODBUS_USB.md).
 
 ## Alcance comprobado
 
-La versión del producto procede exclusivamente de `cjd_panel.__version__`. En esa entrega el transporte era `SimulatedRTU`: crea su propio PTY Linux y no enumera ni abre `/dev/ttyUSB*`, `/dev/ttyACM*` ni `/dev/serial/by-id/`. Tener el CJD conectado por USB antes de arrancar **no lo conecta con esta aplicación**. El indicador verde corresponde al RTU del simulador, tal como indica la interfaz. No se ha conectado ni enviado órdenes al horno real.
+La versión del producto procede exclusivamente de `cjd_panel.__version__`. En esa entrega el transporte era `SimulatedRTU`: crea su propio PTY Linux y no enumera ni abre `/dev/ttyUSB*`, `/dev/ttyACM*` ni `/dev/serial/by-id/`. En el prototipo, conectar el CJD por USB no habilitaba el control físico. El indicador verde correspondía al simulador. Los ensayos de esa entrega se realizaron sin un horno real.
 
 ## Casos revisados y corregidos en el simulador
 
@@ -31,7 +29,7 @@ La versión del producto procede exclusivamente de `cjd_panel.__version__`. En e
 
 La disponibilidad incluye `communication_status` (`connecting`, `online`, `offline`, `stale`), edad monotónica de última lectura y margen de antigüedad. Una muestra antigua puede conservarse para historial, pero no se presenta como PV/SV actual confirmada. El frontend limita las solicitudes de lectura a 12 segundos y las operaciones a 20; cancelar la espera HTTP no cancela una escritura ya iniciada ni autoriza repetirla.
 
-## Casos USB físicos pendientes de implementar y verificar
+## Requisitos para el adaptador físico en la fase inicial
 
 | Caso | Requisito para la fase física |
 |---|---|
@@ -47,6 +45,6 @@ La disponibilidad incluye `communication_status` (`connecting`, `online`, `offli
 | Ruido, CRC, respuesta tardía o de otro esclavo | Descartar tramas ajenas/inválidas, evitar respuestas antiguas y no repetir escrituras sin confirmación |
 | CJD ya funcionando al conectar | Leer estado/programa y registrar desde la primera observación; no asumir conocer el inicio anterior |
 
-Esta matriz no implica que esos casos físicos estén implementados ni probados. Antes de esa fase hay que confirmar la versión exacta del comunicador probado con el equipo real y reutilizar sus parámetros y verificaciones. El archivo local recuperado tiene cabecera histórica V7.3.0 y etiquetas históricas V7.2.0; no está confirmado como la última versión físicamente probada. La versión exacta de PyModbus física está pendiente de comprobar.
+Esta matriz recogía requisitos para la siguiente fase del proyecto. Las capacidades y pasos de la versión publicada se describen en la [guía Modbus USB](MODBUS_USB.md).
 
 Durante una desconexión pueden ocurrir cambios que no se observen: si el CJD para y reinicia entre dos lecturas, el protocolo de sondeo actual no permite reconstruirlo con certeza. No se inventan eventos, identidad del botón ni continuidad térmica. Las franjas de pausa históricas se basan en estados registrados y no demuestran qué ocurrió dentro de un hueco de comunicación.
