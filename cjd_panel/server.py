@@ -324,7 +324,10 @@ class Application:
     def handle(self, env):
         method, path = env["REQUEST_METHOD"], env.get("PATH_INFO", "/")
         request_host = urlsplit("//" + env.get("HTTP_HOST", "")).hostname
-        if self.host in ("127.0.0.1", "localhost") and request_host not in ("127.0.0.1", "localhost"):
+        # Only the dedicated PROXY listener sets this WSGI value, never an HTTP header.
+        proxy_peer = tailscale_address(env.get('cjd.tailscale_peer'))
+        if (self.host in ("127.0.0.1", "localhost")
+                and request_host not in ("127.0.0.1", "localhost") and not proxy_peer):
             return self.error(403, "Host no autorizado.")
         if method not in ("GET", "POST", "PUT", "DELETE"):
             return self.error(405, "Método no permitido.")
@@ -405,7 +408,7 @@ class Application:
             if view == ["web"]:
                 state["oven"] = self.oven_directory.panel_view(self.oven) if self.oven_directory else self.oven
                 state["oven_settings_allowed"] = settings_allowed and not self.oven_directory_failed
-                if self.local_oven_switch and request_host in ("localhost", "127.0.0.1") and not env.get('cjd.tailscale_peer'):
+                if self.local_oven_switch and request_host in ("localhost", "127.0.0.1") and not proxy_peer:
                     state["local_oven_switch"] = True
                 state["tailscale_client"] = bool(tailscale_address(env.get('cjd.tailscale_peer') or env.get('REMOTE_ADDR')))
             status, headers, body = self.json({**state, "version": __version__,

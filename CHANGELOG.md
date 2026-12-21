@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.93
+## 0.7.94
+
+- Permite que el panel HTTP escuche solo en localhost y conserve el acceso remoto por la entrada PROXY dedicada de Tailscale.
+
+## 0.7.93 — referencia histórica, sustituida
 
 - Con la navegación local habilitada, el selector conserva localhost al cambiar entre los paneles de un mismo equipo en los puertos 8080 y 8090.
 

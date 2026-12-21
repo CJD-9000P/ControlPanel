@@ -615,6 +615,16 @@ class PanelTest(unittest.TestCase):
         accesses = [event['message'] for event in self.store.events() if event['kind']=='android_access']
         self.assertEqual(accesses, ['Acceso desde la app Android.', 'Acceso desde la app Android · Marta · dodo-phone (100.72.33.44).'])
 
+    def test_loopback_panel_accepts_only_validated_proxy_for_remote_hosts(self):
+        headers = {'HTTP_HOST': '100.81.107.89:8080', 'REMOTE_ADDR': '127.0.0.1'}
+        self.app = Application(self.worker, self.store, token='clave')
+        for metadata in ({}, {'HTTP_X_FORWARDED_FOR': '100.72.33.44'},
+                         {'cjd.tailscale_peer': '192.168.1.7'}):
+            self.assertEqual(self.request('/healthz', headers={**headers, **metadata})['status'], 403)
+        validated = {**headers, 'cjd.tailscale_peer': '100.72.33.44'}
+        self.assertEqual(self.request('/healthz', headers=validated)['status'], 200)
+        self.assertEqual(self.request('state', headers=validated)['status'], 401)
+
     def test_browser_access_records_only_tailscale_sessions(self):
         path = 'access/browser'
         normal = {'REMOTE_ADDR': '127.0.0.1', 'HTTP_X_FORWARDED_FOR': '100.72.33.44'}
