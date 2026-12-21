@@ -5,7 +5,7 @@ La app funciona con el **CJD‑9000P**, un adaptador **RS485–USB** y el [servi
 ## Instalar y conectar
 
 1. Instala el [APK firmado más reciente](https://raw.githubusercontent.com/CJD-9000P/ControlPanel/refs/heads/codex/android-updates/android/latest.apk). El APK admite Android 8.0 o superior. Si Android lo pide, autoriza la instalación desde la aplicación que abrió el archivo.
-2. Lee el aviso de uso. En **⋮ → Ajustes**, introduce la IP y el puerto anunciados por el servidor, por ejemplo `192.168.1.50:8080`, y la contraseña del panel. La app añade `/movil` automáticamente.
+2. En **⋮ → Ajustes**, escribe solo la IP del servidor, por ejemplo `192.168.1.50`. Android busca los paneles en **8080** (horno físico) y **8090** (simulador). Elige el panel que quieras y escribe la contraseña, si está activada. Si usas otro puerto, indica la dirección completa, por ejemplo `192.168.1.50:8081`. También se admiten URLs HTTPS. La app añade `/movil` automáticamente.
 3. Comprueba que cargan **Mis curvas**, **Control del horno** y **Mis cocciones**. Si el móvil está en otra red, conecta primero el acceso privado entre el móvil y el Linux. Si accedes desde el navegador del móvil, recomendamos añadir `/movil` a la dirección, por ejemplo `http://192.168.1.50:8080/movil`.
 
 ## Avisos y archivos

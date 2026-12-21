@@ -343,7 +343,11 @@ $('oven-destination').onchange=event=>{
   toast('Espera a que termine la operación en el horno actual.');
   return;
  }
- location.assign(target);
+ const destination=ovenOrigin(target);
+ if(!destination)return;
+ const path=location.pathname.startsWith('/movil')?'/movil':'/';
+ const tab=['curves','history','control'].includes(page)?page:'control';
+ location.assign(destination+path+'#'+tab);
 };
 const ovenSettingsDialog=$('oven-settings-dialog');
 const ovenLinkPrefix='#enlazar-hornos?';
@@ -377,14 +381,117 @@ $('oven-settings-peer-remove').onclick=()=>{
  editingPeer=peerDraft.length?Math.min(editingPeer,peerDraft.length-1):-1;
  renderPeerEditor();
 };
+const ovenPorts=[['8080','Nombre del horno físico'],['8090','Nombre del simulador']];
+function groupOvenServers(entries){
+ const groups=new Map();
+ for(const entry of entries){
+  const origin=ovenOrigin(entry.url);
+  const url=origin&&new URL(origin);
+  const port=url?.port;
+  const standard=ovenPorts.some(([value])=>value===port);
+  const key=standard?url.protocol+'//'+url.hostname:entry.id;
+  if(!groups.has(key))groups.set(key,standard?{hostname:url.hostname,scheme:url.protocol,entries:{}}:{custom:entry});
+  if(standard)groups.get(key).entries[port]=entry;
+ }
+ return [...groups.values()];
+}
+function ovenHostAddress(raw,scheme){
+ const value=raw.trim();
+ if(!value||/[\s/@?#]/.test(value))return null;
+ const host=value.includes(':')&&!value.startsWith('[')?'['+value+']':value;
+ try{
+  const url=new URL(scheme+'//'+host);
+  return url.hostname&&!url.port?url.origin:null;
+ }catch(error){return null;}
+}
+function appendOvenServer(server){
+ const field=document.createElement('fieldset');
+ field.className='oven-settings-server';
+ const local=editingDirectory.id;
+ if(server.custom){
+  const {name,url,id}=server.custom;
+  field.innerHTML=`<legend>Panel con dirección personalizada</legend>
+   <label>Nombre del horno<input data-name maxlength="48" value="${escapeHTML(name)}" ${id===local?'required':''}></label>
+   <label>Dirección del panel<input data-address type="url" maxlength="512" value="${escapeHTML(url)}"></label>`;
+  field.querySelector('[data-name]').dataset.id=id;
+ }else{
+  field.dataset.scheme=server.scheme;
+  const own=Object.values(server.entries).some(entry=>entry.id===local);
+  field.innerHTML=`<legend>${own?'Este servidor':'Servidor enlazado'}</legend>
+   <label>IP de ${own?'este':'otro'} servidor<input data-host maxlength="253" value="${escapeHTML(server.hostname)}" placeholder="192.168.1.10"></label>
+   <div class="oven-server-panels">${ovenPorts.map(([port,label])=>{
+    const entry=server.entries[port];
+    return `<label>${label}<input data-port="${port}" data-id="${escapeHTML(entry?.id||'')}" maxlength="48"
+     value="${escapeHTML(entry?.name||'')}" ${entry?.id===local?'required':''}>
+     <small data-address-for="${port}"></small></label>`;
+   }).join('')}</div>`;
+  const host=field.querySelector('[data-host]');
+  const renderAddresses=()=>{
+   const base=ovenHostAddress(host.value,server.scheme);
+   for(const [port] of ovenPorts){
+    field.querySelector(`[data-address-for="${port}"]`).textContent=base?base+':'+port+'/':'';
+   }
+  };
+  host.addEventListener('input',renderAddresses);
+  renderAddresses();
+ }
+ if(!field.querySelector('input[required]')){
+  const remove=document.createElement('button');
+  remove.type='button';
+  remove.className='button secondary';
+  remove.textContent='Quitar enlace';
+  remove.addEventListener('click',()=>field.remove());
+  field.append(remove);
+ }
+ $('oven-settings-servers').append(field);
+}
+$('oven-settings-add-server').onclick=()=>{
+ appendOvenServer({scheme:'http:',hostname:'',entries:{}});
+ $('oven-settings-servers').lastElementChild.querySelector('[data-host]').focus();
+};
+$('oven-settings-add-address').onclick=()=>{
+ appendOvenServer({custom:{name:'',url:'',id:''}});
+ $('oven-settings-servers').lastElementChild.querySelector('[data-name]').focus();
+};
+function sharedOvenValues(){
+ const entries=[];
+ for(const field of $('oven-settings-servers').children){
+  const names=field.querySelectorAll('[data-port]');
+  if(names.length){
+   const base=ovenHostAddress(field.querySelector('[data-host]').value,field.dataset.scheme);
+   for(const input of names){
+    const name=input.value.trim();
+    if(!name)continue;
+    if(!base)throw Error('Introduce una IP o un nombre de servidor sin puerto.');
+    entries.push({name,url:base+':'+input.dataset.port+'/',id:input.dataset.id});
+   }
+  }else{
+   const input=field.querySelector('[data-name]');
+   const name=input.value.trim(),url=field.querySelector('[data-address]').value.trim();
+   if(name||url)entries.push({name,url,id:input.dataset.id});
+  }
+ }
+ const own=entries.find(entry=>entry.id===editingDirectory.id);
+ if(!own)throw Error('Introduce el nombre de este horno.');
+ const peers=entries.filter(entry=>entry!==own).map(peer=>({...peer,id:peer.id||Array.from(
+  crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('')}));
+ return {name:own.name,url:own.url,revision:editingDirectory.revision,peers};
+}
 function openOvenSettings(oven,message='',peerIndex=0){
- $('oven-settings-name').value=oven.name||'';
- editingDirectory=oven.shared?{revision:oven.revision}:null;
- $('oven-settings-own-address').hidden=!editingDirectory;
- $('oven-settings-own-url').value=oven.url||'';
- peerDraft=ovenPeers(oven).map(peer=>({...peer}));
- editingPeer=peerDraft.length?peerIndex:-1;
- renderPeerEditor();
+ editingDirectory=oven.shared?{revision:oven.revision,id:oven.id}:null;
+ $('oven-settings-directory').hidden=!editingDirectory;
+ $('oven-settings-legacy').hidden=!!editingDirectory;
+ if(editingDirectory){
+  $('oven-settings-servers').replaceChildren();
+  const local={id:oven.id,name:oven.name,url:oven.url};
+  const peers=ovenPeers(oven);
+  for(const server of groupOvenServers([local,...peers]))appendOvenServer(server);
+ }else{
+  $('oven-settings-name').value=oven.name||'';
+  peerDraft=ovenPeers(oven).map(peer=>({...peer}));
+  editingPeer=peerDraft.length?peerIndex:-1;
+  renderPeerEditor();
+ }
  const explanation=editingDirectory?(oven.available?'Los cambios se aplican a todos los paneles del catálogo.'
   :'La lista compartida está sin conexión. Puedes seguir usando los enlaces guardados.'):message;
  $('oven-settings-invitation').textContent=explanation;
@@ -433,14 +540,18 @@ $('oven-settings-form').onsubmit=async event=>{
  const save=$('oven-settings-save'),pair=$('oven-settings-pair'),cancel=$('oven-settings-cancel'),error=$('oven-settings-error');
  if(save.disabled)return;
  const pairRequested=!editingDirectory&&event.submitter===pair;
- const selected=currentPeerInputs();
- savePeerInputs();
- const values={name:$('oven-settings-name').value.trim(),peers:peerDraft.filter(peer=>peer.name||peer.url)};
- if(editingDirectory){
-  values.url=$('oven-settings-own-url').value.trim();
-  values.revision=editingDirectory.revision;
-  values.peers=values.peers.map(peer=>({...peer,id:peer.id||Array.from(
-   window.crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('')}));
+ const selected=pairRequested?currentPeerInputs():null;
+ let values;
+ try{
+  if(editingDirectory)values=sharedOvenValues();
+  else{
+   savePeerInputs();
+   values={name:$('oven-settings-name').value.trim(),peers:peerDraft.filter(peer=>peer.name||peer.url)};
+  }
+ }catch(failure){
+  error.textContent=failure.message;
+  error.hidden=false;
+  return;
  }
  let destination;
  if(pairRequested){

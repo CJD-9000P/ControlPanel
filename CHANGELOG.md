@@ -1,6 +1,12 @@
 # Cambios del producto
 
-## 0.7.91
+## 0.7.92
+
+- El catálogo compartido agrupa por IP los paneles con los puertos 8080 y 8090 y muestra sus direcciones completas.
+- El selector aparece después de Mis cocciones y conserva la pestaña al cambiar de horno.
+- El instalador propone 8090 para una nueva instancia del simulador.
+
+## 0.7.91 — referencia histórica, sustituida
 
 - El editor identifica las filas finales sin duración y muestra el último tramo que se incluye en la gráfica.
 

@@ -56,6 +56,8 @@ MQTT es opcional. El servidor guarda en SQLite el historial local y publica mens
 
 Cada horno tiene su propia instalación, base SQLite y URL. En ubicaciones distintas, configura una instalación en cada equipo y usa desde Android una URL que sea accesible en cada red.
 
+Los puertos habituales son **8080 para el horno físico** y **8090 para el simulador**. En el catálogo compartido, **Configurar hornos** agrupa ambos paneles por servidor. Escribe su IP una sola vez y asigna los nombres de los paneles disponibles. Se muestran las direcciones completas y se conservan las entradas con direcciones personalizadas.
+
 En un mismo ordenador, instala en **dos carpetas distintas** y elige puertos HTTP diferentes al ejecutar el instalador. Por ejemplo, conserva el panel existente en el puerto 8080 y configura el segundo en el 8081 con un identificador de servicio propio.
 
 ```sh
@@ -73,7 +75,7 @@ En Android, toca el nombre del horno para elegir un perfil o pulsar **Añadir ho
 
 ### Simulador con historial propio
 
-Instala el simulador como un panel dedicado en otra carpeta y puerto. El instalador propone la carpeta `cjd-control-panel-simulador`, el servicio `cjd-panel-simulador.service` y el puerto 8082. Elige un puerto libre y permite el acceso desde la red si vas a usar Android u otro equipo.
+Instala el simulador como un panel dedicado en otra carpeta y puerto. El instalador propone la carpeta `cjd-control-panel-simulador`, el servicio `cjd-panel-simulador.service` y el puerto 8090. Elige un puerto libre y permite el acceso desde la red si vas a usar Android u otro equipo.
 
 ```sh
 ./instalar.sh --dedicated-mode simulator

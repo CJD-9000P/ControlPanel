@@ -440,6 +440,39 @@ async function runModeMemoryUITests(source) {
  await receiveState({...physical,mqtt:{enabled:true,connected:false,subscribed:false}});
  check(!$('mqtt-connection').hidden&&$('mqtt-connection').textContent.includes('Desconectado'),
    'Si MQTT está habilitado, una desconexión sigue apareciendo');
+ const sharedEntries=[
+  {id:'a',name:'Horno casa',url:'http://192.168.1.50:8080/'},
+  {id:'b',name:'Simulador casa',url:'http://192.168.1.50:8090/'},
+  {id:'c',name:'Horno taller',url:'http://192.168.1.51:8080/'},
+  {id:'d',name:'Simulador taller',url:'http://192.168.1.51:8090/'},
+  {id:'e',name:'Personalizado',url:'https://horno.example/'}
+ ];
+ const servers=groupOvenServers(sharedEntries);
+ check(servers.length===3&&servers[0].hostname==='192.168.1.50'&&servers[0].entries[8090].id==='b'
+   &&servers[1].entries[8080].id==='c'&&servers[2].custom.id==='e','El catálogo agrupa por IP y respeta las direcciones personalizadas');
+ const oldDirectory=editingDirectory;
+ editingDirectory={id:'a',revision:'current'};
+ const field={
+  dataset:{scheme:'http:'},
+  querySelectorAll:()=>[{dataset:{id:'a',port:'8080'},value:'Horno casa'},
+                       {dataset:{id:'b',port:'8090'},value:'Simulador casa'}],
+  querySelector:()=>({value:'192.168.1.55'})
+ };
+ $('oven-settings-servers').children=[field];
+ const moved=sharedOvenValues();
+ check(moved.url==='http://192.168.1.55:8080/'&&moved.peers[0].url==='http://192.168.1.55:8090/'
+    &&moved.peers[0].id==='b'&&moved.revision==='current','Cambiar la IP modifica ambos enlaces y conserva sus identidades');
+ editingDirectory=oldDirectory;
+ page='curves';
+ const picker=$('oven-destination');
+ picker.value=sharedEntries[2].url;
+ picker.onchange({currentTarget:picker});
+ check(visited.at(-1)==='http://192.168.1.51:8080/#curves','Al cambiar de horno sigue abierta la pestaña Mis curvas');
+ page='history';location.pathname='/movil';
+ picker.value=sharedEntries[2].url;
+ picker.onchange({currentTarget:picker});
+ check(visited.at(-1)==='http://192.168.1.51:8080/movil#history','La vista móvil conserva su ruta y la pestaña de historial');
+ location.pathname='/';
  const draftWithLastTemperature=curve(25,100,10);
  draftWithLastTemperature[19].temperature=810;
  const labels=Array.from({length:19},()=>({hidden:true}));
@@ -460,6 +493,8 @@ async function runModeMemoryUITests(source) {
    const parts=/^(https?:)\/\/([^/?#]+)([^?#]*)(\?[^#]*)?(#.*)?$/.exec(value);
    if(!parts)throw Error('URL de prueba no válida');
    this.protocol=parts[1];this.origin=parts[1]+'//'+parts[2];
+   const port=parts[2].match(/:(\d+)$/);
+   this.port=port?.[1]||'';this.hostname=port?parts[2].slice(0,port.index):parts[2];
    this.pathname=parts[3]||'/';this.search=parts[4]||'';this.hash=parts[5]||'';
   }
  }

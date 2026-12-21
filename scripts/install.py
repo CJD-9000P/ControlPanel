@@ -143,7 +143,7 @@ def main():
                                  client_id=f'cjd-control-panel-{oven.instance}', device_id=f'cjd9000p-{oven.instance}')
             MQTTConfig(**mqtt_data)
     lan=yes('¿Permitir acceso desde otros equipos de la red?')
-    http_port=port('Puerto HTTP',original.port if (destination/'.panel.json').exists() else 8082 if oven.dedicated_mode == 'simulator' else 8081 if oven.instance else 8080)
+    http_port=port('Puerto HTTP',original.port if (destination/'.panel.json').exists() else 8090 if oven.dedicated_mode == 'simulator' else 8081 if oven.instance else 8080)
     auth=yes('¿Proteger el acceso web con contraseña?')
     record=None
     if auth:
