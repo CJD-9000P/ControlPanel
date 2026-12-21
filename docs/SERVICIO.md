@@ -62,7 +62,7 @@ La unidad mantiene los permisos del usuario; no ejecuta el panel como root ni a�
 
 Referencia: [loginctl y enable-linger](https://www.freedesktop.org/software/systemd/man/258/loginctl.html), que documenta el inicio del gestor de usuario al arrancar el sistema y su permanencia tras cerrar sesión. systemd se verificó en el Debian actual; Ubuntu/Fedora y otros gestores de inicio necesitan su propia validación.
 
-## Estado comprobado en este LXC
+## Comprobación histórica en el LXC de desarrollo
 
 La unidad está instalada en `/home/cjddev/.config/systemd/user/cjd-panel.service`, utilizando la carpeta data del proyecto. Tras ejecutar el usuario el comando de administrador, se verificaron `active`, `enabled` y `Linger=yes`. El servicio queda configurado para arrancar con Debian sin iniciar sesión. La API y el proceso único ya se comprobaron durante la instalación.
 

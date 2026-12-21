@@ -36,7 +36,7 @@
   </div>
   <p id="inactive-schedules" class="helper" hidden></p>
   <div id="connection-error" class="inline-error" hidden></div>
-<div id="control-library"><div class="curve-help-heading"><label id="control-curve-label" for="control-curve">Curva de la biblioteca</label><button type="button" class="button secondary curve-help-button" aria-label="Ayuda para seleccionar una curva" aria-controls="control-library-help" aria-expanded="false" data-curve-help>❓</button></div><select id="control-curve" aria-describedby="control-curve-help"><option value="">Selecciona una curva</option></select>
+<div id="control-library"><div class="curve-help-heading"><label id="control-curve-label" for="control-curve">Curva de la biblioteca</label><button type="button" class="button secondary curve-help-button" aria-label="Ayuda para seleccionar una curva" aria-controls="control-library-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true">i</span></button></div><select id="control-curve" aria-describedby="control-curve-help"><option value="">Selecciona una curva</option></select>
 <div id="desktop-curve-picker" class="desktop-curve-picker">
   <button id="desktop-curve-button" type="button" class="desktop-curve-button" aria-haspopup="listbox" aria-expanded="false" aria-controls="desktop-curve-options" aria-labelledby="control-curve-label desktop-curve-value" aria-describedby="control-curve-help" disabled>
     <span id="desktop-curve-value">Selecciona una curva</span><span aria-hidden="true">▴</span>
@@ -46,7 +46,7 @@
 <article id="program-card" class="card" data-empty="true">
 <div class="program-preview">
   <div class="program-info">
-    <div class="profile-heading"><div class="curve-help-heading"><h2 id="program-title">Programa del horno</h2><button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre el programa del horno" aria-controls="control-program-help" aria-expanded="false" data-curve-help>❓</button></div><div id="program-metrics" class="profile-metrics"></div></div>
+    <div class="profile-heading"><div class="curve-help-heading"><h2 id="program-title">Programa del horno</h2><button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre el programa del horno" aria-controls="control-program-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true">i</span></button></div><div id="program-metrics" class="profile-metrics"></div></div>
     <p id="program-summary" class="helper">Selecciona una curva para revisar su programa.</p>
     <div id="control-program-help" class="curve-help-content" hidden><p>La gráfica distingue los tramos recorridos, el avance y el programa pendiente. El avance se calcula con la temperatura objetivo en rampas y el contador de minutos en mesetas.</p><p>El tiempo real de la tabla cuenta las lecturas confirmadas durante la marcha y omite las pausas.</p></div>
     <p id="progress-method" class="warning-text" hidden>Sin comunicación. El avance está pendiente de confirmar.</p>
@@ -54,7 +54,7 @@
   </div>
   <div id="program-chart-panel">
     <div class="program-chart-help">
-      <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre la gráfica a pantalla completa" aria-controls="program-chart-help-text" aria-expanded="false" data-curve-help>❓</button>
+      <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre la gráfica a pantalla completa" aria-controls="program-chart-help-text" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true">i</span></button>
     </div>
     <div id="program-chart-help-text" class="curve-help-content" hidden>
       <p>Durante una cocción, toca o haz clic en la gráfica para verla a pantalla completa. Verás el estado del horno, el tramo actual y el total, y las temperaturas real (PV) y objetivo (SV) junto al punto de avance.</p>
@@ -74,7 +74,7 @@
       <div class="card-heading">
         <div class="curve-help-heading">
           <h2 id="memory-inventory-title">Memorias del programador</h2>
-          <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre las memorias" aria-controls="curve-memory-help" aria-expanded="false" data-curve-help>❓</button>
+          <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre las memorias" aria-controls="curve-memory-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true">i</span></button>
         </div>
       </div>
       <div id="curve-memory-help" class="curve-help-content" hidden>
@@ -86,7 +86,7 @@
     <div class="summary-strip section-actions">
       <div class="curve-help-heading">
         <strong id="profile-count">0 curvas guardadas</strong>
-        <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre la biblioteca de curvas" aria-controls="curve-library-help" aria-expanded="false" data-curve-help>❓</button>
+        <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre la biblioteca de curvas" aria-controls="curve-library-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true">i</span></button>
       </div>
       <div class="tool-buttons">
         <button id="import-profile" class="button secondary">↑ Importar curva</button>
@@ -118,7 +118,7 @@
       </div>
       <div class="curve-help-heading">
         <h2>Programa térmico</h2>
-        <button type="button" class="button secondary curve-help-button" aria-label="Ayuda para editar el programa térmico" aria-controls="curve-program-help" aria-expanded="false" data-curve-help>❓</button>
+        <button type="button" class="button secondary curve-help-button" aria-label="Ayuda para editar el programa térmico" aria-controls="curve-program-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true">i</span></button>
       </div>
       <div id="curve-program-help" class="curve-help-content" hidden>
         <p>Indica la duración y la temperatura final de cada tramo. La temperatura final de un tramo es la inicial del siguiente. Para mantener la temperatura, usa el mismo valor al inicio y al final.</p>
@@ -143,7 +143,7 @@
  <option value="name-asc">Nombre · A–Z</option><option value="name-desc">Nombre · Z–A</option>
  <option value="temperature-desc">Temperatura máxima · de mayor a menor</option><option value="temperature-asc">Temperatura máxima · de menor a mayor</option>
 </select></label>
-<div class="section-actions"><div class="curve-help-heading"><strong id="history-count"></strong><button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre las cocciones" aria-controls="history-list-help" aria-expanded="false" data-curve-help>❓</button></div><div class="tool-buttons"><button id="refresh-history" class="button secondary">↻ Actualizar</button><button id="import-firing" class="button accent" title="Importa un CSV del panel o del comunicador CJD">↑ Importar cocción</button></div></div>
+<div class="section-actions"><div class="curve-help-heading"><strong id="history-count"></strong><button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre las cocciones" aria-controls="history-list-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true">i</span></button></div><div class="tool-buttons"><button id="refresh-history" class="button secondary">↻ Actualizar</button><button id="import-firing" class="button accent" title="Importa un CSV del panel o del comunicador CJD">↑ Importar cocción</button></div></div>
 <div id="history-list-help" class="curve-help-content" hidden><p>Usa los filtros para localizar una cocción. Pulsa Ver detalle para examinarla o selecciona varias y pulsa Comparar gráficas. Importar cocción añade un CSV compatible al historial.</p></div><div id="history-loading" class="history-loading" role="status" hidden>
   <progress aria-label="Cargando cocciones"></progress><span>Cargando cocciones…</span>
 </div>
@@ -152,7 +152,7 @@
 <div id="firing-loading" class="history-loading firing-loading-overlay" role="status" hidden>
   <progress aria-label="Cargando datos de la cocción"></progress><span id="firing-loading-text"></span>
 </div>
-<article id="history-detail" class="card" hidden><div class="card-heading"><div><div class="curve-help-heading"><h2 id="history-title"></h2><button type="button" class="button secondary curve-help-button" aria-label="Ayuda para leer la gráfica y los tiempos" aria-controls="history-chart-help" aria-expanded="false" data-curve-help>❓</button></div><p id="history-subtitle"></p></div><div class="tool-buttons"><button id="repeat-firing" type="button" class="button secondary" hidden>↻ Repetir cocción</button><button id="export-firing" class="button secondary">↓ Exportar CSV</button></div></div><div id="history-chart-help" class="curve-help-content" hidden><p id="history-snapshot"></p><p id="history-statistics-help"></p><p>La desviación es positiva si la temperatura real supera la consigna. En las comparaciones, Δ indica la diferencia respecto a la primera cocción y la continuidad se expresa de 0 a 100 %.</p><p>El tiempo observado suma intervalos consecutivos de hasta cinco segundos en el mismo tramo y memoria. El mismo número de tramo puede corresponder a temperaturas distintas en programas diferentes.</p></div><div class="chart-options"><label class="check-label"><input type="checkbox" id="show-program" checked> Programa original</label><label class="check-label"><input type="checkbox" id="show-segments" checked> Marcar inicios de tramo</label><label class="check-label"><input type="checkbox" id="show-events" checked> Marcar eventos</label><label class="check-label"><input type="checkbox" id="show-sv" checked> Mostrar SV</label><label class="check-label"><input type="checkbox" id="show-deviation" checked> Desviación PV − SV</label></div><div id="history-legend" class="legend"></div><div id="history-chart" class="chart history-chart-open" role="button" tabindex="0" aria-label="Ampliar gráfica de temperatura"></div><section id="deviation-panel" hidden><h3>Desviación registrada PV − SV</h3><div id="deviation-legend" class="legend"></div><div id="deviation-chart" class="chart history-chart-open" role="button" tabindex="0" aria-label="Ampliar gráfica de desviación PV menos SV"></div></section><details id="history-marker-key"></details><p id="detail-update-status" class="helper" role="status"></p><form id="firing-form"><div class="curve-help-heading"><h3>Nombre y observaciones personales</h3><button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre las observaciones" aria-controls="history-notes-help" aria-expanded="false" data-curve-help>❓</button></div><div id="history-notes-help" class="curve-help-content" hidden><p>El nombre y las observaciones se guardan en el historial de esta cocción. Se conserva el programa con el que se hizo.</p></div><label for="firing-name">Nombre de esta cocción</label><input id="firing-name" required maxlength="120"><label for="firing-notes">Observaciones · material, técnica, incidencias y resultado</label><textarea id="firing-notes" rows="5" maxlength="4000"></textarea><div class="editor-actions"><button type="submit" class="button accent">Guardar nombre y observaciones</button><button id="delete-firing" type="button" class="button danger">Eliminar cocción</button></div></form><section id="firing-photos" hidden><h3>Fotos de las cocciones</h3><div id="firing-photo-list"></div><input id="firing-photo-file" type="file" accept="image/*" hidden></section><div id="history-statistics"></div><div id="history-segments" class="table-scroll"></div><h3>Cronología de eventos</h3><div id="history-events" class="events"></div></article></section>
+<article id="history-detail" class="card" hidden><div class="card-heading"><div><div class="curve-help-heading"><h2 id="history-title"></h2><button type="button" class="button secondary curve-help-button" aria-label="Ayuda para leer la gráfica y los tiempos" aria-controls="history-chart-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true">i</span></button></div><p id="history-subtitle"></p></div><div class="tool-buttons"><button id="repeat-firing" type="button" class="button secondary" hidden>↻ Repetir cocción</button><button id="export-firing" class="button secondary">↓ Exportar CSV</button></div></div><div id="history-chart-help" class="curve-help-content" hidden><p id="history-snapshot"></p><p id="history-statistics-help"></p><p>La desviación es positiva si la temperatura real supera la consigna. En las comparaciones, Δ indica la diferencia respecto a la primera cocción y la continuidad se expresa de 0 a 100 %.</p><p>El tiempo observado suma intervalos consecutivos de hasta cinco segundos en el mismo tramo y memoria. El mismo número de tramo puede corresponder a temperaturas distintas en programas diferentes.</p></div><div class="chart-options"><label class="check-label"><input type="checkbox" id="show-program" checked> Programa original</label><label class="check-label"><input type="checkbox" id="show-segments" checked> Marcar inicios de tramo</label><label class="check-label"><input type="checkbox" id="show-events" checked> Marcar eventos</label><label class="check-label"><input type="checkbox" id="show-sv" checked> Mostrar SV</label><label class="check-label"><input type="checkbox" id="show-deviation" checked> Desviación PV − SV</label></div><div id="history-legend" class="legend"></div><div id="history-chart" class="chart history-chart-open" role="button" tabindex="0" aria-label="Ampliar gráfica de temperatura"></div><section id="deviation-panel" hidden><h3>Desviación registrada PV − SV</h3><div id="deviation-legend" class="legend"></div><div id="deviation-chart" class="chart history-chart-open" role="button" tabindex="0" aria-label="Ampliar gráfica de desviación PV menos SV"></div></section><details id="history-marker-key"></details><p id="detail-update-status" class="helper" role="status"></p><form id="firing-form"><div class="curve-help-heading"><h3>Nombre y observaciones personales</h3><button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre las observaciones" aria-controls="history-notes-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true">i</span></button></div><div id="history-notes-help" class="curve-help-content" hidden><p>El nombre y las observaciones se guardan en el historial de esta cocción. Se conserva el programa con el que se hizo.</p></div><label for="firing-name">Nombre de esta cocción</label><input id="firing-name" required maxlength="120"><label for="firing-notes">Observaciones · material, técnica, incidencias y resultado</label><textarea id="firing-notes" rows="5" maxlength="4000"></textarea><div class="editor-actions"><button type="submit" class="button accent">Guardar nombre y observaciones</button><button id="delete-firing" type="button" class="button danger">Eliminar cocción</button></div></form><section id="firing-photos" hidden><h3>Fotos de las cocciones</h3><div id="firing-photo-list"></div><input id="firing-photo-file" type="file" accept="image/*" hidden></section><div id="history-statistics"></div><div id="history-segments" class="table-scroll"></div><h3>Cronología de eventos</h3><div id="history-events" class="events"></div></article></section>
 <div id="help-pages" hidden>
 <nav class="help-nav" aria-label="Guías de ayuda">
   <a href="#ayuda-curvas" data-page="ayuda-curvas">Mis curvas</a>
@@ -165,9 +165,9 @@
   <h2>Crear, editar o importar una curva</h2>
   <ol>
     <li>Pulsa <strong>Nueva curva</strong> o <strong>Editar</strong> en una curva guardada.</li>
-    <li>Escribe el nombre y, si quieres, una descripción. Indica la temperatura final y la duración en minutos de cada tramo. Para una meseta, usa la misma temperatura al principio y al final del tramo.</li>
+    <li>Escribe el nombre y, si quieres, una descripción. Indica la temperatura final y la duración en minutos de cada tramo. Para una meseta, usa la misma temperatura al principio y al final del tramo. Las filas finales de 0 minutos quedan fuera de la curva. Para incluir otra rampa, dale una duración.</li>
     <li>Revisa la gráfica, la temperatura máxima y la duración. C01 representa la temperatura inicial del horno en el momento de iniciar.</li>
-    <li>Pulsa <strong>Guardar curva</strong> para conservarla en la biblioteca.</li>
+    <li>Pulsa <strong>Guardar curva</strong> para conservarla en la biblioteca. Si coincide con una memoria, puedes limitar el cambio a la biblioteca o elegir si actualizas esa memoria.</li>
   </ol>
   <p>Con <strong>Importar curva</strong> puedes recuperar una curva desde un CSV. En el editor, <strong>Exportar CSV guardado</strong> descarga una copia de la curva guardada.</p>
   <h2>Buscar, copiar y cargar curvas</h2>
@@ -183,16 +183,18 @@
   <p>Usa esta pestaña para iniciar o programar una cocción, controlar su estado y seguir la temperatura y el avance.</p>
   <h2>Iniciar ahora o programar el inicio</h2>
   <ol>
-    <li>Selecciona una curva de la biblioteca y pulsa <strong>Iniciar</strong>. Si pulsas <strong>Iniciar</strong> con el desplegable vacío, puedes elegirla en una ventana. Si el programa ya está cargado, se usa su memoria. Si hace falta cargarla, se usa la memoria 4. La confirmación indica qué programa se sustituirá.</li>
+    <li>Selecciona una curva de la biblioteca y pulsa <strong>Iniciar</strong>. Si aún no has elegido una, <strong>Iniciar</strong> abre la lista de curvas. Si la biblioteca está vacía, guarda o importa una curva en <strong>Mis curvas</strong>. Si el programa ya está cargado, se usa su memoria. Si hace falta cargarla, se usa la memoria 4. La confirmación indica qué programa se sustituirá.</li>
     <li>Revisa la curva en la ventana de confirmación. Pulsa <strong>Iniciar ahora</strong> para comenzar. La temperatura inicial del primer tramo se ajusta a la lectura actual del sensor.</li>
-    <li>Si quieres dejarla preparada, pulsa <strong>Programar inicio</strong>, elige fecha y hora, pulsa <strong>Continuar</strong> y confirma. El panel mostrará <strong>INICIO PROGRAMADO</strong> en naranja y la hora prevista junto a <strong>Reanudar</strong>. Pulsa <strong>Gestionar programación</strong> para quitar ese inicio.</li>
+    <li>Si quieres dejarla preparada, pulsa <strong>Programar inicio</strong>, elige fecha y hora, pulsa <strong>Continuar</strong> y confirma. El panel mostrará <strong>INICIO PROGRAMADO</strong> en naranja y la hora prevista en el bloque superior. Usa <strong>Gestionar programación</strong> para conservarla, cancelarla o modificar la hora.</li>
   </ol>
   <h2>Seguir y controlar la cocción</h2>
   <ul>
     <li><strong>Temperatura real (PV)</strong> es la lectura actual del sensor. <strong>Consigna (SV)</strong> es la temperatura que el programador está intentando alcanzar en ese momento.</li>
     <li>Consulta el estado, el tramo actual, su tiempo y la gráfica. Puedes ocultar o volver a mostrar la gráfica del programa y la tabla de tramos. <strong>Actividad reciente</strong> recoge los cambios de estado y las órdenes observadas. Puedes ocultar y volver a mostrar el registro.</li>
     <li>Durante una cocción, pulsa <strong>Pausar</strong> para suspender el avance y <strong>Reanudar</strong> para continuar. Para terminarla, pulsa <strong>Parar</strong> y confirma.</li>
-    <li>Con <strong>Simulador</strong> en el selector <strong>Conexión</strong> puedes practicar. La cabecera muestra una línea roja y el selector resalta el modo. En modo físico, comprueba el indicador <strong>MODBUS</strong> para saber si el programador está conectado.</li>
+    <li>Pulsa la gráfica del programa durante una cocción para ampliarla. Verás PV, SV, el tramo actual, el tiempo real del tramo y el contador CJD (CCH).</li>
+    <li>Con el estado <strong>Finalizado</strong> se conserva el avance. Pulsa <strong>OK</strong> para volver a <strong>Parado</strong>.</li>
+    <li>Si tienes un simulador dedicado, búscalo en el selector de hornos. Las instalaciones que permiten cambiar de modo ofrecen <strong>Conexión</strong>. En modo físico, <strong>MODBUS</strong> refleja la comunicación con el programador.</li>
   </ul>
   <a href="#control" data-page="control">Abrir Control del horno</a>
 </section>
@@ -207,9 +209,12 @@
   </ol>
   <h2>Comparar y guardar resultados</h2>
   <ul>
-    <li>Marca entre dos y siete cocciones terminadas y pulsa <strong>Ver gráfica</strong> para compararlas. Usa <strong>Limpiar selección</strong> para empezar otra comparación.</li>
+    <li>Marca entre dos y siete cocciones terminadas y pulsa <strong>Comparar gráficas</strong>. Usa <strong>Limpiar selección</strong> para empezar otra comparación.</li>
     <li>Al abrir una sola cocción, puedes cambiar su nombre y dejar observaciones sobre el material, la técnica o el resultado. Pulsa <strong>Guardar nombre y observaciones</strong>.</li>
+    <li>Abre la gráfica a pantalla completa y arrastra el punto naranja sobre la curva para consultar las lecturas registradas. El tiempo real se calcula con el reloj del servidor. CCH se lee del programador.</li>
+    <li>Si la cocción cerrada conserva su programa, <strong>Repetir cocción</strong> te permite revisarlo e iniciar o programar una nueva.</li>
     <li>Usa <strong>Exportar CSV</strong> para descargar una cocción y <strong>Importar cocción</strong> para añadir al historial un CSV compatible.</li>
+    <li>Para conservar toda la biblioteca y el historial de este panel, abre <strong>Copia de seguridad</strong> en el pie de página y exporta SQLite.</li>
     <li>Pulsa <strong>Eliminar cocción</strong> para borrar la que estás viendo o <strong>Eliminar seleccionadas</strong> para borrar varias cocciones terminadas. El panel pide confirmación.</li>
   </ul>
   <a href="#history" data-page="history">Abrir Mis cocciones</a>

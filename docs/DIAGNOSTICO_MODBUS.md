@@ -1,12 +1,12 @@
 # Estado histórico y actual del diagnóstico
 
-Las secciones iniciales describen la entrega solo simulador. El adaptador USB seleccionable ya está implementado y probado con PTY: véase [MODBUS_USB.md](MODBUS_USB.md). La validación con el horno real sigue pendiente.
+Las secciones iniciales describen la entrega solo simulador. El adaptador USB seleccionable ya está implementado y probado con PTY: véase [MODBUS_USB.md](MODBUS_USB.md). Para diagnosticar una instalación actual, empieza en [Solución de problemas](DIAGNOSTICO.md). La validación física quedó pendiente en la entrega histórica descrita aquí.
 
-# Diagnóstico de comunicación Modbus y USB
+# Diagnóstico histórico de comunicación en el simulador
 
 ## Alcance comprobado
 
-La versión del producto procede exclusivamente de `cjd_panel.__version__`. El transporte actual es `SimulatedRTU`: crea su propio PTY Linux y no enumera ni abre `/dev/ttyUSB*`, `/dev/ttyACM*` ni `/dev/serial/by-id/`. Tener el CJD conectado por USB antes de arrancar **no lo conecta con esta aplicación**. El indicador verde corresponde al RTU del simulador, tal como indica la interfaz. No se ha conectado ni enviado órdenes al horno real.
+La versión del producto procede exclusivamente de `cjd_panel.__version__`. En esa entrega el transporte era `SimulatedRTU`: crea su propio PTY Linux y no enumera ni abre `/dev/ttyUSB*`, `/dev/ttyACM*` ni `/dev/serial/by-id/`. Tener el CJD conectado por USB antes de arrancar **no lo conecta con esta aplicación**. El indicador verde corresponde al RTU del simulador, tal como indica la interfaz. No se ha conectado ni enviado órdenes al horno real.
 
 ## Casos revisados y corregidos en el simulador
 

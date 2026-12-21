@@ -102,6 +102,8 @@ Resultados: `accepted` significa recibida/encolada; `succeeded` solo se publica 
 
 ## Home Assistant
 
+Para instalar MQTT Discovery y distinguir sus dispositivos de las tarjetas antiguas, consulta [Integración con Home Assistant](HOME_ASSISTANT.md).
+
 El puente publica discovery para un dispositivo **CJD local · simulador**, con identificador propio `cjd9000p_local`, sin reemplazar los identificadores de discovery antiguos. Usa los temas históricos pedidos para sus datos y órdenes. Incluye seis sensores y siete botones: Iniciar memoria 1/2/3/4, Pausar, Reanudar y Parar. Cada botón genera un identificador y una fecha nuevos mediante plantilla HA y no retiene órdenes. La disponibilidad de cada acción sigue el estado confirmado.
 
 La publicación se repite al reconectar el broker o recibir el nacimiento `homeassistant/status=online`. Las tarjetas/integraciones ya instaladas que utilicen el contrato histórico pueden consumir los mismos datos y acciones; no se han modificado archivos de HA. La biblioteca/historial de las antiguas integraciones personalizadas no se ha sustituido: el puente cubre telemetría, control, carga de memorias y flujo histórico compatible, pero no añade un servidor WebSocket `cjd9000p_history` ni convierte su base PostgreSQL en fuente local.
@@ -123,7 +125,7 @@ python3 scripts/check_mqtt.py --config .mqtt.json --exercise
 
 El ensayo usa SQLite temporal, un PTY y clientes de prueba con identificadores propios; publica acciones reales en los temas acordados. Se verificaron en el broker del usuario autenticación, suscripción, telemetría, RUN/PAUSE/RESUME/STOP, rechazo de duplicados y publicación de un cambio originado localmente. No se abrió un puerto físico ni se modificó la base de datos del usuario durante ese ensayo. La visualización y pulsación dentro de HA siguen pendientes de comprobar en su interfaz.
 
-## Activación en el entorno del usuario
+## Activación histórica en el entorno de pruebas
 
 Se guardó una copia SQLite consistente antes de sustituir la instancia local del panel. El arranque actualizado se verificó mediante `/api/state` en HTTP loopback: versión derivada vigente, RTU del simulador online y MQTT conectado con suscripciones confirmadas sobre los temas históricos. No se afirma una comprobación visual del navegador ni de la interfaz HA, ni una prueba del puerto físico. El servicio escribe su salida local en `data/panel.log`.
 

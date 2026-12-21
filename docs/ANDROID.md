@@ -16,6 +16,20 @@ El teléfono tiene que seguir teniendo acceso al panel para recibir sus cambios.
 
 ## Ayuda y actualizaciones
 
-**⋮ → Ayuda** resume los requisitos y la conexión. En **⋮ → Acerca de** puedes ver la versión y pulsar **Buscar actualización**. Si hay una nueva, la app descarga el APK de GitHub, verifica su integridad y firma y abre la confirmación de instalación de Android. Para autorizar la primera actualización desde la app puede ser necesario concederle permiso de instalación. La instalación sobre una versión firmada del mismo modo conserva la configuración.
+**⋮ → Ayuda** resume los requisitos y la conexión. En **⋮ → Acerca de** puedes consultar la versión. En **⋮ → Buscar actualización de Android** puedes buscar una nueva versión de la app. Si hay una nueva, la app descarga el APK de GitHub, verifica su integridad y firma y abre la confirmación de instalación de Android. Para autorizar la primera actualización desde la app puede ser necesario concederle permiso de instalación. La actualización con la misma firma conserva la configuración. Si Play Protect bloquea la instalación, detente y comprueba que descargaste el APK desde el enlace del proyecto.
 
 **Buscar actualización de Android** instala una versión de la app. **Actualizar panel web** consulta la versión que ofrece el servidor y usa las mismas condiciones que el navegador. Si se corta la conexión, puedes pulsar **Reintentar** y consultar la última lectura confirmada con su hora. Las alertas de temperatura abren **Control del horno** y las de final abren la cocción si el servidor dispone de su detalle.
+
+
+## Perfiles y solución de problemas
+
+Pulsa el nombre del horno para elegir o añadir un perfil. Cada perfil guarda su dirección, contraseña, alias y avisos. Si usas un catálogo compartido en la web, configura los perfiles de avisos desde la app.
+
+| Mensaje o síntoma | Comprobación |
+|---|---|
+| No se encontró un panel en esa IP | Verifica que el móvil llega al Linux y que el panel usa 8080 o 8090. Si usa otro puerto, escríbelo junto a la IP. |
+| La app carga el panel pero Modbus aparece desconectado | Comprueba el programador y el adaptador USB en el servidor. |
+| El móvil abre la web pero no llegan avisos | Revisa el permiso de notificaciones, el perfil elegido y si el evento correspondía a una cocción activa. |
+| Android dice que no hay actualización del panel web | Comprueba en el navegador la versión del servidor y su estado. El servidor necesita poder consultar GitHub. |
+
+[Direcciones y Tailscale](ACCESO_RED.md) · [Diagnóstico del panel](DIAGNOSTICO.md)

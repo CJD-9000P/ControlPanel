@@ -1,0 +1,53 @@
+# Guía práctica del CJD‑9000P y CJD Control Panel
+
+Esta guía explica cómo leer una curva y seguir una cocción. Los parámetros físicos del programador, el cableado y la configuración del adaptador se consultan en los manuales del equipo y en la [guía Modbus USB](MODBUS_USB.md).
+
+## Qué significa cada dato
+
+| Término | Qué ves en el panel |
+|---|---|
+| **PV** | Temperatura medida por el sensor del horno. Es una lectura del programador. |
+| **SV** | Consigna actual. Es la temperatura que el programador intenta alcanzar en ese momento y puede cambiar durante una rampa. |
+| **C01** | Temperatura inicial del programa. Al iniciar desde el panel, se adapta a la PV. Si todavía no hay lectura para la vista previa, se muestran 25 °C de referencia. |
+| **CCH** | Contador de minutos del tramo leído del programador. A pantalla completa puedes comparar esa lectura con el tiempo observado por el servidor. |
+| **Rampa** | Tramo donde cambian las temperaturas inicial y final. Puede ser de subida o bajada. |
+| **Meseta** | Tramo que mantiene la temperatura. La inicial y la final son iguales y su duración es positiva. |
+| **Tramo** | Una transición entre dos temperaturas. Hay hasta 19 transiciones entre los 20 puntos C01 a C20. Una fila final de 0 minutos queda fuera del programa. |
+
+## 1. Preparar una curva
+
+Abre **Mis curvas → Nueva curva**. Escribe su nombre y el tiempo y temperatura final de cada tramo. La temperatura final de un tramo se convierte en la inicial del siguiente. La gráfica responde a los cambios. **Guardar curva** añade la curva a la biblioteca del panel.
+
+El CJD tiene cuatro memorias. Puedes revisar su contenido, copiar una curva del programador a la biblioteca o cargar una curva de la biblioteca en una memoria concreta. Si editas una curva vinculada, el panel permite guardar solo en la biblioteca o gestionar la actualización de la memoria por separado.
+
+![Biblioteca y memorias en Mis curvas con un perfil ficticio](capturas/curvas.png)
+
+## 2. Iniciar y seguir una cocción
+
+En **Control del horno**, elige una curva, revisa su gráfica y pulsa **Iniciar**. Si ya está cargada en una memoria se reutiliza esa posición. En caso contrario, el panel avisa en la confirmación de que usará la memoria 4. Puedes iniciar ahora o programar una hora. **Gestionar programación** permite conservar, modificar o cancelar un inicio pendiente.
+
+Durante la cocción observa PV, SV y el tramo actual. Pulsa la gráfica para ampliarla y comparar el tiempo observado con CCH. La gráfica del programa representa el avance de la consigna y el contador en mesetas. Para examinar el comportamiento del sensor, consulta **Lecturas en tiempo real** o el historial. Al reconocer el fin se muestra **Finalizado** y el avance se mantiene visible hasta pulsar **OK**.
+
+![Control del horno con gráfico y tramos de una simulación finalizada](capturas/control.png)
+
+## 3. Revisar lo que ocurrió
+
+En **Mis cocciones**, pulsa **Ver detalle** o selecciona varias cocciones terminadas para **Comparar gráficas**. A pantalla completa puedes recorrer las lecturas con el punto naranja. Las marcas T indican el inicio observado de los tramos. La opción de repetir aparece para una cocción cerrada cuyo programa se conservó. Añade notas o una foto para recordar cómo salió cada lote.
+
+Para ver cómo se guarda la información y cómo recuperarla, consulta [Copias y recuperación](COPIAS_Y_RECUPERACION.md).
+
+![Detalle de una cocción simulada en el historial](capturas/cocciones.png)
+
+Las capturas corresponden al CJD Control Panel **0.7.95** y se hicieron en un simulador aislado con datos ficticios.
+
+## Buscar un parámetro en el manual
+
+El protocolo llama **AL4** al rango de la función de preparación **rdY**. Si observas una espera al comienzo de un tramo, revisa por separado la consigna, la temperatura real y si avanza CCH. La gráfica por sí sola no identifica qué ajuste causó la espera.
+
+El protocolo lista **run** como un ajuste del programador. **C4H** es un registro de órdenes independiente para iniciar, parar, pausar o reanudar. Las instrucciones de escritura de C4H no describen cómo interpretar los dígitos de **run**. Consulta el manual de la revisión de tu equipo antes de cambiar parámetros del programador.
+
+## Fuentes
+
+- [Manual de comunicación RS485 del CJD‑9000P](../fuentes_referencia/Manual%20comunicacion%20RS485%20CJD_9000_P.pdf)
+- [Protocolo RS485 completo](../fuentes_referencia/RS485%20communication%20protocol_completo.pdf)
+- [Manual histórico para artesanos basado en Home Assistant](../ui_reference/CJD9000P_Manual_de_usuario_para_artesanos.pdf)

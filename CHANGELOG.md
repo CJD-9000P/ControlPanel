@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.94
+## 0.7.95
+
+- Sustituye el emoji de ayuda por un icono de información acorde con el panel.
+- Actualiza la ayuda de las tres pestañas y amplía la documentación de instalación, diagnóstico y mantenimiento.
+
+## 0.7.94 — referencia histórica, sustituida
 
 - Permite que el panel HTTP escuche solo en localhost y conserve el acceso remoto por la entrada PROXY dedicada de Tailscale.
 

@@ -27,4 +27,6 @@ id -nG
 
 El servicio debe estar habilitado/activo y Linger debe ser yes. Si aceptaste permisos USB, `dialout` debe figurar entre tus grupos. Verifica el panel en simulador, luego MQTT si lo necesitas. La conexión y aceptación física del horno se realizarán en una fase separada.
 
-Alcance preparado: Fedora convencional con DNF y systemd, Python >=3.11. La versión y arquitectura exactas del Fedora final están pendientes de comprobar. Fedora Atomic/Silverblue se rechaza expresamente porque requiere otro procedimiento. Se han ejecutado pruebas de detección, comandos DNF simulados, permisos y firewall simulados, y regresiones en Debian; no se ha ejecutado una instalación nativa Fedora ni un reinicio de ese equipo.
+Alcance: Fedora convencional con DNF y systemd, Python 3.11 o posterior. Se ha comprobado el funcionamiento de los servicios del horno y el simulador en Fedora. Las pruebas automatizadas simulan las operaciones DNF, los permisos y el cortafuegos. La instalación desde cero y el reinicio como parte de una prueba integral del asistente quedan pendientes de comprobar. Fedora Atomic/Silverblue requiere otro procedimiento.
+
+Para configurar dos paneles o comprobar el acceso por localhost y Tailscale, consulta [Acceso por red](ACCESO_RED.md).

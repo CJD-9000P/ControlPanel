@@ -4,7 +4,7 @@
 
 Para el horno real necesitas el **programador CJD‑9000P**, un **convertidor RS485–USB** y un **equipo Linux junto al programador**. Instala el servidor en ese equipo y conecta allí el adaptador. El simulador permite hacer una primera prueba sin equipo físico.
 
-Si solo vas a usar el navegador en el propio Linux, basta el acceso local. Si vas a usar otro navegador o Android, elige acceso por red y contraseña. El equipo remoto debe poder llegar al Linux. En la app Android, introduce la IP y el puerto del panel en **Ajustes**. La app añade `/movil` automáticamente. Si accedes desde el navegador del móvil, recomendamos añadir `/movil` a la dirección para abrir la vista compacta. [Uso de Python](docs/USO_PYTHON.md) · [Instalación en Android](docs/ANDROID.md)
+Si solo vas a usar el navegador en el propio Linux, basta el acceso local. El puerto habitual del panel físico es **8080**. El simulador dedicado usa **8090** por defecto. Para entrar desde otro dispositivo, usa una dirección accesible por LAN o Tailscale. En Android puedes escribir solo la IP para buscar ambos puertos. Si accedes desde el navegador del móvil, añade `/movil`. [Acceso por red](docs/ACCESO_RED.md) · [Android](docs/ANDROID.md)
 
 ## Asistente de instalación
 
@@ -18,7 +18,7 @@ En Fedora utiliza `./instalar-fedora.sh` y sigue la [guía específica](docs/FED
 
 El asistente pregunta carpeta de destino, activación de MQTT (IP/nombre, puerto, usuario, contraseña y TLS), acceso local o desde la red, puerto HTTP, contraseña web opcional, soporte Modbus USB y servicio con arranque automático. Muestra las opciones para confirmar antes de instalar. No muestra ni pasa contraseñas en argumentos de procesos. Puedes conservar las credenciales existentes al actualizar.
 
-Requiere Linux y Python 3.11 o posterior. Si faltan Python, SQLite, SSL o venv, el lanzador ofrece instalar paquetes mediante apt en Debian/Ubuntu o dnf en Fedora, usando sudo solo para los paquetes del sistema. La instalación de la aplicación y su servicio se realizan con el usuario normal. Estas rutas de paquetes están preparadas; la prueba integral se ha realizado en Debian 13.7 x86_64, Python 3.13.5. Ubuntu y Fedora quedan pendientes de comprobar en sus propios sistemas.
+Requiere Linux y Python 3.11 o posterior. Si faltan Python, SQLite, SSL o venv, el lanzador ofrece instalar paquetes mediante apt en Debian/Ubuntu o dnf en Fedora, usando sudo solo para los paquetes del sistema. La instalación de la aplicación y su servicio se realizan con el usuario normal. El proyecto se ejecuta en Debian y Fedora. El instalador específico de Fedora tiene su propia guía. La instalación integral del asistente en Ubuntu sigue pendiente de comprobar.
 
 El servidor HTTP y SQLite están incluidos en Python: no necesitan Apache, nginx, PostgreSQL ni un servicio de base de datos. Se crea `.venv` aislado. Solo se descargan las dependencias opcionales elegidas, con versiones y hashes fijados en los requisitos y `installer-wheels.json`. pip es herramienta de instalación; no es necesario para ejecutar el modo básico.
 
@@ -75,24 +75,6 @@ Con el servicio de usuario instalado, **Actualizar programa** aparece en la barr
 
 Al confirmar, el servicio descarga el código publicado, vuelve a comprobar el estado del programador y guarda una copia de SQLite en el directorio de datos. Después reinicia el panel y comprueba la versión instalada. Si la versión requiere cambiar dependencias o el panel se ejecuta manualmente, usa el instalador de terminal. Los errores de aplicación se registran en `journalctl --user -u cjd-panel-update.service`.
 
-### Identificar el dispositivo Android detrás de Tailscale Serve
+## Comprobar el acceso y resolver fallos
 
-Si Tailscale Serve reenvía TCP hacia el panel, activa una entrada dedicada configurando
-`"tailscale_proxy_port": 8082` en el archivo privado `.panel.json` y reinicia el servicio.
-Esa entrada escucha solo en `127.0.0.1` y exige PROXY v2. El puerto HTTP normal sigue disponible.
-Para probarla desde la tailnet, ejecuta en el servidor:
-
-```sh
-sudo tailscale serve --bg --tcp=8082 --proxy-protocol=2 tcp://127.0.0.1:8082
-```
-
-Abre la app Android con la URL temporal del panel en el puerto `8082`. En **Actividad
-reciente** debe aparecer el nombre del nodo y su IP de Tailscale, o solo la IP si
-`tailscale whois` no puede resolver el nombre. La dirección reenviada se usa para ese registro.
-Tras probarlo, puedes conservar la URL de Android usando como puerto externo el que ya tenías
-y como destino la entrada PROXY local. Activa PROXY únicamente al reenviar a ese destino.
-Para deshacer la prueba, deshabilita el reenvío temporal:
-
-```sh
-sudo tailscale serve --tcp=8082 off
-```
+Si el panel abre en el servidor pero falla desde otro dispositivo, consulta [Acceso por red local y Tailscale](docs/ACCESO_RED.md). Incluye el caso de publicar el 8080 por Tailscale y mantener el puerto PROXY interno aparte. Si el panel abre y el horno aparece sin comunicación, consulta [Solución de problemas](docs/DIAGNOSTICO.md).
