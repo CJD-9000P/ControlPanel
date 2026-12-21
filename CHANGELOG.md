@@ -1,6 +1,11 @@
 # Cambios del producto
 
-## 0.7.96
+## 0.7.97
+
+- El icono de ayuda usa un aro verde grueso y una i verde sobre fondo oscuro.
+- El selector de curvas de Control del horno usa un fondo verde oscuro y resalta con un verde más luminoso la opción bajo el puntero o el foco.
+
+## 0.7.96 — referencia histórica, sustituida
 
 - Usa un disco verde sólido con una i oscura e inclinada para los botones de ayuda.
 
