@@ -334,6 +334,19 @@ function renderOven(oven,settingsAllowed){
  picker.replaceChildren(new Option(name||'Este panel',''),...peers.map(peer=>new Option(peer.name,peer.url)),
   ...(editable?[new Option('Configurar hornos…',configureOvensOption)]:[]));
 }
+function ovenSwitchOrigin(target){
+ const origin=ovenOrigin(target);
+ if(!origin||!state.local_oven_switch||!state.oven?.shared)return origin;
+ const browser=new URL(location.origin);
+ if(browser.protocol!=='http:'||!['localhost','127.0.0.1'].includes(browser.hostname))return origin;
+ const currentOrigin=ovenOrigin(state.oven.url);
+ if(!currentOrigin)return origin;
+ const current=new URL(currentOrigin),destination=new URL(origin);
+ const otherPort=browser.port==='8080'?'8090':browser.port==='8090'?'8080':'';
+ if(otherPort&&current.port===browser.port&&destination.port===otherPort
+    &&current.hostname===destination.hostname&&current.protocol===destination.protocol)return browser.protocol+'//'+browser.hostname+':'+otherPort;
+ return origin;
+}
 $('oven-destination').onchange=event=>{
  const picker=event.currentTarget,target=picker.value;
  picker.value='';
@@ -343,7 +356,7 @@ $('oven-destination').onchange=event=>{
   toast('Espera a que termine la operación en el horno actual.');
   return;
  }
- const destination=ovenOrigin(target);
+ const destination=ovenSwitchOrigin(target);
  if(!destination)return;
  const path=location.pathname.startsWith('/movil')?'/movil':'/';
  const tab=['curves','history','control'].includes(page)?page:'control';

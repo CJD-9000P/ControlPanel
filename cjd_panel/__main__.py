@@ -119,7 +119,8 @@ def main():
                 bridge = MQTTBridge(worker, store, mqtt_config, args.data_dir/'mqtt-commands.sqlite3')
             try:
                 app = Application(worker, store, token, args.host, bridge, auth_record, updater,
-                                  oven_name=settings.oven_name, peer_name=settings.peer_name, peer_url=settings.peer_url)
+                                  oven_name=settings.oven_name, peer_name=settings.peer_name, peer_url=settings.peer_url,
+                                  local_oven_switch=os.environ.get('CJD_LOCAL_OVEN_SWITCH') == '1')
                 server = serve(app, args.host, args.port)
             except OSError as exc:
                 parser.exit(1, f"No se puede abrir el servidor local: {exc}\n")

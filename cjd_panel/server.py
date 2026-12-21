@@ -143,10 +143,11 @@ def tailscale_peer_name(address):
 
 class Application:
     def __init__(self, worker, store, token=None, host="127.0.0.1", mqtt_bridge=None, password_record=None, updater=None,
-                 *, oven_name="", peer_name="", peer_url=""):
+                 *, oven_name="", peer_name="", peer_url="", local_oven_switch=False):
         self.worker, self.store, self.token, self.host = worker, store, token, host
         self.mqtt_bridge = mqtt_bridge
         self.updater = updater
+        self.local_oven_switch = local_oven_switch
         self.oven = self.validate_oven_settings(
             {"name": oven_name, "peer_name": peer_name, "peer_url": peer_url})
         self.oven_settings_file = store.path.parent / "oven-settings.json" if store is not None else None
@@ -404,6 +405,8 @@ class Application:
             if view == ["web"]:
                 state["oven"] = self.oven_directory.panel_view(self.oven) if self.oven_directory else self.oven
                 state["oven_settings_allowed"] = settings_allowed and not self.oven_directory_failed
+                if self.local_oven_switch and request_host in ("localhost", "127.0.0.1") and not env.get('cjd.tailscale_peer'):
+                    state["local_oven_switch"] = True
                 state["tailscale_client"] = bool(tailscale_address(env.get('cjd.tailscale_peer') or env.get('REMOTE_ADDR')))
             status, headers, body = self.json({**state, "version": __version__,
                 "update": self.updater.snapshot(state) if updates_allowed and not compact else {},

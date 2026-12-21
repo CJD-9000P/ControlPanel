@@ -58,6 +58,8 @@ Cada horno tiene su propia instalación, base SQLite y URL. En ubicaciones disti
 
 Los puertos habituales son **8080 para el horno físico** y **8090 para el simulador**. En el catálogo compartido, **Configurar hornos** agrupa ambos paneles por servidor. Escribe su IP una sola vez y asigna los nombres de los paneles disponibles. Se muestran las direcciones completas y se conservan las entradas con direcciones personalizadas.
 
+Si ambos paneles ya son accesibles desde el navegador del servidor en `localhost:8080` y `localhost:8090`, puedes habilitar el cambio local con la variable `CJD_LOCAL_OVEN_SWITCH=1` en los dos servicios. En el catálogo, sus dos direcciones deben tener el mismo nombre de servidor o IP y usar los puertos 8080 y 8090. Los enlaces a otros equipos y los accesos remotos mantienen las direcciones del catálogo.
+
 En un mismo ordenador, instala en **dos carpetas distintas** y elige puertos HTTP diferentes al ejecutar el instalador. Por ejemplo, conserva el panel existente en el puerto 8080 y configura el segundo en el 8081 con un identificador de servicio propio.
 
 ```sh

@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.92
+## 0.7.93
+
+- Con la navegación local habilitada, el selector conserva localhost al cambiar entre los paneles de un mismo equipo en los puertos 8080 y 8090.
+
+## 0.7.92 — referencia histórica, sustituida
 
 - El catálogo compartido agrupa por IP los paneles con los puertos 8080 y 8090 y muestra sus direcciones completas.
 - El selector aparece después de Mis cocciones y conserva la pestaña al cambiar de horno.

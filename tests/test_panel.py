@@ -81,6 +81,18 @@ class PanelTest(unittest.TestCase):
         for key in ('online', 'pv', 'sv', 'memories', 'completed_memory', 'active_firing', 'mqtt'):
             self.assertEqual(compact['json'][key], normal[key], key)
 
+    def test_local_oven_switch_is_advertised_only_on_enabled_local_web_access(self):
+        web = {'QUERY_STRING': 'view=web'}
+        self.assertNotIn('local_oven_switch', self.request('state', headers=web)['json'])
+        self.app = Application(self.worker, self.store, host="0.0.0.0", local_oven_switch=True)
+        for host in ('localhost:8080', '127.0.0.1:8080'):
+            self.assertTrue(self.request('state', headers={**web, 'HTTP_HOST': host})['json']['local_oven_switch'])
+        remote = self.request('state', headers={**web, 'HTTP_HOST': '100.81.107.89:8080'})['json']
+        self.assertNotIn('local_oven_switch', remote)
+        proxy = self.request('state', headers={**web, 'HTTP_HOST': 'localhost:8080',
+                                               'cjd.tailscale_peer': '100.71.214.17'})['json']
+        self.assertNotIn('local_oven_switch', proxy)
+
     def test_web_state_keeps_controls_without_recent_samples(self):
         full = self.request('state')['json']
         web = self.request('state', headers={'QUERY_STRING': 'view=web'})['json']
