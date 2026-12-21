@@ -10,7 +10,7 @@ android {
         applicationId 'es.cjd.panel'
         minSdk 26
         targetSdk 34
-        versionCode 35
-        versionName '0.4.21'
+        versionCode 36
+        versionName '0.4.22'
     }
 }

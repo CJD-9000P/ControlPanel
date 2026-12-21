@@ -306,19 +306,21 @@ public final class PanelActivity extends Activity {
     }
 
     private void showHelp() {
-        String help = "<b>Pestañas</b><br>"
-                + "Desliza a la izquierda para abrir la pestaña de la derecha y a la derecha para volver a la anterior.<br><br>"
-                + "<b>Requisitos</b><br>"
-                + "Termostato programable con función RS485, convertidor RS485-USB y un equipo Linux "
-                + "con la aplicación CJD Control Panel instalada.<br><br>"
-                + "<b>Conexión</b><br>"
-                + "Para acceder a tu panel web, conecta tu dispositivo Android a la misma red Wi-Fi que el equipo Linux. "
-                + "En «Ajustes», introduce la IP del equipo Linux y el puerto que hayas configurado.<br><br>"
-                + "<b>Avisos</b><br>"
-                + "En «Ajustes» puedes elegir los eventos para los que quieres recibir avisos. "
-                + "Durante una cocción activa, estos avisos tendrán sonido y vibración.<br><br>"
-                + "Toda la información disponible la podrás encontrar pulsando "
-                + "<a href=\"https://github.com/CJD-9000P/ControlPanel\">aquí</a>.";
+        String help = "<b>Conectar con el panel</b><br>"
+                + "Necesitas un CJD‑9000P, un adaptador RS485–USB y el servidor CJD Control Panel en Linux. "
+                + "Puedes probar primero el simulador sin conectar el horno.<br><br>"
+                + "Conecta el móvil y el servidor a la misma red o a una red privada como Tailscale. "
+                + "En «Ajustes» escribe la IP del servidor. La app buscará el horno en 8080 y el simulador en 8090. "
+                + "Si usas otro puerto, escríbelo junto a la IP.<br><br>"
+                + "<b>Hornos y avisos</b><br>"
+                + "Pulsa el nombre del horno para cambiar de perfil o añadir otro. "
+                + "Cada perfil guarda su propia dirección, contraseña y avisos. "
+                + "Permite las notificaciones en Android para recibir los avisos de una cocción activa.<br><br>"
+                + "<b>Pestañas y actualizaciones</b><br>"
+                + "Desliza hacia un lado para cambiar de pestaña. En el menú puedes actualizar la app Android "
+                + "o el panel web por separado.<br><br>"
+                + "<a href=\"https://github.com/CJD-9000P/ControlPanel/blob/main/docs/ANDROID.md\">"
+                + "Guía de Android y solución de problemas</a>.";
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Ayuda")
                 .setMessage(Html.fromHtml(help, Html.FROM_HTML_MODE_COMPACT))
                 .setPositiveButton("Cerrar", null).show();
