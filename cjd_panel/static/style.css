@@ -59,9 +59,9 @@
 .curve-help-heading {display:flex;align-items:center;gap:8px;min-width:0}
 .button.curve-help-button {flex:none;display:inline-grid;place-items:center;min-width:36px;min-height:36px;
   padding:0;border-color:transparent;background:transparent;color:var(--green)}
-.help-icon {display:grid;place-items:center;width:18px;height:18px;border:1px solid currentColor;
-  border-radius:50%;font-size:12px;line-height:1;font-weight:700}
-.curve-help-button:is(:hover,[aria-expanded="true"]) .help-icon {background:var(--green-dark)}
+.help-icon {display:grid;place-items:center;width:22px;height:22px;border-radius:50%;
+  background:var(--green);color:var(--bg);font:italic 900 18px/1 Georgia, "Noto Serif", serif}
+.curve-help-button:is(:hover,[aria-expanded="true"]) .help-icon {background:#65d792}
 .curve-help-button:focus-visible {outline:2px solid currentColor;outline-offset:1px}
 @media (pointer:coarse){.button.curve-help-button {min-width:44px;min-height:44px}}
 .curve-help-content {background:var(--raised);border-radius:8px;padding:8px 12px;color:var(--ink);font-size:13px;margin:8px 0 12px}

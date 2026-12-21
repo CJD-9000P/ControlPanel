@@ -1,6 +1,10 @@
 # Cambios del producto
 
-## 0.7.95
+## 0.7.96
+
+- Usa un disco verde sólido con una i oscura e inclinada para los botones de ayuda.
+
+## 0.7.95 — referencia histórica, sustituida
 
 - Sustituye el emoji de ayuda por un icono de información acorde con el panel.
 - Actualiza la ayuda de las tres pestañas y amplía la documentación de instalación, diagnóstico y mantenimiento.
