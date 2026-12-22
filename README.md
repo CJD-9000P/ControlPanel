@@ -27,7 +27,7 @@ Al pasar al equipo físico, sigue la [guía Modbus USB](docs/MODBUS_USB.md) y co
 | Crear curvas, controlar el horno y ver cocciones | [Manual del CJD‑9000P y del panel](docs/MANUAL_CJD9000P.md) · [Uso del panel](docs/USO_PYTHON.md) |
 | Configurar varios hornos, exportar o restaurar datos | [Varios hornos](docs/ACCESO_RED.md#ejemplo-de-cuatro-paneles-en-dos-servidores) · [Copias y recuperación](docs/COPIAS_Y_RECUPERACION.md) |
 | Investigar un fallo | [Solución de problemas](docs/DIAGNOSTICO.md) |
-| Integrar con Home Assistant | [Home Assistant y tarjetas de referencia](docs/HOME_ASSISTANT.md) · [MQTT](docs/MQTT.md) |
+| Integrar con Home Assistant | [Entidades, automatizaciones y tarjetas de Home Assistant](docs/HOME_ASSISTANT.md) · [MQTT](docs/MQTT.md) |
 
 ## Uso y limitaciones
 

@@ -14,6 +14,8 @@ Esta guía explica cómo leer una curva y seguir una cocción. Los parámetros f
 | **Meseta** | Tramo que mantiene la temperatura. La inicial y la final son iguales y su duración es positiva. |
 | **Tramo** | Una transición entre dos temperaturas. Hay hasta 19 transiciones entre los 20 puntos C01 a C20. Una fila final de 0 minutos queda fuera del programa. |
 
+Los círculos verdes con una **i** abren ayuda en la sección donde aparecen. Vuelve a pulsarlos para cerrarla.
+
 ## 1. Preparar una curva
 
 Abre **Mis curvas → Nueva curva**. Escribe su nombre y el tiempo y temperatura final de cada tramo. La temperatura final de un tramo se convierte en la inicial del siguiente. La gráfica responde a los cambios. **Guardar curva** añade la curva a la biblioteca del panel.
@@ -25,6 +27,10 @@ El CJD tiene cuatro memorias. Puedes revisar su contenido, copiar una curva del 
 ## 2. Iniciar y seguir una cocción
 
 En **Control del horno**, elige una curva, revisa su gráfica y pulsa **Iniciar**. Si ya está cargada en una memoria se reutiliza esa posición. En caso contrario, el panel avisa en la confirmación de que usará la memoria 4. Puedes iniciar ahora o programar una hora. **Gestionar programación** permite conservar, modificar o cancelar un inicio pendiente.
+
+En escritorio, el selector se abre hacia arriba y destaca una sola opción en verde. Puedes recorrer la lista con el ratón o el teclado. En el móvil se abre el selector del dispositivo.
+
+![Selector de curvas abierto en escritorio con dos opciones y una sola destacada en verde](capturas/selector-curva.png)
 
 Durante la cocción observa PV, SV y el tramo actual. Pulsa la gráfica para ampliarla y comparar el tiempo observado con CCH. La gráfica del programa representa el avance de la consigna y el contador en mesetas. Para examinar el comportamiento del sensor, consulta **Lecturas en tiempo real** o el historial. Al reconocer el fin se muestra **Finalizado** y el avance se mantiene visible hasta pulsar **OK**.
 
@@ -38,7 +44,7 @@ Para ver cómo se guarda la información y cómo recuperarla, consulta [Copias y
 
 ![Detalle de una cocción simulada en el historial](capturas/cocciones.png)
 
-Las capturas corresponden al CJD Control Panel **0.7.95** y se hicieron en un simulador aislado con datos ficticios.
+Las capturas corresponden al CJD Control Panel **0.7.98** y se hicieron en un simulador dedicado con datos ficticios y tiempos acelerados. La captura del historial muestra las lecturas registradas con **Programa original** desmarcado para apreciar el recorrido de la simulación.
 
 ## Buscar un parámetro en el manual
 

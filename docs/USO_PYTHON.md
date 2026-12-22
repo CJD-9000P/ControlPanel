@@ -7,7 +7,7 @@ Abre la dirección que indique el instalador. En el equipo Linux suele ser `http
 1. Comprueba qué panel tienes abierto. Si instalaste un simulador dedicado, elígelo en el selector de hornos. En instalaciones que permiten cambiar de modo, usa **Conexión** para elegir simulador o [RS485–USB](MODBUS_USB.md). Para el CJD‑9000P físico espera a que se confirme la comunicación.
 2. En **Mis curvas**, crea o importa una curva y guárdala en la biblioteca. Al cargarla, revisa el programa que contiene cada memoria y elige cuál quieres sustituir. Cargar la memoria y arrancar la cocción son acciones separadas.
 3. En **Control del horno**, selecciona una curva de la biblioteca, revisa el programa y elige el inicio inmediato o programado. Si el programa ya está cargado, se utiliza la memoria coincidente. Si hace falta cargarlo, el panel utiliza la memoria 4 y avisa en la confirmación de inicio. En un inicio programado, se carga a la hora prevista si el destino sigue intacto. Comprueba la temperatura real (PV), la consigna (SV), el tramo y los avisos de comunicación. El panel comprueba las órdenes por relectura del programador.
-4. En **Mis cocciones**, consulta las gráficas, eventos y observaciones. Puedes comparar cocciones y exportar sus lecturas. Las ayudas de cada pantalla explican sus controles.
+4. En **Mis cocciones**, consulta las gráficas, eventos y observaciones. Puedes comparar cocciones y exportar sus lecturas. Pulsa el icono circular verde de información para abrir la ayuda de cada sección. [Guía práctica con capturas](MANUAL_CJD9000P.md)
 
 En el editor, las filas finales de **0 minutos** aparecen como **Sin programar**. Para incluir un tramo nuevo, dale una duración. En las gráficas de vista previa, C01 empieza en **25 °C de referencia** mientras la temperatura real está sin confirmar. En cuanto el programador confirma la PV, la vista previa usa esa lectura como inicio del primer tramo.
 
@@ -17,7 +17,7 @@ Si se pierde Modbus antes de un inicio programado, el panel conserva la hora y l
 
 Mientras haya una cocción programada, pulsa **Gestionar programación** para abrir sus opciones. Puedes conservarla, cancelarla o elegir **Modificar hora**. El formulario abre con la fecha y hora vigentes en la zona horaria del dispositivo. Al guardar se cambia el momento de inicio y se mantiene la memoria programada.
 
-El panel conserva cada programación en el simulador o en el puerto USB que elegiste. Si cambias de origen, verás un aviso con su fecha y hora. Vuelve al mismo origen para gestionarla o permitir el arranque a la hora prevista. Si llega la hora mientras ese origen sigue inactivo, el panel registra el vencimiento en **Actividad reciente**. Las programaciones se guardan en memoria mientras el servicio está en marcha.
+En un panel con modos intercambiables, el panel asocia cada programación al simulador o al puerto USB de origen. En instalaciones dedicadas, cada panel conserva su propia programación. Si cambias de origen, verás un aviso con su fecha y hora. Vuelve al mismo origen para gestionarla o permitir el arranque a la hora prevista. Si llega la hora mientras ese origen sigue inactivo, el panel registra el vencimiento en **Actividad reciente**. Las programaciones se guardan en memoria mientras el servicio está en marcha.
 
 La estrella de **Mis curvas** ordena las favoritas primero en la biblioteca y al iniciar. En **Mis cocciones** puedes ordenar por fecha, duración, nombre o temperatura máxima.
 
@@ -51,7 +51,7 @@ El servidor guarda perfiles, cocciones, lecturas, eventos y los cambios en las c
 
 Si el móvil y el equipo Linux no están en la misma red, la dirección del panel tiene que ser accesible a través de una conexión privada o de un acceso protegido. El panel HTTP local no cifra el tráfico por sí mismo. Evita publicar directamente en Internet la interfaz que controla el horno. [Acceso local, LAN y Tailscale](ACCESO_RED.md)
 
-MQTT es opcional. El servidor guarda en SQLite el historial local y publica mensajes al broker cuando está configurado. El registro de otro sistema, como Home Assistant, requiere su propio consumidor. [Configuración, entrega y diagnóstico de MQTT](MQTT.md)
+MQTT es opcional. El servidor guarda el historial de cocciones en SQLite. Si habilitas MQTT, Home Assistant puede mostrar las lecturas y usarlas en automatizaciones. [Integración con Home Assistant](HOME_ASSISTANT.md) · [Configuración y diagnóstico de MQTT](MQTT.md)
 
 
 ## Varios hornos
@@ -85,7 +85,7 @@ Instala el simulador como un panel dedicado en otra carpeta y puerto. El instala
 ./instalar.sh --dedicated-mode simulator
 ```
 
-Añade la URL del simulador al selector del horno real y a los perfiles de Android. Puedes añadir el enlace de vuelta con **Guardar y enlazar ambos**. Desde ese momento usa el panel dedicado para las prácticas, con su propia base SQLite, memorias y actividad. Las cocciones anteriores se conservan en su base original.
+En un catálogo compartido, añade el simulador desde **Configurar hornos**. Si usas listas independientes, añade su URL al selector del horno real y usa **Guardar y enlazar ambos** para preparar el enlace de vuelta. En Android, añade el simulador como perfil si quieres vigilarlo desde la app. Desde ese momento usa el panel dedicado para las prácticas, con su propia base SQLite, memorias y actividad. Las cocciones anteriores se conservan en su base original.
 
 Para fijar un panel a USB al instalarlo, usa `--dedicated-mode physical --fixed-serial-port "/dev/serial/by-id/ADAPTADOR"`. Un panel dedicado cambia de horno mediante el selector de paneles. Si el panel físico ya está instalado, puedes conservar su carpeta y servicio y aplicar esos ajustes al reinstalarlo. Así conservará sus cocciones.
 
