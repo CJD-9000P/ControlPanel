@@ -59,10 +59,11 @@
 .curve-help-heading {display:flex;align-items:center;gap:8px;min-width:0}
 .button.curve-help-button {flex:none;display:inline-grid;place-items:center;min-width:36px;min-height:36px;
   padding:0;border-color:transparent;background:transparent;color:var(--green)}
-.help-icon {display:grid;place-items:center;box-sizing:border-box;width:24px;height:24px;
-  border:3px solid currentColor;border-radius:50%;background:#102e21;
-  color:var(--green);font:italic 900 18px/1 Georgia, "Noto Serif", serif}
-.curve-help-button:is(:hover,[aria-expanded="true"]) .help-icon {color:#72dfa2}
+.help-icon {display:grid;place-items:center;box-sizing:border-box;width:26px;height:26px;
+  border:2px solid currentColor;border-radius:50%;background:#0d2f22;color:var(--green)}
+.help-icon::before {content:"";width:18px;height:18px;background:currentColor;
+  clip-path:path("M 9.5 0.8 A 2.2 2.2 0 1 1 9.5 5.2 A 2.2 2.2 0 1 1 9.5 0.8 Z M 5.4 6.7 L 11.4 6.1 L 9.6 13.6 C 9.3 14.8 9.8 15.1 10.8 14.9 Q 12 14.6 13.1 13.7 C 12.3 16.3 10.3 17.4 8.6 17.3 C 6.2 17.2 5.5 16 6 14.1 L 7.4 8.8 L 4.7 9.1 Z")}
+.curve-help-button:is(:hover,[aria-expanded="true"]) .help-icon {color:#60d791}
 .curve-help-button:focus-visible {outline:2px solid currentColor;outline-offset:1px}
 @media (pointer:coarse){.button.curve-help-button {min-width:44px;min-height:44px}}
 .curve-help-content {background:var(--raised);border-radius:8px;padding:8px 12px;color:var(--ink);font-size:13px;margin:8px 0 12px}
@@ -458,14 +459,12 @@ footer > a {
 .favorite-curve {min-width:32px;min-height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:21px}
 .favorite-curve[aria-pressed="true"] {color:var(--orange)}
 #control-library {
-  --curve-picker-bg:#153526;
-  --curve-picker-selected:#24543a;
-  --curve-picker-highlight:#76dca1;
-  --curve-picker-text-on-highlight:#102418;
+  --curve-picker-bg:#101513;
+  --curve-picker-field:#14271e;
 }
-#control-curve,.desktop-curve-button {background:var(--curve-picker-bg);color:var(--ink)}
+#control-curve,.desktop-curve-button {background:var(--curve-picker-field);color:var(--ink)}
 #control-curve option {background:var(--curve-picker-bg);color:var(--ink)}
-#control-curve option:checked {background:var(--curve-picker-selected)}
+#control-curve option:checked {background:var(--green-dark)}
 .desktop-curve-picker {display:none;position:relative}
 @media (min-width:751px) {
   body:not(.compact-panel) #control-curve {display:none}
@@ -485,12 +484,12 @@ footer > a {
 }
 .desktop-curve-options [role="option"] {
   display:block;width:100%;padding:8px 10px;border:0;border-radius:4px;
-  background:transparent;color:var(--ink);text-align:left;overflow-wrap:anywhere;
+  background:var(--curve-picker-bg);color:var(--ink);text-align:left;overflow-wrap:anywhere;
 }
-.desktop-curve-options [aria-selected="true"] {background:var(--curve-picker-selected)}
 .desktop-curve-options [role="option"]:hover,
-.desktop-curve-options:not(:has([role="option"]:hover)) [role="option"]:focus-visible {
-  background:var(--curve-picker-highlight);color:var(--curve-picker-text-on-highlight);
+.desktop-curve-options:not(:has([role="option"]:hover)) [role="option"]:focus-visible,
+.desktop-curve-options:not(:has([role="option"]:is(:hover,:focus-visible))) [aria-selected="true"] {
+  background:var(--green-dark);
 }
 .desktop-curve-options [role="option"]:focus-visible {outline:1px solid currentColor;outline-offset:-3px}
 .live-range{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
