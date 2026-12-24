@@ -69,7 +69,23 @@ async function runHistoryUITests(source) {
  viewport.onpointerup(mouse);
  check(historyCursor.seconds===0,'También se puede arrastrar el punto con el ratón');
  enlargedChart='deviation-chart';renderEnlargedChart();
- check($('firing-chart-history').hidden&&!viewport.innerHTML.includes('history-cursor'),'La desviación ampliada no incluye el punto de PV');
+ check(!$('firing-chart-history').hidden&&overlay.innerHTML.includes('PV − SV')&&overlay.innerHTML.includes('>0 °C<'),'La desviación ampliada muestra el cursor en cero si PV y SV coinciden');
+ check(!$('deviation-chart').innerHTML.includes('history-cursor'),'El cursor de desviación solo aparece en la gráfica ampliada');
+ viewport.onpointerdown(mouse);
+ viewport.onpointermove({...mouse,clientX:viewport.clientWidth-28});
+ viewport.onpointerup(mouse);
+ const deltaY=historyCursor.geometry.y(-5);
+ check(historyCursor.seconds===60&&overlay.innerHTML.includes('>-5 °C<')&&overlay.innerHTML.includes('cy="'+deltaY+'"'),'El ratón coloca el punto sobre la desviación con su signo');
+ check($('firing-chart-history-time').textContent==='1 min','La cabecera muestra el instante de la lectura de desviación');
+ details=[{...f,points:[[0,20,null,0],[30,40,35,0,4],[60,40,45,1,7]]}];
+ renderHistoryChart();
+ viewport.onpointerdown(cursorMove);
+ viewport.onpointerup(cursorMove);
+ check(historyCursor.seconds===30&&overlay.innerHTML.includes('>+5 °C<')&&$('firing-chart-history-cjd').textContent==='4 min',
+  'El toque selecciona una desviación registrada, omite lecturas sin SV y muestra el signo positivo');
+ details=[{...f,points:[[0,20,null,0]]}];renderHistoryChart();
+ check($('firing-chart-history').hidden&&!viewport.innerHTML.includes('history-cursor'),'No hay cursor si ninguna lectura permite calcular la desviación');
+ details=[f];renderHistoryChart();
  chartDialog.open=false;enlargedChart=null;
  const domain=()=>el=>el.innerHTML.match(/data-time-max="([^"]+)"/)[1];
  check(+domain()($('history-chart'))===30&&+domain()($('deviation-chart'))===1,'La desviación usa tiempo registrado con el programa visible');

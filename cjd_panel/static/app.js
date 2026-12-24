@@ -1367,11 +1367,14 @@ function historyPoints(f,value){
  }
  return points;
 }
+function historyDeviation({pv,sv}){
+ return Number.isFinite(pv)&&Number.isFinite(sv)?pv-sv:NaN;
+}
 const chartPlots={};
 function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];let observedEnd=0,programEnd=0;const key=[];
  for(const [i,f] of details.entries()){
  const origin=new Date(f.started_at),color=colors[i],minute=stamp=>(new Date(stamp)-origin)/60000;
- const pv=historyPoints(f,r=>r.pv),sv=historyPoints(f,r=>r.sv),dev=historyPoints(f,r=>r.pv-r.sv);
+ const pv=historyPoints(f,r=>r.pv),sv=historyPoints(f,r=>r.sv),dev=historyPoints(f,historyDeviation);
  for(const [elapsed] of pv)if(Number.isFinite(elapsed))observedEnd=Math.max(observedEnd,elapsed);
  series.push({color,points:pv});if($('show-sv').checked)series.push({color,dashed:true,points:sv});
  if($('show-program').checked&&f.snapshot.length){
@@ -1442,10 +1445,11 @@ function nearestHistoryReading(readings,seconds){
  if(low>0&&seconds-readings[low-1][0]<=readings[low][0]-seconds)return readings[low-1];
  return readings[low];
 }
-function historyCursorData(f){
+function historyCursorData(f,deviation){
  const origin=Date.parse(f.started_at);
  const readings=(f.points??(f.readings||[]).map(r=>[(Date.parse(r.timestamp)-origin)/1000,r.pv,r.sv,r.plot_group,r.minutes]))
-  .filter(([seconds,pv])=>Number.isFinite(seconds)&&seconds>=0&&Number.isFinite(pv))
+  .filter(([seconds,pv,sv])=>Number.isFinite(seconds)&&seconds>=0&&Number.isFinite(pv)
+   &&(!deviation||Number.isFinite(historyDeviation({pv,sv}))))
   .sort((a,b)=>a[0]-b[0]);
  const starts=(f.timeline?.segments||[]).map(r=>[(Date.parse(r.timestamp)-origin)/1000,r.step])
   .filter(([seconds])=>Number.isFinite(seconds)).sort((a,b)=>a[0]-b[0]);
@@ -1461,13 +1465,16 @@ function renderHistoryCursor(seconds){
  if(!cursor||!overlay)return;
  const [time,pv,sv,,minutes]=nearestHistoryReading(cursor.readings,seconds);
  const {x,y,width,height,bottom}=cursor.geometry;
- const px=x(time/60),py=y(pv),segment=historyCursorSegment(cursor,time);
+ const value=cursor.deviation?historyDeviation({pv,sv}):pv;
+ const px=x(time/60),py=y(value),segment=historyCursorSegment(cursor,time);
+ const labels=cursor.deviation?['PV − SV',`${value>0?'+':''}${fmt(value)} °C`]
+  :[`PV · ${fmt(pv)} °C`,Number.isFinite(sv)?`SV · ${fmt(sv)} °C`:'SV · —'];
  cursor.seconds=time;
  const visibleX=(px-chartLeft)*zoom,visibleY=(py-chartTop)*zoom;
  const visible=visibleX>=0&&visibleX<=width&&visibleY>=0&&visibleY<=height;
  overlay.innerHTML=`<line x1="${px}" y1="${py}" x2="${px}" y2="${bottom}" stroke="#ff9d20" stroke-dasharray="4 4" vector-effect="non-scaling-stroke" opacity=".75"/>`
   + (visible?`<g transform="translate(${chartLeft} ${chartTop}) scale(${1/zoom})">`
-  +chartPointLabel(visibleX,visibleY,width,height,[`PV · ${fmt(pv)} °C`,Number.isFinite(sv)?`SV · ${fmt(sv)} °C`:'SV · —'])
+  +chartPointLabel(visibleX,visibleY,width,height,labels)
   +`<circle cx="${visibleX}" cy="${visibleY}" r="6" fill="#ff9d20" stroke="#151718" stroke-width="2"/><circle data-history-handle cx="${visibleX}" cy="${visibleY}" r="20" fill="transparent"/></g>`:'');
  $('firing-chart-history-step').textContent=segment.step;
  $('firing-chart-history-time').textContent=elapsedLabel(time);
@@ -1493,13 +1500,14 @@ function renderEnlargedChart(){
  }
  const live=enlargedChart==='program-chart';
  if(!live)$('firing-chart-legend').innerHTML=$(plot.options.deviation?'deviation-legend':'history-legend').innerHTML;
- const firing=enlargedChart==='history-chart'&&details.length===1?details[0]:null;
- const data=firing?historyCursorData(firing):null;
+ const deviation=!!plot.options.deviation;
+ const firing=!live&&details.length===1?details[0]:null;
+ const data=firing?historyCursorData(firing,deviation):null;
  const cursor=!!data?.readings.length;
  const geometry=drawChart(viewingChart,plot.series,{...plot.options,plotWidth:width,plotHeight:Math.max(height,100),cursor});
  const seconds=historyCursor?.id===firing?.id?historyCursor?.seconds:undefined;
- historyCursor=cursor?{...data,geometry,id:firing.id,seconds:seconds??data.readings[0][0]}:null;
- $('firing-chart-history').hidden=!cursor;
+ historyCursor=cursor&&geometry?{...data,geometry,deviation,id:firing.id,seconds:seconds??data.readings[0][0]}:null;
+ $('firing-chart-history').hidden=!historyCursor;
  setChartView(zoom,chartLeft,chartTop);
 }
 function openEnlargedChart(id){

@@ -38,7 +38,7 @@ Durante la cocción observa PV, SV y el tramo actual. Pulsa la gráfica para amp
 
 ## 3. Revisar lo que ocurrió
 
-En **Mis cocciones**, pulsa **Ver detalle** o selecciona varias cocciones terminadas para **Comparar gráficas**. A pantalla completa puedes recorrer las lecturas con el punto naranja. Las marcas T indican el inicio observado de los tramos. La opción de repetir aparece para una cocción cerrada cuyo programa se conservó. Añade notas o una foto para recordar cómo salió cada lote.
+En **Mis cocciones**, pulsa **Ver detalle** o selecciona varias cocciones terminadas para **Comparar gráficas**. Al abrir a pantalla completa la gráfica de temperatura o la de desviación de una sola cocción, arrastra el punto naranja con el dedo o el ratón para consultar cada lectura. En la de desviación se muestra la diferencia PV − SV en grados. Un valor positivo indica que la temperatura real supera la consigna. Las marcas T indican el inicio observado de los tramos. La opción de repetir aparece para una cocción cerrada cuyo programa se conservó. Añade notas o una foto para recordar cómo salió cada lote.
 
 Para ver cómo se guarda la información y cómo recuperarla, consulta [Copias y recuperación](COPIAS_Y_RECUPERACION.md).
 

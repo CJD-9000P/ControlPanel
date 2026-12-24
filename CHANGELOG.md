@@ -1,5 +1,9 @@
 # Cambios del producto
 
+## 0.7.99
+
+- Permite recorrer con el punto naranja la desviación PV − SV de una cocción a pantalla completa y consultar su valor en cada lectura.
+
 ## 0.7.98
 
 - Redibuja la i del botón de ayuda con una forma gruesa e inclinada.
