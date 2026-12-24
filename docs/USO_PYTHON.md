@@ -39,7 +39,7 @@ En **Mis cocciones**, **Repetir cocción** está disponible cuando una cocción 
 
 La tabla de tramos expresa el tiempo real en minutos y añade los segundos restantes cuando los hay. Puedes ocultar y volver a mostrar **Actividad reciente** desde su cabecera.
 
-En **Lecturas en tiempo real**, el desplegable permite ver PV y SV durante los últimos 3 minutos, 30 minutos o 3 horas. La ventana termina en la hora actual. Las lecturas de esta vista se reúnen desde que arranca el servicio o se cambia el origen de conexión.
+En **Lecturas en tiempo real → Mostrar los últimos**, elige de 0 a 12 horas y de 1 a 60 minutos. Los dos valores se suman. Por ejemplo, elige 1 h y 30 min para ver la última hora y media, o 11 h y 60 min para ver las últimas 12 horas. La ventana termina en la hora actual. Las lecturas de esta vista se reúnen desde que arranca el servicio o se cambia el origen de conexión.
 
 En **Mis cocciones**, las marcas T1, T2 y siguientes indican cuándo se observó iniciar cada tramo, contando desde que arrancó la cocción. Las duraciones de cada tramo se consultan en su tabla. En una cocción cerrada, el eje termina en la última lectura, salvo si el programa original visible es más largo.
 

@@ -757,6 +757,12 @@ function renderState(){
  }
 }
 let liveRequest=0,nextLive=0,livePending=false;
+const liveHours=$('live-hours'),liveMinutes=$('live-minutes');
+for(const [select,first,last,unit] of [[liveHours,0,12,'h'],[liveMinutes,1,60,'min']]){
+ const selected=select.value;
+ select.replaceChildren(...Array.from({length:last-first+1},(_,i)=>new Option(`${first+i} ${unit}`,first+i)));
+ select.value=selected;
+}
 function renderLiveReadings(minutes,points){
  const scale=timeScale(minutes);
  const format=scale.format;
@@ -771,7 +777,7 @@ async function refreshLiveReadings(reset=false){
  if(livePending||!$('live-readings').open||page!=='control')return;
  const request=++liveRequest;
  livePending=true;
- const minutes=Number($('live-range').value);
+ const minutes=Number(liveHours.value)*60+Number(liveMinutes.value);
  const status=$('live-status');
  nextLive=performance.now()+5000;
  if(reset){$('live-chart').innerHTML='';status.textContent='Cargando lecturas…';}
@@ -785,7 +791,7 @@ async function refreshLiveReadings(reset=false){
  finally{if(request===liveRequest)livePending=false;}
 }
 $('live-readings').ontoggle=()=>refreshLiveReadings(true);
-$('live-range').onchange=()=>refreshLiveReadings(true);
+liveHours.onchange=liveMinutes.onchange=()=>refreshLiveReadings(true);
 
 function renderSegmentTime(){
  const {online,state:runState,active_firing,memory,step,minutes,mode_generation}=state;

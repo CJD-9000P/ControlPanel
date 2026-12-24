@@ -3,6 +3,7 @@ from collections import deque
 from concurrent.futures import Future
 import copy
 from datetime import datetime, timezone
+from itertools import takewhile
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,7 @@ from .modbus import CommunicationError, MEMORIES
 
 PROBE_INTERVAL_SECONDS = 2
 USB_PROMPT_SECONDS = 60
-LIVE_MINUTES = (3, 30, 180)
+MAX_LIVE_MINUTES = 13 * 60
 READING_GAP_SECONDS = 5
 
 
@@ -43,7 +44,7 @@ class Worker:
         self.next_memory_observation = 0
         self._schedules = {}
         self.recent = deque(maxlen=600)
-        self.live_samples = deque(maxlen=LIVE_MINUTES[-1] * 60 + 1)
+        self.live_samples = deque(maxlen=MAX_LIVE_MINUTES * 60 + 1)
         self.live_group = 0
         self.segment_run_seconds = {}
         self.final_minute_since = None
@@ -132,13 +133,15 @@ class Worker:
         return future
 
     def live_readings(self, minutes):
-        if minutes not in LIVE_MINUTES:
-            raise ValueError("Elige 3, 30 o 180 minutos de lecturas.")
+        if not 1 <= minutes <= MAX_LIVE_MINUTES:
+            raise ValueError("Elige un intervalo de 1 minuto a 13 horas de lecturas.")
         with self.lock:
             end = int(time.time())
             origin = end - minutes * 60
-            samples = [sample for sample in self.live_samples if origin <= sample['second'] <= end]
+            recent = takewhile(lambda sample: sample['second'] >= origin, reversed(self.live_samples))
+            samples = [sample for sample in recent if sample['second'] <= end]
             generation = self.generation
+        samples.reverse()
         offsets = [sample['second'] - origin for sample in samples]
         indices = grouped_chart_indices(samples, offsets)
         # Keep the samples on either side of gaps when the chart is reduced.

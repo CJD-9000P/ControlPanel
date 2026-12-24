@@ -182,16 +182,21 @@ class PanelTest(unittest.TestCase):
             self.worker.live_samples.clear()
             self.worker.live_samples.extend(
                 {'second': now - age, 'pv': pv, 'sv': 120, 'group': group}
-                for age, pv, group in [(10000, 70, 1), (600, 90, 2), (60, 110, 3), (0, 115, 3)]
+                for age, pv, group in [(46790, 40, 0), (43210, 55, 1), (32500, 60, 1),
+                                      (10000, 70, 1), (600, 90, 2), (40, 110, 3), (0, 115, 3)]
             )
-        for minutes, expected in [(3, [110, 115]), (30, [90, 110, 115]), (180, [70, 90, 110, 115])]:
+        for minutes, expected in [(1, [110, 115]), (3, [110, 115]), (20, [90, 110, 115]),
+                                  (180, [70, 90, 110, 115]), (720, [60, 70, 90, 110, 115]),
+                                  (780, [40, 55, 60, 70, 90, 110, 115])]:
             result = self.request('live-readings', headers={'QUERY_STRING': f'minutes={minutes}'})
             self.assertEqual(result['status'], 200)
             points = result['json']['points']
             self.assertEqual([p[1] for p in points], expected)
             self.assertTrue(all(0 <= p[0] <= minutes * 60 for p in points))
             self.assertEqual(points[-1][3], 3)
-        self.assertEqual(self.request('live-readings', headers={'QUERY_STRING': 'minutes=20'})['status'], 400)
+        for invalid in [0, -1, 781]:
+            result = self.request('live-readings', headers={'QUERY_STRING': f'minutes={invalid}'})
+            self.assertEqual(result['status'], 400)
 
     def test_full_cycle_snapshot_and_export_import(self):
         saved=self.store.save_profile(sample())

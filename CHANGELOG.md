@@ -1,5 +1,9 @@
 # Cambios del producto
 
+## 0.7.100
+
+- Permite elegir las horas y los minutos que se muestran en las lecturas en tiempo real de Control del horno.
+
 ## 0.7.99
 
 - Permite recorrer con el punto naranja la desviación PV − SV de una cocción a pantalla completa y consultar su valor en cada lectura.
