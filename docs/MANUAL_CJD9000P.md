@@ -28,6 +28,8 @@ El CJD tiene cuatro memorias. Puedes revisar su contenido, copiar una curva del 
 
 En **Control del horno**, elige una curva, revisa su gráfica y pulsa **Iniciar**. Si ya está cargada en una memoria se reutiliza esa posición. En caso contrario, el panel avisa en la confirmación de que usará la memoria 4. Puedes iniciar ahora o programar una hora. **Gestionar programación** permite conservar, modificar o cancelar un inicio pendiente.
 
+Debajo del selector verás la temperatura máxima y la duración programada. **Gráfica del programa** y **Tramos programados y observados** se pueden ocultar por separado. Utiliza el botón a la derecha de cada título para volver a abrir la sección.
+
 En escritorio, el selector se abre hacia arriba y destaca una sola opción en verde. Puedes recorrer la lista con el ratón o el teclado. En el móvil se abre el selector del dispositivo.
 
 ![Selector de curvas abierto en escritorio con dos opciones y una sola destacada en verde](capturas/selector-curva.png)
@@ -44,7 +46,7 @@ Para ver cómo se guarda la información y cómo recuperarla, consulta [Copias y
 
 ![Detalle de una cocción simulada en el historial](capturas/cocciones.png)
 
-Las capturas corresponden al CJD Control Panel **0.7.98** y se hicieron en un simulador dedicado con datos ficticios y tiempos acelerados. La captura del historial muestra las lecturas registradas con **Programa original** desmarcado para apreciar el recorrido de la simulación.
+Las capturas de **Control del horno** corresponden a la versión **0.7.107**. Las de **Mis curvas** y **Mis cocciones** se tomaron en la versión **0.7.98**. Todas se hicieron en un simulador dedicado con datos ficticios y tiempos acelerados. La captura del historial muestra las lecturas registradas con **Programa original** desmarcado para apreciar el recorrido de la simulación.
 
 ## Buscar un parámetro en el manual
 

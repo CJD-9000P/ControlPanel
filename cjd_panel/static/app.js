@@ -139,7 +139,6 @@ function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[
 }
 const previewReference=25;
 function confirmedPV(){return state.online&&Number.isFinite(state.pv)?state.pv:null;}
-function previewStartLabel(){return confirmedPV()===null?`C01 de referencia · ${previewReference} °C`:'C01 = PV';}
 function previewSegments(segments,temperature=confirmedPV()??previewReference){
  const copy=segments.map(s=>({...s}));
  copy[0].temperature=temperature;
@@ -877,11 +876,10 @@ function renderProgram(){
  const active=state.online&&running;
  const completion=state.completed_firing;
  const scheduled=state.scheduled_start;
- const preview=!running&&!completion&&(scheduled
-  ?scheduled.program&&{name:scheduled.profile_name,segments:scheduled.program}:selectedLibraryCurve());
+ const preview=!running&&!completion?(scheduled?scheduled.program:selectedLibraryCurve()?.segments):null;
  const memory=completion?.memory??scheduled?.memory??state.memory;
  const memoryProgram=running||scheduled?state.memories?.[memory]:null;
- const source=completion?.program??(running?state.active_program:null)??preview?.segments??memoryProgram;
+ const source=completion?.program??(running?state.active_program:null)??preview??memoryProgram;
  const rawStep=state.step;
  const confirmedStep=active&&Number.isInteger(rawStep)&&rawStep>=1&&rawStep<=19;
  const stepLabel=$('step'),chart=$('program-chart');
@@ -889,13 +887,18 @@ function renderProgram(){
  chart.setAttribute('aria-disabled',String(!expandable));
  chart.setAttribute('tabindex',expandable?'0':'-1');
  if(!running&&!completion&&enlargedChart==='program-chart')chartDialog.close();
- $('program-card').dataset.empty=String(!source);
+ $('program-card').hidden=!source;
+ $('program-table-card').hidden=!source;
+ $('program-details').hidden=!source&&!running&&!scheduled;
+ const programName=$('program-name'),summary=$('program-summary');
  $('progress-method').hidden=!source||state.online;
  if(!source){
   stepLabel.textContent=confirmedStep?rawStep:'—';
-  $('program-title').textContent='Programa del horno';
+  programName.hidden=true;
+  programName.textContent='';
   $('program-metrics').innerHTML='';
-  $('program-summary').textContent=running||scheduled?'Esperando el programa del horno.':'Selecciona una curva para revisar su programa.';
+  summary.hidden=!running&&!scheduled;
+  summary.textContent=summary.hidden?'':'Esperando el programa del horno.';
   if(lastProgramChart){chart.innerHTML='';lastProgramChart='';}
   delete chartPlots['program-chart'];
   if(enlargedChart==='program-chart'&&chartDialog.open){
@@ -909,15 +912,17 @@ function renderProgram(){
  const completed=!!completion;
  const observed=running||completed;
  const segments=observed?source:previewSegments(source);
- const points=curvePoints(segments),namedProfiles=matchingNames(matches(source));
+ const points=curvePoints(segments);
  const programmedSteps=Math.max(0,points.length-1);
  const currentStep=confirmedStep&&rawStep<=programmedSteps;
  stepLabel.textContent=currentStep?`${rawStep} / ${programmedSteps}`:'—';
- $('program-title').textContent=preview?.name||(namedProfiles.length===1?namedProfiles[0]:'Programa del horno');
+ // The picker and the scheduled start already identify the curve.
+ const names=observed?matchingNames(matches(source)):[];
+ programName.textContent=names.length===1?names[0]:'';
+ programName.hidden=!programName.textContent;
  $('program-metrics').innerHTML=metricPills(source);
- const programStatus=active?'programa activo':completed?'programa completado':observed
-  ?'último recorrido observado':`vista previa · ${previewStartLabel()}`;
- $('program-summary').textContent=programStatus;
+ summary.hidden=observed||confirmedPV()!==null;
+ summary.textContent=summary.hidden?'':`C01 de referencia · ${previewReference} °C`;
  let fraction=0;
  if(currentStep){const start=source[rawStep-1].temperature,end=source[rawStep].temperature,t=source[rawStep-1].minutes;fraction=end!==start?(state.sv-start)/(end-start):t>0?state.minutes/t:0;fraction=Math.max(0,Math.min(1,fraction));
   if(journey.active!==state.active_firing||journey.memory!==memory)journey={memory,step:rawStep,fraction,active:state.active_firing};else journey={...journey,step:rawStep,fraction};
@@ -938,9 +943,20 @@ function renderProgram(){
   const options={axis:'minutos virtuales programados',empty:'Programa sin tramos con tiempo positivo.'};
   chartPlots['program-chart']={series,options:{...options,pointLabel}};
   if(enlargedChart==='program-chart')renderEnlargedChart();
+  if($('program-chart-panel').hidden)return;
   const chartKey=JSON.stringify([plotWidth,series]);
   if(chartKey!==lastProgramChart){
-   drawChart(chart,series,{...options,plotWidth,plotHeight:compactChartHeight});
+   const scale=timeScale(points.at(-1)?.[0]);
+   // Keep both endpoints and leave space for the right-aligned final label.
+   const pixelsPerMinute=(plotWidth-70)/scale.max;
+   let lastTick=0;
+   scale.ticks=scale.ticks.filter(tick=>{
+    if(tick===0||tick===scale.max)return true;
+    if((tick-lastTick)*pixelsPerMinute<55||(scale.max-tick)*pixelsPerMinute<76)return false;
+    lastTick=tick;
+    return true;
+   });
+   drawChart(chart,series,{...options,scale,plotWidth,plotHeight:compactChartHeight});
    lastProgramChart=chartKey;
   }
  };
@@ -960,7 +976,7 @@ function renderProgram(){
  const key=JSON.stringify([memory,source]);
  if(key!==lastTableKey){
   $('control-segments').innerHTML=source.slice(0,programmedSteps).map((s,i)=>
-   `<tr data-control-step="${i+1}"><td>${i+1}</td><td>${i===0?'C01 · ':''}<span data-control-start="${i}">${fmt(segments[i].temperature,0)}</span> °C</td><td>${s.minutes} min</td><td data-run-duration>—</td><td>${source[i+1].temperature} °C</td></tr>`
+   `<tr data-control-step="${i+1}"><td>${i+1}</td><td>${i===0?'C01 · ':''}<span data-control-start="${i}">${fmt(segments[i].temperature,0)}</span>&nbsp;°C</td><td>${s.minutes} min</td><td data-run-duration>—</td><td>${source[i+1].temperature} °C</td></tr>`
   ).join('')||'<tr><td colspan="5">Sin tramos programados.</td></tr>';
   lastTableKey=key;
  }
@@ -2146,6 +2162,7 @@ for(const [button,target,label] of [['toggle-program-chart','program-chart-panel
   el.hidden=!el.hidden;
   $(button).textContent=(el.hidden?'Mostrar ':'Ocultar ')+label;
   $(button).setAttribute('aria-expanded',String(!el.hidden));
+  if(target==='program-chart-panel')renderProgram();
   if(target==='activity-content'&&!el.hidden)void refreshActivity();
  };
 }

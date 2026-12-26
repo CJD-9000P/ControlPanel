@@ -42,27 +42,52 @@
     <span id="desktop-curve-value">Selecciona una curva</span><span aria-hidden="true">▴</span>
   </button>
   <div id="desktop-curve-options" class="desktop-curve-options" role="listbox" aria-labelledby="control-curve-label" hidden></div>
-</div><div id="control-library-help" class="curve-help-content" hidden><p id="control-curve-help"></p><p>Puedes elegir la curva aquí o al pulsar Iniciar. El panel comprueba qué memoria puede usar y te pide confirmación.</p></div><p id="control-empty-library" hidden>Guarda o importa una curva en <a href="#curves">Mis curvas</a> para iniciar una cocción.</p></div></article>
-<article id="program-card" class="card" data-empty="true">
-<div class="program-preview">
-  <div class="program-info">
-    <div class="profile-heading"><div class="curve-help-heading"><h2 id="program-title">Programa del horno</h2><button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre el programa del horno" aria-controls="control-program-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button></div><div id="program-metrics" class="profile-metrics"></div></div>
-    <p id="program-summary" class="helper">Selecciona una curva para revisar su programa.</p>
-    <div id="control-program-help" class="curve-help-content" hidden><p>La gráfica distingue los tramos recorridos, el avance y el programa pendiente. El avance se calcula con la temperatura objetivo en rampas y el contador de minutos en mesetas.</p><p>El tiempo real de la tabla cuenta las lecturas confirmadas durante la marcha y omite las pausas.</p></div>
-    <p id="progress-method" class="warning-text" hidden>Sin comunicación. El avance está pendiente de confirmar.</p>
-    <div class="tool-buttons"><button id="toggle-program-chart" class="button secondary" aria-controls="program-chart-panel" aria-expanded="true">Ocultar gráfica</button><button id="toggle-program-table" class="button secondary" aria-controls="program-table" aria-expanded="true">Ocultar tabla</button></div>
+</div><div id="control-library-help" class="curve-help-content" hidden><p id="control-curve-help"></p><p>Puedes elegir la curva aquí o al pulsar Iniciar. El panel comprueba qué memoria puede usar y te pide confirmación.</p></div><p id="control-empty-library" hidden>Guarda o importa una curva en <a href="#curves">Mis curvas</a> para iniciar una cocción.</p></div>
+  <div id="program-details" hidden>
+    <strong id="program-name" hidden></strong>
+    <div id="program-metrics"></div>
+    <span id="program-summary" class="helper" hidden></span>
+  </div>
+  <p id="progress-method" class="warning-text" hidden>Sin comunicación. El avance está pendiente de confirmar.</p>
+</article>
+<article id="program-card" class="card program-section" aria-labelledby="program-title" hidden>
+  <div class="card-heading">
+    <div class="curve-help-heading">
+      <h2 id="program-title">Gráfica del programa</h2>
+      <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre la gráfica del programa" aria-controls="program-chart-help-text" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
+    </div>
+    <button id="toggle-program-chart" type="button" class="button secondary" aria-controls="program-chart-panel" aria-expanded="true">Ocultar gráfica</button>
+  </div>
+  <div id="program-chart-help-text" class="curve-help-content" hidden>
+    <p>La gráfica distingue los tramos recorridos, el avance y el programa pendiente. El avance se calcula con la temperatura objetivo en rampas y el contador de minutos en mesetas.</p>
+    <p>Durante una cocción, toca o haz clic en la gráfica para verla a pantalla completa. Verás el estado del horno, el tramo actual y el total, y las temperaturas real (PV) y objetivo (SV) junto al punto de avance.</p>
+    <p>El tiempo real del tramo suma los intervalos en marcha que registra el servidor. El contador CJD (CCH) muestra los minutos que informa el programador. La barra indica el avance del contador sobre la duración programada.</p>
   </div>
   <div id="program-chart-panel">
-    <div class="program-chart-help">
-      <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre la gráfica a pantalla completa" aria-controls="program-chart-help-text" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
-    </div>
-    <div id="program-chart-help-text" class="curve-help-content" hidden>
-      <p>Durante una cocción, toca o haz clic en la gráfica para verla a pantalla completa. Verás el estado del horno, el tramo actual y el total, y las temperaturas real (PV) y objetivo (SV) junto al punto de avance.</p>
-      <p>El tiempo real del tramo suma los intervalos en marcha que registra el servidor. El contador CJD (CCH) muestra los minutos que informa el programador. La barra indica el avance del contador sobre la duración programada.</p>
-    </div>
     <div id="program-chart" class="chart chart-mini" role="button" tabindex="-1" aria-disabled="true" aria-label="Ampliar gráfica del programa del horno"></div><div class="legend"><span class="legend-green">Recorrido observado</span><span class="legend-orange">Avance</span><span>Programa pendiente</span></div></div>
-</div>
-<div id="program-table"><h3>Tramos · solo lectura</h3><div class="control-segment-table"><table><thead><tr><th scope="col">Tramo</th><th scope="col">Tª inicial</th><th scope="col">Programada</th><th scope="col">Real</th><th scope="col">Tª final</th></tr></thead><tbody id="control-segments"></tbody></table></div></div></article>
+</article>
+<article id="program-table-card" class="card program-section" aria-labelledby="program-table-title" hidden>
+  <div class="card-heading">
+    <div class="curve-help-heading">
+      <h2 id="program-table-title">Tramos programados y observados</h2>
+      <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre los tiempos de los tramos" aria-controls="control-program-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
+    </div>
+    <button id="toggle-program-table" type="button" class="button secondary" aria-controls="program-table" aria-expanded="true">Ocultar tabla</button>
+  </div>
+  <div id="control-program-help" class="curve-help-content" hidden>
+    <p>La tabla compara la duración programada de cada tramo con el tiempo real registrado durante la marcha. El tiempo real excluye las pausas.</p>
+  </div>
+    <div id="program-table" class="control-segment-table">
+    <table>
+      <thead><tr>
+        <th scope="col">Tramo</th><th scope="col">Tª inicial</th>
+        <th scope="col" aria-label="Programada"><span>Programada</span><abbr title="Programada">Prog.</abbr></th>
+        <th scope="col">Real</th><th scope="col">Tª final</th>
+      </tr></thead>
+      <tbody id="control-segments"></tbody>
+    </table>
+  </div>
+</article>
 <details id="live-readings" class="card"><summary>Lecturas en tiempo real · PV y SV</summary>
 <div class="live-range" role="group" aria-labelledby="live-range-label">
   <span id="live-range-label">Mostrar los últimos</span>
@@ -206,7 +231,7 @@
   <h2>Seguir y controlar la cocción</h2>
   <ul>
     <li><strong>Temperatura real (PV)</strong> es la lectura actual del sensor. <strong>Consigna (SV)</strong> es la temperatura que el programador está intentando alcanzar en ese momento.</li>
-    <li>Consulta el estado, el tramo actual, su tiempo y la gráfica. Puedes ocultar o volver a mostrar la gráfica del programa y la tabla de tramos. <strong>Actividad reciente</strong> recoge los cambios de estado y las órdenes observadas. Puedes ocultar y volver a mostrar el registro.</li>
+    <li>Debajo del selector verás la temperatura máxima y la duración programada. Puedes ocultar y volver a mostrar por separado la <strong>Gráfica del programa</strong> y la tabla de <strong>Tramos programados y observados</strong>. <strong>Actividad reciente</strong> recoge los cambios de estado y las órdenes observadas. Puedes ocultar y volver a mostrar el registro.</li>
     <li>Durante una cocción, pulsa <strong>Pausar</strong> para suspender el avance y <strong>Reanudar</strong> para continuar. Para terminarla, pulsa <strong>Parar</strong> y confirma.</li>
     <li>Pulsa la gráfica del programa durante una cocción para ampliarla. Verás PV, SV, el tramo actual, el tiempo real del tramo y el contador CJD (CCH).</li>
     <li>Con el estado <strong>Finalizado</strong> se conserva el avance. Pulsa <strong>OK</strong> para volver a <strong>Parado</strong>.</li>

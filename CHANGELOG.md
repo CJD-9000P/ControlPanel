@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.107
+
+- En «Control del horno», la temperatura máxima y la duración aparecen debajo del selector de curva. Cuando el selector está visible, el nombre se muestra una sola vez.
+- «Gráfica del programa» y «Tramos programados y observados» tienen tarjetas independientes con su propio botón para ocultar o mostrar el contenido.
+
 ## 0.7.106
 
 - En «Mis curvas», pulsa una memoria para editar su curva o crear una copia, también desde la última lectura guardada sin Modbus.
