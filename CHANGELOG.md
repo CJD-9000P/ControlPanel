@@ -1,5 +1,9 @@
 # Cambios del producto
 
+## 0.7.105
+
+- En «Mis cocciones», cada cocción comparada ocupa una fila numerada en el mismo orden que la leyenda de la gráfica.
+
 ## 0.7.104
 
 - Al importar una curva con un nombre repetido, pulsar Intro en el campo del nombre elige «Conservar las dos».

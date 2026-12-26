@@ -38,6 +38,10 @@ async function runHistoryUITests(source) {
  check(!/0123456789|memoria 2|544 lecturas/i.test(historyRow(metadata).replace(/<[^>]+>/g,'')),'La lista omite el ID visible, la memoria y las lecturas');
  details=[metadata];detailID=metadata.id;page='history';renderFiringDetail();
  check($('history-subtitle').textContent.includes('ID 0123456789 · Memoria 2 · 544 lecturas'),'El detalle conserva los datos técnicos');
+ details=[metadata,{...metadata,id:'abcdef0123456789',samples:325}];detailID=null;renderFiringDetail();
+ const rows=$('history-subtitle').innerHTML.split('\\n');
+ check(rows.length===2&&rows.every((row,i)=>row.includes('<strong>'+(i+1)+'-</strong>')&&row.includes('Cocción &lt;uno&gt;')),'La comparación separa y numera cocciones con el mismo nombre');
+ check(rows[0].includes('ID 0123456789')&&rows[1].includes('ID abcdef0123')&&rows[1].includes('325 lecturas'),'Los datos siguen el orden de la leyenda');
  details=[f];detailID='f1';renderFiringDetail();
  check(!$('history-chart').innerHTML.includes('history-cursor'),'La gráfica normal no muestra el cursor');
  const viewport=$('firing-chart-viewport'),overlay={innerHTML:''};

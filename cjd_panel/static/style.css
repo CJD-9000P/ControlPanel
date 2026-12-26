@@ -77,6 +77,9 @@
 .section-actions > .curve-help-content {flex-basis:100%;margin:0}
 #profile-form > .curve-help-heading {margin-bottom:8px}
 #history-detail .card-heading > div {min-width:0;overflow-wrap:anywhere}
+.comparison-row {display:grid;grid-template-columns:2ch minmax(0,1fr);column-gap:.4em}
+.comparison-row strong {color:var(--ink);white-space:nowrap}
+.comparison-row + .comparison-row {margin-top:.5em}
 #control-library[data-awaiting-curve="true"] :is(#control-curve,.desktop-curve-button) {border-color:var(--green)}
 #control-library[data-awaiting-curve="true"] label {color:var(--green)}
 #segment-target{color:var(--green)}

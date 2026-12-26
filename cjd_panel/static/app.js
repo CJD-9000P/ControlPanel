@@ -1739,11 +1739,16 @@ function renderFiringDetail(updateForms=true){
  $('repeat-firing').hidden=!detailID||!canRepeatFiring(f);
  $('repeat-firing').disabled=!canStartFiring();
  $('history-detail').hidden=false;$('export-firing').hidden=!detailID;$('firing-form').hidden=!detailID;
- $('history-title').textContent=detailID?f.name:'Comparación de cocciones';$('history-subtitle').textContent=details.map(f=>[
+ $('history-title').textContent=detailID?f.name:'Comparación de cocciones';
+ const subtitle=$('history-subtitle');
+ const summaries=details.map(f=>[
   detailID?null:f.name,date(f.started_at),states[f.status]||f.status,
   f.status==='imported'?null:f.mode==='physical'?'Horno físico':'Simulación',
   `ID ${f.id.slice(0,10)}`,f.memory?`Memoria ${f.memory}`:null,`${f.samples} lecturas`
- ].filter(Boolean).join(' · ')).join(' | ');
+ ].filter(Boolean).join(' · '));
+ if(detailID)subtitle.textContent=summaries[0];
+ else subtitle.innerHTML=summaries.map((text,i)=>
+  `<span class="comparison-row"><strong>${i+1}-</strong> <span>${escapeHTML(text)}</span></span>`).join('\n');
  renderHistoryChart();renderStatistics();if(updateForms)renderFiringPhotos();$('history-snapshot').textContent=(detailID?(f.snapshot.length?'Programa guardado: C01 inicial conservada.':'Cocción importada desde CSV.'):'Cada cocción comienza en su propio inicio.')+' La desviación se ajusta al tiempo registrado. PV usa línea continua, SV a rayas y el programa teórico punteado. Las franjas azules indican pausas registradas y las grises indican huecos de comunicación.';
  if(detailID){if(updateForms){$('firing-name').value=f.name;$('firing-notes').value=f.notes||'';}$('delete-firing').disabled=!f.ended_at;}
  renderEvents($('history-events'),details.flatMap(f=>f.events.map(e=>({...e,message:details.length>1?f.name+': '+e.message:e.message}))).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)),10000);
