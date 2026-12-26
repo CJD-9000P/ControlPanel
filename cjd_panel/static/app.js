@@ -2155,7 +2155,8 @@ async function importCurveCsv(csv){
     action=await scheduleDialogChoice($('import-profile-conflict'));
    }
    skip_conflicts=action!=='replace'&&action!=='keep';
-   if(!skip_conflicts)decisions[index]={token,target:action==='replace'?targets.value:null,name:name.value.trim()};
+   if(skip_conflicts)delete decisions[index]; // Forget a rejected copy name before skipping this conflict.
+   else decisions[index]={token,target:action==='replace'?targets.value:null,name:name.value.trim()};
    result=await submit();
   }
   const summary=[[result.count,'añadida','añadidas'],[result.replaced,'reemplazada','reemplazadas'],

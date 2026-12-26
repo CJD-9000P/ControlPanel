@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.104
+
+- Al importar una curva con un nombre repetido, pulsar Intro en el campo del nombre elige «Conservar las dos».
+- Escape y «Omitir conflictos pendientes» permiten continuar aunque el nombre escrito para la copia también esté ocupado.
+
 ## 0.7.103
 
 - Al reemplazar curvas desde un CSV, ofrece actualizar las memorias coincidentes o cambiar solo la biblioteca.
