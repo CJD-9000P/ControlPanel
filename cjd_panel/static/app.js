@@ -1231,21 +1231,32 @@ async function chooseProfileMemorySync(body){
  if(!selected||!draft||sameProgram(draft.segments,body.segments))return {action:'library'};
  const offer=await api('profiles/'+selected+'/memory-targets');
  if(!offer.targets.length)return {action:'library'};
+ const choice=await chooseMemoryTargets(offer);
+ if(choice.action==='sync')Object.assign(body,{memory_updates:choice.slots,mode_generation:offer.generation,
+  expected_profile_version:draft.updated_at});
+ return {...choice,offer};
+}
+async function chooseMemoryTargets(offer){
  const immediate=offer.available&&offer.targets.every(t=>sameProgram(t.program,t.baseline));
- const targets=$('save-memory-sync-targets');
+ const dialog=$('save-memory-sync'),targets=$('save-memory-sync-targets');
+ $('save-memory-sync-title').textContent=offer.name?`Reemplazar «${offer.name}»`:'Guardar curva';
+ dialog.querySelector('[value=cancel]').textContent=offer.name?'Omitir esta curva':'Cancelar';
  targets.innerHTML='<legend>Memorias que quieres actualizar</legend>'+offer.targets.map(t=>
   `<label><input type="checkbox" value="${t.memory}" checked> Memoria ${t.memory} · lectura ${escapeHTML(date(t.read_at))}</label>`).join('');
  $('save-memory-sync-message').textContent=immediate
-  ?'El programa anterior coincide con estas memorias. Puedes actualizar las seleccionadas al guardar.'
-  :'La biblioteca se guardará ahora. Podrás revisar y confirmar la actualización de las memorias cuando el programador esté disponible.';
+  ?'El programa anterior coincide con estas memorias. ¿Quieres sustituirlo también en las memorias seleccionadas?'
+  :'El programa anterior coincide con la última lectura o con una propuesta pendiente. Podrás revisar y confirmar los cambios cuando el programador esté disponible.';
  $('save-memory-sync-accept').textContent=immediate?'Guardar y actualizar':'Guardar y dejar pendiente';
- const action=await scheduleDialogChoice($('save-memory-sync'));
- if(action!=='sync')return {action};
- const slots=Array.from(targets.querySelectorAll('input:checked'),input=>Number(input.value));
- if(!slots.length)throw Error('Selecciona al menos una memoria o pulsa Solo biblioteca.');
- Object.assign(body,{memory_updates:slots,mode_generation:offer.generation,
-  expected_profile_version:draft.updated_at});
- return {action,immediate,offer};
+ const check=()=>{$('save-memory-sync-accept').disabled=!targets.querySelector('input:checked');};
+ targets.onchange=check;
+ check();
+ const action=await scheduleDialogChoice(dialog);
+ const slots=action==='sync'?Array.from(targets.querySelectorAll('input:checked'),input=>Number(input.value)):[];
+ return {action,slots,immediate};
+}
+
+async function applyMemoryUpdate(proposal,generation){
+ await command('apply_memory_proposal',{id:proposal.id,generation,expected:proposal.expected});
 }
 
 async function saveNamedProfile(path,method,body){
@@ -1314,8 +1325,7 @@ async function saveProfile(event){
    if(saved.queued_memory_updates?.length){
     if(sync.immediate){
      for(const proposal of saved.queued_memory_updates){
-      const target=sync.offer.targets.find(item=>item.memory===proposal.memory);
-      await command('apply_memory_proposal',{id:proposal.id,generation:sync.offer.generation,expected:target.program});
+      await applyMemoryUpdate(proposal,sync.offer.generation);
      }
      toast('Curva guardada y memorias verificadas.');
     }else{
@@ -2109,12 +2119,21 @@ $('backup-file').onchange=safe(async()=>{
 for(const[id,type]of[['import-profile','profiles'],['import-firing','firings']])$(id).onclick=()=>{importType=type;$('csv-file').value='';$('csv-file').click();};
 async function importCurveCsv(csv){
  const button=$('import-profile');
- if(button.disabled)return;
- button.disabled=true;
+ if(button.disabled||savingProfile)return;
+ button.disabled=savingProfile=true;
  try{
-  const decisions={};
+  const decisions={},memory_choices={};
+  let skip_conflicts=false;
+  const submit=()=>api('profiles/import',{method:'POST',body:{csv,decisions,skip_conflicts,memory_choices}});
   let result=await api('profiles/import',{method:'POST',headers:{'Content-Type':'text/csv'},body:csv});
-  while(result.conflict){
+  while(result.conflict||result.memory_offer){
+   if(result.memory_offer){
+    const offer=result.memory_offer;
+    const {action,slots,immediate}=await chooseMemoryTargets(offer);
+    memory_choices[offer.id]={token:offer.token,slots,omit:action==='cancel',immediate};
+    result=await submit();
+    continue;
+   }
    const {index,token,incoming,candidates,suggested_name,rejected_name}=result.conflict;
    const name=$('import-profile-copy-name'),warning=$('import-profile-name-warning');
    name.value=suggested_name;
@@ -2135,18 +2154,34 @@ async function importCurveCsv(csv){
     warning.textContent='Introduce un nombre para la copia.';
     action=await scheduleDialogChoice($('import-profile-conflict'));
    }
-   const skip_conflicts=action!=='replace'&&action!=='keep';
+   skip_conflicts=action!=='replace'&&action!=='keep';
    if(!skip_conflicts)decisions[index]={token,target:action==='replace'?targets.value:null,name:name.value.trim()};
-   result=await api('profiles/import',{method:'POST',body:{csv,decisions,skip_conflicts}});
+   result=await submit();
   }
-  await loadProfiles();
-  if(result.id)await editProfile(result,result.id);
   const summary=[[result.count,'añadida','añadidas'],[result.replaced,'reemplazada','reemplazadas'],
    [result.skipped,'idéntica omitida','idénticas omitidas'],
    [result.conflicts_skipped,'omitida por conflicto','omitidas por conflicto']]
    .filter(([count])=>count).map(([count,singular,plural])=>`${count} ${count===1?singular:plural}`).join(' · ');
-  toast(summary);
- }finally{button.disabled=false;}
+  const queued=result.queued_memory_updates||[];
+  let verified=0;
+  try{
+   await loadProfiles();
+   for(const proposal of queued){
+    if(result.available&&memory_choices[proposal.profile_id]?.immediate){
+     await applyMemoryUpdate(proposal,result.generation);
+     verified++;
+    }
+   }
+   if(result.replaced)await refresh({events:false});
+  }catch(error){
+   toast(summary+' · Importación guardada. Revisa las memorias pendientes. '+error.message,true);
+   return;
+  }
+  savingProfile=false;
+  if(result.id)await editProfile(result,result.id);
+  toast([summary,verified&&`Memorias verificadas: ${verified}`,
+   queued.length>verified&&`Memorias pendientes: ${queued.length-verified}`].filter(Boolean).join(' · '));
+ }finally{button.disabled=savingProfile=false;}
 }
 $('csv-file').onchange=safe(async()=>{
  const file=$('csv-file').files[0],type=importType;

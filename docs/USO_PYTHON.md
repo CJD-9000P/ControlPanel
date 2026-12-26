@@ -25,7 +25,16 @@ La estrella de **Mis curvas** ordena las favoritas primero en la biblioteca y al
 
 En el detalle de una cocción cerrada puedes añadir, sustituir o quitar una foto. El panel guarda una copia JPEG de hasta 500 KB en SQLite, incluida en la copia de seguridad. Las gráficas y comparativas muestran sus datos antes de descargar una foto. Pulsa **Ver foto** para cargarla.
 
-## Actualizar memorias al editar una curva
+## Actualizar memorias al editar o importar una curva
+
+Al importar una curva o una biblioteca, elige **Reemplazar** si quieres sustituir una curva guardada. Después de resolver los nombres, el panel comprueba si el programa anterior coincide con alguna memoria de ese horno según la última lectura. Si solo cambia la descripción, no se propone una carga.
+
+- **Solo biblioteca** guarda el reemplazo y deja intactas las memorias.
+- **Guardar y actualizar** carga y verifica las memorias marcadas al terminar la importación. Esta operación no inicia una cocción.
+- **Guardar y dejar pendiente** conserva la propuesta hasta que puedas revisarla con el programador comunicado, parado y sin inicio programado. Tendrás que confirmar la carga.
+- **Omitir esta curva** conserva la curva anterior y continúa con el resto del archivo.
+
+Sin una lectura guardada de las memorias, solo se puede importar a la biblioteca. Cuando el horno esté disponible, puedes usar **Cargar**.
 
 Si el programa anterior coincide con una memoria del origen seleccionado, **Guardar curva** permite actualizarla, guardar solo en la biblioteca o dejar la carga pendiente si el programador está apagado o no admite escrituras. La última lectura registrada y la propuesta se guardan por separado en SQLite. El simulador y cada conexión USB tienen sus propias memorias.
 

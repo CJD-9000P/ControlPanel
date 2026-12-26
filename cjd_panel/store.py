@@ -137,18 +137,20 @@ class Store:
         with self.lock:
             return [self._profile(r) for r in self.db.execute("SELECT * FROM profiles ORDER BY favorite DESC, name COLLATE NOCASE")]
 
-    def import_profiles(self, data, decisions, *, skip_conflicts=False):
+    def import_profiles(self, data, decisions, *, skip_conflicts=False, memory_choices=None,
+                        source=None, generation=None, available=False):
         incoming = [{**profile(item), "favorite": item["favorite"]} for item in data]
         if not incoming:
             raise ValueError("El CSV no contiene curvas.")
         timestamp = utcnow()
         groups = defaultdict(dict)
         changes = {}
-        removed_proposals = set()
+        originals = {}
         skipped = conflicts_skipped = 0
         with self.lock, self.db:
             for saved in self.profiles():
                 groups[saved['name'].casefold()][saved['id']] = saved
+                originals[saved['id']] = saved
             for index, item in enumerate(incoming):
                 group = groups[item['name'].casefold()]
                 signature = curve_key(item['segments'])
@@ -188,17 +190,56 @@ class Store:
                     ident = f'import:{index}'
                 else:
                     ident = target
-                    if curve_key(group[target]['segments']) != signature:
-                        removed_proposals.add(target)
                 favorite = item['favorite']
                 if favorite is None:
                     favorite = group[target]['favorite'] if target is not None else False
                 updated = {**item, 'favorite': favorite, 'id': ident, 'updated_at': None}
                 group[ident] = changes[ident] = updated
 
+            # Compare the original with the final program, even if several CSV rows
+            # replace the same profile. No writes until every decision is settled.
+            memory_choices = memory_choices or {}
+            updates = {}
+            reserved = set()
+            omitted = set()
+            for ident, item in changes.items():
+                old = originals.get(ident)
+                if not old:
+                    continue
+                desired = curve_key(item['segments'])
+                if curve_key(old['segments']) == desired:
+                    continue
+                targets = [t for t in self.memory_targets(source, old) if t['memory'] not in reserved
+                           and curve_key(t['program']) != desired]
+                choice = memory_choices.get(ident)
+                if not targets:
+                    if choice:
+                        raise ValueError('Cambiaron las memorias coincidentes. Vuelve a importar el archivo.')
+                    updates[ident] = []
+                    continue
+                # A fresh timestamp alone must not invalidate an unchanged program.
+                programs = [(t['memory'], t['program'], t['baseline']) for t in targets]
+                token = sha256(json.dumps([source, generation, old, item, programs], sort_keys=True).encode()).hexdigest()
+                if not isinstance(choice, dict) or choice.get('token') != token:
+                    return {'memory_offer': dict(id=ident, name=item['name'], token=token,
+                                                 targets=targets, available=available)}
+                if choice.get('omit') is True:
+                    omitted.add(ident)
+                    conflicts_skipped += 1
+                    continue
+                slots = choice.get('slots')
+                offered = {t['memory'] for t in targets}
+                if (not isinstance(slots, list) or len(slots) > 4 or
+                        any(type(slot) is not int or slot not in offered for slot in slots)):
+                    raise ValueError('Elige solo las memorias coincidentes.')
+                updates[ident] = [t for t in targets if t['memory'] in slots]
+                reserved.update(slots)
+
             ids = []
             added = replaced = 0
             for ident, item in changes.items():
+                if ident in omitted:
+                    continue
                 values = (item['name'], item['notes'], json.dumps(item['segments']), timestamp, item['favorite'])
                 if ident.startswith('import:'):
                     ident = uuid.uuid4().hex
@@ -210,9 +251,12 @@ class Store:
                                     (*values, ident))
                     replaced += 1
                 ids.append(ident)
-            self.db.executemany('DELETE FROM memory_proposals WHERE profile_id=?',
-                                ((ident,) for ident in removed_proposals))
             result = dict(count=added, replaced=replaced, skipped=skipped)
+            proposals = []
+            for ident, targets in updates.items():
+                proposals.extend(self._replace_memory_proposals(source, changes[ident], targets))
+            if proposals:
+                result.update(queued_memory_updates=proposals, generation=generation, available=available)
             if conflicts_skipped:
                 result['conflicts_skipped'] = conflicts_skipped
             if len(incoming) == 1 and len(ids) == 1:
@@ -298,6 +342,7 @@ class Store:
                 raise ProfileNameConflict(clean['name'], stored_names)
             changed = previous and curve_key(previous['segments']) != curve_key(clean['segments'])
             targets = []
+            source = None
             if sync:
                 source, requested, version = sync
                 if not changed or previous['updated_at'] != version:
@@ -311,19 +356,25 @@ class Store:
               DO UPDATE SET name=excluded.name,notes=excluded.notes,
               segments=excluded.segments,updated_at=excluded.updated_at''',
               (ident, clean["name"], clean["notes"], json.dumps(clean["segments"]), utcnow()))
-            if changed:
-                self.db.execute('DELETE FROM memory_proposals WHERE profile_id=?', (ident,))
-            proposals = []
-            for target in targets:
-                proposal_id = uuid.uuid4().hex
-                self.db.execute('INSERT INTO memory_proposals VALUES (?,?,?,?,?,?,?)',
-                    (proposal_id, source, target['memory'], ident, clean['name'],
-                     json.dumps(target['baseline']), json.dumps(clean['segments'])))
-                proposals.append(dict(id=proposal_id,memory=target['memory'],expected=target['program']))
             result = self.get_profile(ident)
-            if proposals:
-                result['queued_memory_updates'] = proposals
+            if changed:
+                proposals = self._replace_memory_proposals(source, result, targets)
+                if proposals:
+                    result['queued_memory_updates'] = proposals
             return result
+
+    def _replace_memory_proposals(self, source, saved, targets):
+        # Called inside the same transaction as the library change.
+        self.db.execute('DELETE FROM memory_proposals WHERE profile_id=?', (saved['id'],))
+        proposals = []
+        for target in targets:
+            proposal_id = uuid.uuid4().hex
+            self.db.execute('INSERT INTO memory_proposals VALUES (?,?,?,?,?,?,?)',
+                (proposal_id, source, target['memory'], saved['id'], saved['name'],
+                 json.dumps(target['baseline']), json.dumps(saved['segments'])))
+            proposals.append(dict(id=proposal_id, profile_id=saved['id'], memory=target['memory'],
+                                  expected=target['program']))
+        return proposals
 
     def set_favorite(self, ident, favorite):
         if type(favorite) is not bool:

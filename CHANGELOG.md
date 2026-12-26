@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.103
+
+- Al reemplazar curvas desde un CSV, ofrece actualizar las memorias coincidentes o cambiar solo la biblioteca.
+- Si el horno está ocupado o sin comunicación, guarda las propuestas elegidas para revisarlas al recuperar la disponibilidad.
+
 ## 0.7.102
 
 - Propone nombres numerados y editables al conservar una curva con nombre repetido.

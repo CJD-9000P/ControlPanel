@@ -464,6 +464,90 @@ class PanelTest(unittest.TestCase):
                          (existing['id'], 'Nueva descripción', 1))
         self.assertEqual(len(self.store.profiles()), 1)
 
+    def replacement_batch(self, saved, library):
+        batch = {'csv': library, 'decisions': {}, 'memory_choices': {}}
+        for item in saved:
+            conflict = self.request('profiles/import', 'POST', batch)['json']['conflict']
+            self.assertEqual(conflict['candidates'][0]['id'], item['id'])
+            batch['decisions'][str(conflict['index'])] = dict(token=conflict['token'], target=item['id'])
+        return batch
+
+    def test_import_offers_only_matching_memories_and_verifies_selected_one(self):
+        saved = self.store.save_profile(sample())
+        for memory in (2, 3):
+            self.order('load', memory=memory, profile_id=saved['id'])
+        single = self.request('profiles/'+saved['id']+'/csv')['body'].decode('utf-8-sig')
+        batch = self.replacement_batch([saved], single.replace(',1,25,10', ',1,36,35'))
+        before = len(self.adapter.furnace.write_log)
+        offer = self.request('profiles/import', 'POST', batch)['json']['memory_offer']
+        self.assertTrue(offer['available'])
+        self.assertEqual([t['memory'] for t in offer['targets']], [2, 3])
+        self.assertEqual(self.store.get_profile(saved['id']), saved)
+        choice = batch['memory_choices'][saved['id']] = dict(token=offer['token'], slots=[1])
+        self.assertEqual(self.request('profiles/import', 'POST', batch)['status'], 400)
+        self.assertEqual(self.store.get_profile(saved['id']), saved)
+        choice['slots'] = [2]
+        result = self.request('profiles/import', 'POST', batch)['json']
+        self.assertEqual(result['segments'][0]['minutes'], 35)
+        self.assertEqual(len(self.adapter.furnace.write_log), before)
+        proposal, = result['queued_memory_updates']
+        self.assertEqual(proposal['memory'], 2)
+        state = self.order('apply_memory_proposal', id=proposal['id'], generation=result['generation'],
+                           expected=proposal['expected'])['state']
+        self.assertEqual(state['state'], 0)
+        self.assertEqual(state['memories'][2][0]['minutes'], 35)
+        self.assertEqual(state['memories'][3][0]['minutes'], 10)
+        self.assertEqual(state['memory_proposals'], [])
+
+    def test_library_import_collects_all_choices_before_saving_and_can_omit_one(self):
+        a = self.store.save_profile(sample('A'))
+        other = sample('B')
+        other['segments'][1]['temperature'] = 150
+        b = self.store.save_profile(other)
+        self.order('load', memory=1, profile_id=a['id'])
+        self.order('load', memory=4, profile_id=b['id'])
+        library = self.request('profiles/csv')['body'].decode('utf-8-sig')
+        batch = self.replacement_batch([a, b], library.replace(',1,25,10', ',1,25,40'))
+        offer = self.request('profiles/import', 'POST', batch)['json']['memory_offer']
+        batch['memory_choices'][a['id']] = dict(token=offer['token'], slots=[1])
+        second = self.request('profiles/import', 'POST', batch)['json']['memory_offer']
+        self.assertEqual(second['id'], b['id'])
+        self.assertEqual(self.store.profiles(), [a, b])
+        self.assertEqual(self.worker.snapshot()['memory_proposals'], [])
+        batch['memory_choices'][b['id']] = dict(token=second['token'], omit=True)
+        result = self.request('profiles/import', 'POST', batch)['json']
+        self.assertEqual((result['replaced'], result['conflicts_skipped']), (1, 1))
+        self.assertEqual(self.store.get_profile(b['id']), b)
+        self.assertEqual([p['memory'] for p in result['queued_memory_updates']], [1])
+
+    def test_import_rechecks_memories_before_accepting_a_choice(self):
+        saved = self.store.save_profile(sample())
+        self.order('load', memory=2, profile_id=saved['id'])
+        library = self.request('profiles/csv')['body'].decode('utf-8-sig')
+        batch = self.replacement_batch([saved], library.replace(',1,25,10', ',1,25,35'))
+        offer = self.request('profiles/import', 'POST', batch)['json']['memory_offer']
+        batch['memory_choices'][saved['id']] = dict(token=offer['token'], slots=[2])
+        self.order('load', memory=3, profile_id=saved['id'])
+        again = self.request('profiles/import', 'POST', batch)['json']['memory_offer']
+        self.assertNotEqual(again['token'], offer['token'])
+        self.assertEqual([t['memory'] for t in again['targets']], [2, 3])
+        self.assertEqual(self.store.get_profile(saved['id']), saved)
+        self.assertEqual(self.worker.snapshot()['memory_proposals'], [])
+
+    def test_import_library_only_and_no_memory_prompt_for_notes(self):
+        saved = self.store.save_profile(sample())
+        self.order('load', memory=2, profile_id=saved['id'])
+        library = self.request('profiles/csv')['body'].decode('utf-8-sig').replace('Prueba ficticia', 'Notas')
+        result = self.request('profiles/import', 'POST', self.replacement_batch([saved], library))['json']
+        self.assertEqual(result['replaced'], 1)
+        batch = self.replacement_batch([saved], library.replace(',1,25,10', ',1,25,42'))
+        offer = self.request('profiles/import', 'POST', batch)['json']['memory_offer']
+        batch['memory_choices'][saved['id']] = dict(token=offer['token'], slots=[])
+        result = self.request('profiles/import', 'POST', batch)['json']
+        self.assertEqual(result['segments'][0]['minutes'], 42)
+        self.assertNotIn('queued_memory_updates', result)
+        self.assertEqual(self.worker.snapshot()['memories'][2][0]['minutes'], 10)
+
     def test_curve_names_are_unique_for_edits_and_creation(self):
         base = self.store.save_profile(sample('Templado'))
         self.store.save_profile(sample('Templado (1)'))

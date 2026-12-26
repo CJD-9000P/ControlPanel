@@ -7,7 +7,7 @@ import hmac
 import io
 from ipaddress import ip_address, ip_network
 from http.client import HTTPException
-from functools import lru_cache
+from functools import lru_cache, partial
 from hashlib import sha256
 from itertools import chain, groupby
 import json
@@ -493,9 +493,18 @@ class Application:
             skip_conflicts = batch.get('skip_conflicts', False)
             if not isinstance(csv_data, str) or not isinstance(decisions, dict) or type(skip_conflicts) is not bool:
                 raise ValueError("Selecciona un CSV de curvas y revisa las decisiones de importación.")
-            result = self.store.import_profiles(parse_profile_csv(csv_data.lstrip('\ufeff')), decisions,
-                                                skip_conflicts=skip_conflicts)
-            return self.json(result, 200 if 'conflict' in result else 201)
+            memory_choices = batch.get('memory_choices', {})
+            if not isinstance(memory_choices, dict):
+                raise ValueError('Revisa las memorias seleccionadas.')
+            rows = list(parse_profile_csv(csv_data.lstrip('\ufeff')))
+            import_batch = partial(self.store.import_profiles, rows, decisions,
+                                   skip_conflicts=skip_conflicts, memory_choices=memory_choices)
+            if decisions:
+                # Serialize replacements with edits, mode changes and memory writes.
+                result = self._worker_result('import_profiles', {'import_batch': import_batch})
+            else:
+                result = import_batch()
+            return self.json(result, 200 if 'conflict' in result or 'memory_offer' in result else 201)
         if path == "/api/profiles/csv" and method == "GET":
             rows = (
                 dict(curve=key, name=p["name"], notes=p["notes"] if i == 1 else "",
@@ -526,24 +535,14 @@ class Application:
                 if method == "PUT":
                     if not isinstance(data, dict):
                         raise ValueError('Se esperaba un objeto JSON.')
-                    future = self.worker.submit('save_edited_profile', {'id': ident, 'profile': data})
-                    try:
-                        return self.json(future.result(timeout=15))
-                    except TimeoutError:
-                        future.cancel()
-                        raise
+                    return self.json(self._worker_result('save_edited_profile', {'id': ident, 'profile': data}))
                 if method == "DELETE":
                     self.store.delete_profile(ident)
                     return self.json({"message": "Curva eliminada."})
         if path == "/api/commands" and method == "POST":
             if not isinstance(data, dict):
                 raise ValueError("Se esperaba una orden JSON.")
-            future = self.worker.submit(data.get("operation"), data)
-            try:
-                return self.json(future.result(timeout=15))
-            except TimeoutError:
-                future.cancel()  # Si seguía en cola, impedir una ejecución tardía.
-                raise
+            return self.json(self._worker_result(data.get("operation"), data))
         if path == "/api/firings" and method == "GET":
             return self.json(self.store.firings())
         if path == "/api/firings/import" and method == "POST":
@@ -582,6 +581,14 @@ class Application:
                 self.store.backup(dest)
                 return self.download(dest.open("rb"), "cjd-backup.sqlite3", "application/vnd.sqlite3")
         raise KeyError("Recurso o método no encontrado.")
+
+    def _worker_result(self, operation, payload):
+        future = self.worker.submit(operation, payload)
+        try:
+            return future.result(timeout=15)
+        except TimeoutError:
+            future.cancel()  # Si seguía en cola, impedir una ejecución tardía.
+            raise
 
     def restore_backup(self, incoming, length):
         with tempfile.TemporaryDirectory() as directory:

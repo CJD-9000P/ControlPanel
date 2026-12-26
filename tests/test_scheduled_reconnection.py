@@ -155,6 +155,48 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.assertEqual(self.store.memory_proposals(source),[])
         self.assertEqual([address for address,_ in self.adapter.writes],[MEMORIES[2]])
 
+    def test_import_offline_keeps_baseline_and_requires_review_on_reconnection(self):
+        self.lose_connection()
+        source = self.worker._memory_source()
+        baseline = self.worker.memories[2]
+        saved = self.store.save_profile(dict(name='Vidrio', segments=baseline))
+        updated = [dict(s) for s in baseline]
+        updated[0]['minutes'] = 35
+        rows = [dict(name='Vidrio', segments=updated, favorite=None)]
+        decisions, choices = {}, {}
+
+        def submit():
+            return self.store.import_profiles(rows, decisions, memory_choices=choices,
+                source=source, generation=self.worker.generation, available=False)
+
+        decisions['0'] = dict(target=saved['id'], token=submit()['conflict']['token'])
+        offer = submit()['memory_offer']
+        self.assertFalse(offer['available'])
+        self.assertEqual([t['memory'] for t in offer['targets']], [1, 2, 3, 4])
+        choices[saved['id']] = dict(token=offer['token'], slots=[2])
+        result = submit()
+        proposal, = result['queued_memory_updates']
+        self.assertFalse(result['available'])
+        with closing(Store(self.store.path)) as restored:
+            pending, = restored.memory_proposals(source)
+            self.assertEqual(pending['baseline'], baseline)
+            self.assertEqual(pending['program'], updated)
+            self.assertEqual(restored.memory_proposals('["simulator",null]'), [])
+        self.adapter.registers[MEMORIES[2]+1] = 18
+        self.recover_connection()
+        selection = dict(id=proposal['id'], generation=result['generation'], expected=proposal['expected'])
+        with self.assertRaisesRegex(ValueError, 'sin inicio programado'):
+            self.worker._execute('apply_memory_proposal', selection)
+        self.worker._execute('cancel_start', {})
+        with self.assertRaisesRegex(ValueError, 'memoria cambió'):
+            self.worker._execute('apply_memory_proposal', selection)
+        self.assertEqual(self.adapter.writes, [])
+        selection['expected'] = self.worker.memories[2]
+        self.worker._execute('apply_memory_proposal', selection)
+        self.assertEqual(self.worker.memories[2][0]['minutes'], 35)
+        self.assertEqual(self.store.memory_proposals(source), [])
+        self.assertEqual([a for a, _ in self.adapter.writes], [MEMORIES[2]])
+
     def test_confirmed_target_is_resolved_without_writing(self):
         self.queue_memory_edit()
         self.adapter.registers[MEMORIES[2]+1] = 30

@@ -823,6 +823,12 @@ class Worker:
             return None
         if time.monotonic() < self.update_until and operation not in ('read', 'stop'):
             raise ValueError('Actualización del programa en curso.')
+        if operation == 'import_profiles':
+            import_batch = data.get('import_batch')
+            if not callable(import_batch):
+                raise ValueError('Selecciona el archivo en Importar curva/s.')
+            return import_batch(source=self._memory_source(), generation=self.generation,
+                                available=self._memory_updates_allowed(self.snapshot(compact=True)))
         if operation == 'save_edited_profile':
             return self._save_edited_profile(data)
         if operation in ('apply_memory_proposal', 'discard_memory_proposal'):
