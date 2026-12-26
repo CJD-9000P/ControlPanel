@@ -1,5 +1,18 @@
 # Cambios del producto
 
+## 0.7.102
+
+- Propone nombres numerados y editables al conservar una curva con nombre repetido.
+- Pide un nombre libre al crear, duplicar o renombrar una curva con un nombre que ya está en la biblioteca.
+- Coloca los iconos de información junto al título y al aviso de lectura y simplifica los botones de importación y exportación.
+
+## 0.7.101 — prueba local
+
+- Guarda los CSV individuales con el nombre de la curva y permite exportar la biblioteca completa.
+- Importa uno o varios programas, omite los idénticos y ofrece resolver u omitir los conflictos de nombre.
+- Muestra la última lectura guardada de las memorias físicas cuando no se confirma la comunicación.
+- Añade una papelera al botón Eliminar de la biblioteca.
+
 ## 0.7.100
 
 - Permite elegir las horas y los minutos que se muestran en las lecturas en tiempo real de Control del horno.

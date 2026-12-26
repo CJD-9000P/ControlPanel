@@ -19,6 +19,8 @@ Mientras haya una cocción programada, pulsa **Gestionar programación** para ab
 
 En un panel con modos intercambiables, el panel asocia cada programación al simulador o al puerto USB de origen. En instalaciones dedicadas, cada panel conserva su propia programación. Si cambias de origen, verás un aviso con su fecha y hora. Vuelve al mismo origen para gestionarla o permitir el arranque a la hora prevista. Si llega la hora mientras ese origen sigue inactivo, el panel registra el vencimiento en **Actividad reciente**. Las programaciones se guardan en memoria mientras el servicio está en marcha.
 
+**Exportar biblioteca** guarda todas las curvas en un CSV. **Importar curva/s** acepta ese archivo o un CSV individual. Omite las curvas que coinciden por nombre, programa y descripción. Si el mismo nombre tiene otro contenido, puedes reemplazar la guardada, conservar ambas con un nombre distinto o saltar los conflictos pendientes. Al conservar ambas, el panel propone un número libre, como **Templado (1)**, que puedes editar antes de guardar. Crear, duplicar o renombrar una curva también requiere un nombre libre.
+
 La estrella de **Mis curvas** ordena las favoritas primero en la biblioteca y al iniciar. En **Mis cocciones** puedes ordenar por fecha, duración, nombre o temperatura máxima.
 
 En el detalle de una cocción cerrada puedes añadir, sustituir o quitar una foto. El panel guarda una copia JPEG de hasta 500 KB en SQLite, incluida en la copia de seguridad. Las gráficas y comparativas muestran sus datos antes de descargar una foto. Pulsa **Ver foto** para cargarla.

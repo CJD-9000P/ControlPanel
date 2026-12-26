@@ -64,12 +64,22 @@ async function api(path,options={}){
   const data=await response.json().catch(()=>({}));
   const error=Error(data?.error||'No se pudo completar la operación.');
   error.status=response.status;
+  error.suggestedName=data?.suggested_name;
   throw error;
+ }
+ if(options.download==='named'){
+  const filename=response.headers.get('Content-Disposition')?.match(/;\s*filename\*=UTF-8''([^;]+)/i)?.[1];
+  return {blob:await response.blob(),filename:filename?decodeURIComponent(filename):null};
  }
  return await (options.download?response.blob():response.json());
  }catch(e){if(e.name==='AbortError')throw Error(timeoutMessage);throw e;}finally{clearTimeout(timeout);}
 }
-async function download(path,name){const blob=await api(path,{download:true});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+async function download(path,name){
+ const {blob,filename}=await api(path,{download:'named'});
+ const url=URL.createObjectURL(blob),link=document.createElement('a');
+ link.href=url;link.download=filename||name;link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 async function confirmAction(title,message,{allowSchedule=false}={}){const dialog=$('confirm-dialog');if(dialog.open)return false;$('confirm-title').textContent=title;$('confirm-message').textContent=message;$('confirm-schedule').hidden=!allowSchedule;$('confirm-submit').textContent=allowSchedule?'Iniciar ahora':'Confirmar';dialog.returnValue='cancel';dialog.showModal();return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(allowSchedule&&dialog.returnValue==='schedule'?'schedule':dialog.returnValue==='confirm'),{once:true}));}
 function timeScale(maximum,{roundUp=false,exactEnd=false}={}){
  const elapsed=maximum>0?maximum*60:1;
@@ -188,15 +198,21 @@ function memoryOptions(ids, field){
  }).join('');
 }
 function memoryMarkup(){
- return Object.entries(state.memories||{}).map(([id,segments])=>{
-  const disabled=busy||!state.online;
-  const matching=state.online?matches(segments):[];
-  const name=state.online?matchLabel(matching):'Sin lectura confirmada';
-  const summary=state.online?metrics(segments):'';
-  const hint=!state.online?'':matching.length?'Ir al perfil':'Crear perfil desde esta memoria';
+ const cached=state.online?{}:state.last_memory_reads||{};
+ const slots=Object.keys(cached).length
+  ?Object.fromEntries([1,2,3,4].map(id=>[id,cached[id]?.segments]))
+  :state.memories||{};
+ return Object.entries(slots).map(([id,segments])=>{
+  const stored=cached[id];
+  const known=(state.online||stored)&&segments?.length===20;
+  const disabled=stored?!known:busy||!state.online;
+  const matching=known?matches(segments):[];
+  const name=known?matchLabel(matching):'Sin lectura confirmada';
+  const summary=known?metrics(segments):'';
+  const hint=stored?'Ver última lectura':!state.online?'':matching.length?'Ir al perfil':'Crear perfil desde esta memoria';
   const label=escapeHTML([`Memoria ${id}`,name,summary,hint].filter(Boolean).join('. '));
   return `<button type="button" class="memory-tile${matching.length?' known':''}"
-   data-copy-memory="${id}" aria-label="${label}" ${disabled?'disabled':''}>
+   ${stored?'data-cached-memory':'data-copy-memory'}="${id}" aria-label="${label}" ${disabled?'disabled':''}>
    <span class="memory-number" aria-hidden="true">${id}</span>
    <span class="memory-tile-summary">
     <strong>${escapeHTML(name)}</strong>
@@ -207,7 +223,12 @@ function memoryMarkup(){
   </button>`;
  }).join('')||'<p class="helper">Esperando lectura de memorias.</p>';
 }
-function renderMemories(){const key=JSON.stringify([state.online,state.memory,state.memories,busy,profiles.map(p=>[p.id,p.name,p.updated_at])]);if(key!==lastMemoryKey&&!pointerDown){$('memories').innerHTML=memoryMarkup();lastMemoryKey=key;}}
+function renderMemories(){
+ const key=JSON.stringify([state.online,state.memory,state.memories,state.last_memory_reads,busy,profiles.map(p=>[p.id,p.name,p.updated_at])]);
+ if(key!==lastMemoryKey&&!pointerDown){
+  $('memories').innerHTML=memoryMarkup();lastMemoryKey=key;
+ }
+}
 function selectedLibraryCurve(){
  return profiles.find(profile=>profile.id===$('control-curve').value);
 }
@@ -687,6 +708,12 @@ function renderState(){
  }
  lastCompletion=completion?.id??null;
  $('memory-inventory-title').textContent=physical?'Memorias del programador':'Memorias del simulador';
+ const memoryWarning=physical&&!online, memoryInfo=$('memory-unconfirmed-info');
+ $('memory-unconfirmed').hidden=!memoryWarning;
+ if(!memoryWarning){
+  $('memory-unconfirmed-help').hidden=true;
+  memoryInfo.setAttribute('aria-expanded','false');
+ }
  $('version').textContent=state.version?'v'+state.version:'';
  for(const id of ['pv','sv'])$(id).textContent=online?state[id]:'—';
  const scheduled=state.scheduled_start;
@@ -1105,6 +1132,7 @@ function renderProfileList(){
  const search=$('profile-search').value.toLocaleLowerCase();
  const filtered=profiles.filter(p=>(p.name+' '+p.notes).toLocaleLowerCase().includes(search));
  $('profile-count').textContent=`${profiles.length} curvas guardadas`;
+ $('export-library').disabled=!profiles.length;
  $('profile-list').innerHTML=filtered.length?filtered.map(p=>`<article id="profile-${escapeHTML(p.id)}" class="profile-card" tabindex="-1">
   <div>
    <div class="profile-heading">
@@ -1124,7 +1152,7 @@ function renderProfileList(){
    <button class="button outline" data-profile-action="load" data-id="${p.id}">↑ Cargar</button>
    <button class="button secondary" data-profile-action="edit" data-id="${p.id}">✎ Editar</button>
    <button class="button secondary" data-profile-action="duplicate" data-id="${p.id}">⧉ Duplicar</button>
-   <button class="button secondary" data-profile-action="delete" data-id="${p.id}">Eliminar</button>
+   <button class="button secondary" data-profile-action="delete" data-id="${p.id}"><svg class="trash-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>Eliminar</button>
   </div>
  </article>`).join(''):'<div class="empty"><h2>'+ (profiles.length?'No hay coincidencias':'Todavía no tienes curvas guardadas')+'</h2><p>Crea una curva o copia una memoria del programador.</p></div>';
  lastProfileKey='';
@@ -1220,6 +1248,19 @@ async function chooseProfileMemorySync(body){
  return {action,immediate,offer};
 }
 
+async function saveNamedProfile(path,method,body){
+ while(true){
+  try{return await api(path,{method,body});}
+  catch(error){
+   if(error.status!==409||!error.suggestedName)throw error;
+   $('profile-name-message').textContent=`«${body.name.trim()}» ya está en la biblioteca. Puedes usar el nombre propuesto o escribir otro.`;
+   const name=$('profile-name-suggestion');
+   name.value=error.suggestedName;
+   if(await scheduleDialogChoice($('profile-name-dialog'))!=='save')return null;
+   body.name=name.value.trim();
+  }
+ }
+}
 async function saveProfile(event){
  event.preventDefault();
  if(savingProfile)return;
@@ -1241,7 +1282,11 @@ async function saveProfile(event){
     dirty ||= wasDirty;
     return;
    }
-   saved=await api(path,{method,body});
+   saved=await saveNamedProfile(path,method,body);
+   if(!saved){
+    dirty ||= wasDirty;
+    return;
+   }
   }catch(error){
    dirty ||= wasDirty;
    throw error;
@@ -1982,12 +2027,25 @@ $('profile-list').onclick=safe(async e=>{const b=e.target.closest('[data-profile
  try{await api('profiles/'+p.id+'/favorite',{method:'PUT',body:{favorite:!p.favorite}});await loadProfiles();
  $('profile-'+p.id)?.querySelector('.favorite-curve')?.focus();}finally{b.disabled=false;}
  break;
- }case'edit':await editProfile(p,p.id);break;case'load':openLoad(p);break;case'duplicate':{const copy=await api('profiles',{method:'POST',body:{...p,name:(p.name+' · copia').slice(0,120)}});await loadProfiles();toast('Curva duplicada: '+copy.name);break;}case'delete':if(await confirmAction('Eliminar '+p.name,'Se eliminará la curva de la biblioteca.')){await api('profiles/'+p.id,{method:'DELETE'});await loadProfiles();toast('Curva eliminada.');}break;}});
+ }case'edit':await editProfile(p,p.id);break;case'load':openLoad(p);break;case'duplicate':{const copy=await saveNamedProfile('profiles','POST',{...p});if(!copy)return;await loadProfiles();toast('Curva duplicada: '+copy.name);break;}case'delete':if(await confirmAction('Eliminar '+p.name,'Se eliminará la curva de la biblioteca.')){await api('profiles/'+p.id,{method:'DELETE'});await loadProfiles();toast('Curva eliminada.');}break;}});
 $('profile-form').oninput=()=>{dirty=true;previewCurve();};
 $('profile-form').onsubmit=safe(saveProfile);
 $('back-curves').onclick=safe(leaveEditor);$('cancel-editor').onclick=safe(leaveEditor);
 $('export-profile').onclick=safe(()=>download('profiles/'+selected+'/csv','curva.csv'));
-$('memories').onclick=safe(async e=>{const b=e.target.closest('[data-copy-memory]');if(!b||b.disabled||busy||!state.online)return;const id=Number(b.dataset.copyMemory);const source=state.memories?.[id];if(!source)return;const match=matches(source)[0];if(match){$('profile-search').value='';renderProfileList();const card=$('profile-'+match.id);card.focus({preventScroll:true});card.scrollIntoView({behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});return;}await editProfile({name:'Copia de memoria '+id,notes:'Recuperada del programador; revisa y guarda para incorporarla a la biblioteca.',segments:source});});
+$('export-library').onclick=safe(()=>download('profiles/csv','biblioteca-curvas.csv'));
+$('memories').onclick=safe(async e=>{const cached=e.target.closest('[data-cached-memory]');
+ if(cached&&!state.online){
+  const id=cached.dataset.cachedMemory,reading=state.last_memory_reads?.[id];
+  if(!reading)return;
+  const segments=reading.segments;
+  $('cached-memory-title').textContent=`Memoria ${id} · ${matchLabel(matches(segments))}`;
+  $('cached-memory-date').textContent=`Última lectura guardada · ${date(reading.read_at)}. El contenido actual puede haber cambiado.`;
+  $('cached-memory-segments').innerHTML=segments.slice(0,Math.max(0,curvePoints(segments).length-1))
+   .map((point,i)=>`<tr><td>${i+1}</td><td>${fmt(point.temperature)} °C</td><td>${fmt(point.minutes)} min</td><td>${fmt(segments[i+1].temperature)} °C</td></tr>`).join('');
+  await scheduleDialogChoice($('cached-memory-dialog'));
+  return;
+ }
+ const b=e.target.closest('[data-copy-memory]');if(!b||b.disabled||busy||!state.online)return;const id=Number(b.dataset.copyMemory);const source=state.memories?.[id];if(!source)return;const match=matches(source)[0];if(match){$('profile-search').value='';renderProfileList();const card=$('profile-'+match.id);card.focus({preventScroll:true});card.scrollIntoView({behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});return;}await editProfile({name:'Copia de memoria '+id,notes:'Recuperada del programador; revisa y guarda para incorporarla a la biblioteca.',segments:source});});
 $('cancel-load').onclick=()=>$('load-dialog').close();
 $('load-form').onsubmit=safe(async e=>{e.preventDefault();const memory=Number(new FormData($('load-form')).get('load-memory'));if(![1,2,3,4].includes(memory))throw Error('Elige una memoria de destino.');$('confirm-load').disabled=true;try{await command('load',{memory,profile_id:loadProfileID});$('load-dialog').close();await loadProfiles();}finally{$('confirm-load').disabled=false;}});
 for(const id of ['history-search','history-state','history-from','history-to','history-group','history-order'])$(id).addEventListener(id==='history-search'?'input':'change',renderHistory);
@@ -2049,7 +2107,60 @@ $('backup-file').onchange=safe(async()=>{
  }finally{restoringBackup=false;}
 });
 for(const[id,type]of[['import-profile','profiles'],['import-firing','firings']])$(id).onclick=()=>{importType=type;$('csv-file').value='';$('csv-file').click();};
-$('csv-file').onchange=safe(async()=>{const file=$('csv-file').files[0];if(!file)return;if(file.size>32*1024*1024)throw Error('El archivo supera 32 MiB.');const result=await api(importType+'/import',{method:'POST',headers:{'Content-Type':'text/csv'},body:await file.text()});if(importType==='profiles'){await loadProfiles();await editProfile(result,result.id);}else{await loadHistory();await showFiring([result.id]);}toast(importType==='profiles'?'Curva importada.':'Cocción añadida al historial.');});
+async function importCurveCsv(csv){
+ const button=$('import-profile');
+ if(button.disabled)return;
+ button.disabled=true;
+ try{
+  const decisions={};
+  let result=await api('profiles/import',{method:'POST',headers:{'Content-Type':'text/csv'},body:csv});
+  while(result.conflict){
+   const {index,token,incoming,candidates,suggested_name,rejected_name}=result.conflict;
+   const name=$('import-profile-copy-name'),warning=$('import-profile-name-warning');
+   name.value=suggested_name;
+   warning.hidden=!rejected_name;
+   warning.textContent=rejected_name?`«${rejected_name}» ya está en la biblioteca. Revisa el nombre propuesto.`:'';
+   const targets=$('import-profile-target');
+   $('import-profile-incoming').textContent=`CSV · ${incoming.name} · ${metrics(incoming.segments)}${incoming.notes?' · '+incoming.notes:''}`;
+   targets.replaceChildren(...candidates.map((p,i)=>new Option(
+    `${i+1}. ${p.name} · ${metrics(p.segments)}${p.updated_at?' · '+date(p.updated_at):''}`,p.id)));
+   targets.onchange=()=>{
+    const saved=candidates.find(p=>p.id===targets.value);
+    $('import-profile-existing').textContent=saved?.notes||'Sin descripción.';
+   };
+   targets.onchange();
+   let action=await scheduleDialogChoice($('import-profile-conflict'));
+   while(action==='keep'&&!name.value.trim()){
+    warning.hidden=false;
+    warning.textContent='Introduce un nombre para la copia.';
+    action=await scheduleDialogChoice($('import-profile-conflict'));
+   }
+   const skip_conflicts=action!=='replace'&&action!=='keep';
+   if(!skip_conflicts)decisions[index]={token,target:action==='replace'?targets.value:null,name:name.value.trim()};
+   result=await api('profiles/import',{method:'POST',body:{csv,decisions,skip_conflicts}});
+  }
+  await loadProfiles();
+  if(result.id)await editProfile(result,result.id);
+  const summary=[[result.count,'añadida','añadidas'],[result.replaced,'reemplazada','reemplazadas'],
+   [result.skipped,'idéntica omitida','idénticas omitidas'],
+   [result.conflicts_skipped,'omitida por conflicto','omitidas por conflicto']]
+   .filter(([count])=>count).map(([count,singular,plural])=>`${count} ${count===1?singular:plural}`).join(' · ');
+  toast(summary);
+ }finally{button.disabled=false;}
+}
+$('csv-file').onchange=safe(async()=>{
+ const file=$('csv-file').files[0],type=importType;
+ if(!file)return;
+ if(file.size>32*1024*1024)throw Error('El archivo supera 32 MiB.');
+ const csv=await file.text();
+ if(type==='profiles'){
+  await importCurveCsv(csv);
+ }else{
+  const result=await api(type+'/import',{method:'POST',headers:{'Content-Type':'text/csv'},body:csv});
+  await loadHistory();await showFiring([result.id]);
+  toast('Cocción añadida al historial.');
+ }
+});
 $('auth-form').onsubmit=safe(async e=>{e.preventDefault();token=$('access-token').value;await api(webStatePath);sessionStorage.setItem('cjd-token',token);$('access-token').value='';$('auth-dialog').close();await loadProfiles();await refresh();await openPanelRoute();});
 window.addEventListener('beforeunload',e=>{if(dirty||firingDirty||savingProfile){e.preventDefault();e.returnValue='';}});
 async function openPanelRoute(){

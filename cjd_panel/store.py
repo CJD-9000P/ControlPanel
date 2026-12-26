@@ -1,8 +1,9 @@
 """Persistencia transaccional SQLite; timestamps UTC y snapshots inmutables."""
 import json
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from contextlib import closing, contextmanager
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 import re
 import sqlite3
@@ -15,6 +16,23 @@ from .analysis import summarize, curve_key, chart_data, segment_observed_times
 SCHEMA_VERSION = 6
 MAX_CLOSED_CHARTS = 12
 MAX_PHOTO_BYTES = 500_000
+
+
+class ProfileNameConflict(ValueError):
+    def __init__(self, name, taken):
+        super().__init__('Ya existe una curva con ese nombre.')
+        self.suggestion = available_profile_name(name, taken)
+
+
+def available_profile_name(name, taken):
+    base = re.sub(r' \([1-9][0-9]*\)$', '', name)
+    number = 1
+    while True:
+        suffix = f' ({number})'
+        suggestion = base[:120-len(suffix)].rstrip() + suffix
+        if suggestion.casefold() not in taken:
+            return suggestion
+        number += 1
 
 
 class Store:
@@ -119,6 +137,95 @@ class Store:
         with self.lock:
             return [self._profile(r) for r in self.db.execute("SELECT * FROM profiles ORDER BY favorite DESC, name COLLATE NOCASE")]
 
+    def import_profiles(self, data, decisions, *, skip_conflicts=False):
+        incoming = [{**profile(item), "favorite": item["favorite"]} for item in data]
+        if not incoming:
+            raise ValueError("El CSV no contiene curvas.")
+        timestamp = utcnow()
+        groups = defaultdict(dict)
+        changes = {}
+        removed_proposals = set()
+        skipped = conflicts_skipped = 0
+        with self.lock, self.db:
+            for saved in self.profiles():
+                groups[saved['name'].casefold()][saved['id']] = saved
+            for index, item in enumerate(incoming):
+                group = groups[item['name'].casefold()]
+                signature = curve_key(item['segments'])
+                if any(old['notes'] == item['notes'] and curve_key(old['segments']) == signature
+                       for old in group.values()):
+                    skipped += 1
+                    continue
+                target = None
+                if group:
+                    candidates = [group[ident] for ident in sorted(group)]
+                    # Tie the choice to the incoming program and the exact candidates shown.
+                    token = sha256(json.dumps([item, candidates], sort_keys=True).encode()).hexdigest()
+                    choice = decisions.get(str(index))
+                    conflict = dict(index=index, token=token, incoming=item, candidates=candidates)
+                    if not isinstance(choice, dict) or choice.get('token') != token:
+                        if skip_conflicts:
+                            conflicts_skipped += 1
+                            continue
+                        conflict['suggested_name'] = available_profile_name(item['name'], groups)
+                        return {"conflict": conflict}
+                    target = choice.get('target')
+                    if target is not None:
+                        if not isinstance(target, str) or target not in group:
+                            raise ValueError("Elige la curva que quieres reemplazar.")
+                        item = {**item, 'name': group[target]['name']}
+                    else:
+                        name = choice.get('name')
+                        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 120:
+                            raise ValueError("Introduce un nombre de hasta 120 caracteres para la copia.")
+                        name = name.strip()
+                        if name.casefold() in groups:
+                            conflict.update(suggested_name=available_profile_name(name, groups), rejected_name=name)
+                            return {"conflict": conflict}
+                        item = {**item, 'name': name}
+                        group = groups[name.casefold()]
+                if target is None:
+                    ident = f'import:{index}'
+                else:
+                    ident = target
+                    if curve_key(group[target]['segments']) != signature:
+                        removed_proposals.add(target)
+                favorite = item['favorite']
+                if favorite is None:
+                    favorite = group[target]['favorite'] if target is not None else False
+                updated = {**item, 'favorite': favorite, 'id': ident, 'updated_at': None}
+                group[ident] = changes[ident] = updated
+
+            ids = []
+            added = replaced = 0
+            for ident, item in changes.items():
+                values = (item['name'], item['notes'], json.dumps(item['segments']), timestamp, item['favorite'])
+                if ident.startswith('import:'):
+                    ident = uuid.uuid4().hex
+                    self.db.execute('INSERT INTO profiles (name,notes,segments,updated_at,favorite,id) VALUES (?,?,?,?,?,?)',
+                                    (*values, ident))
+                    added += 1
+                else:
+                    self.db.execute('UPDATE profiles SET name=?,notes=?,segments=?,updated_at=?,favorite=? WHERE id=?',
+                                    (*values, ident))
+                    replaced += 1
+                ids.append(ident)
+            self.db.executemany('DELETE FROM memory_proposals WHERE profile_id=?',
+                                ((ident,) for ident in removed_proposals))
+            result = dict(count=added, replaced=replaced, skipped=skipped)
+            if conflicts_skipped:
+                result['conflicts_skipped'] = conflicts_skipped
+            if len(incoming) == 1 and len(ids) == 1:
+                result.update(self.get_profile(ids[0]))
+            return result
+
+    def memory_observations(self, source):
+        with self.lock:
+            rows = self.db.execute('SELECT memory, program, read_at FROM memory_observations WHERE source=?',
+                                   (source,))
+            return {row['memory']: {'segments': json.loads(row['program']), 'read_at': row['read_at']}
+                    for row in rows}
+
     @staticmethod
     def _profile(row):
         result = dict(row)
@@ -181,6 +288,14 @@ class Store:
             raise ValueError('Identificador de la nueva curva no válido.')
         with self.lock, self.db:
             previous = self.get_profile(ident) if ident else None
+            row_id = ident or creation_id
+            stored_names = {row['name'].casefold() for row in self.db.execute('SELECT name FROM profiles WHERE id<>?',
+                            (row_id or '',))}
+            persisted = previous or (self.db.execute('SELECT name FROM profiles WHERE id=?', (row_id,)).fetchone()
+                                     if row_id else None)
+            name = clean['name'].casefold()
+            if name in stored_names and (not persisted or persisted['name'].casefold() != name):
+                raise ProfileNameConflict(clean['name'], stored_names)
             changed = previous and curve_key(previous['segments']) != curve_key(clean['segments'])
             targets = []
             if sync:

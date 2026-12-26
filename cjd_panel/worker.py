@@ -189,6 +189,8 @@ class Worker:
             if not compact:
                 result['memory_updates_available'] = self._memory_updates_allowed(result)
                 result['memory_proposals'] = self.store.memory_proposals(self._memory_source())
+                if self.mode == 'physical' and not result['online']:
+                    result['last_memory_reads'] = self.store.memory_observations(self._memory_source())
                 result['inactive_scheduled_starts'] = [self._schedule_summary(schedule)
                     for origin, schedule in self._schedules.items() if origin != self._schedule_origin()]
             return result

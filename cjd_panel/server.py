@@ -9,6 +9,7 @@ from ipaddress import ip_address, ip_network
 from http.client import HTTPException
 from functools import lru_cache
 from hashlib import sha256
+from itertools import chain, groupby
 import json
 import logging
 import mimetypes
@@ -18,7 +19,8 @@ import subprocess
 from threading import Lock
 from pathlib import Path
 import tempfile
-from urllib.parse import parse_qs, urlsplit
+from unicodedata import normalize
+from urllib.parse import parse_qs, quote, urlsplit
 import uuid
 from wsgiref.simple_server import make_server, WSGIRequestHandler, WSGIServer
 from wsgiref.util import FileWrapper
@@ -30,13 +32,14 @@ from .oven_directory import (DIRECTORY_PATH, MAX_DIRECTORY_BYTES, DirectoryConfl
                             OvenDirectory)
 from .model import integer, utcnow
 from .modbus import CommunicationError
-from .store import MAX_PHOTO_BYTES
+from .store import MAX_PHOTO_BYTES, ProfileNameConflict
 
 STATIC = Path(__file__).parent / "static"
 MAX_BODY = 32 * 1024 * 1024
 MAX_BACKUP_BODY = 512 * 1024 * 1024
 CSV_FIELDS = ["timestamp", "pv", "sv", "state", "step", "minutes", "memory"]
 CSV_FIRING_METADATA = ["cjd_program", "cjd_segment_times"]
+CSV_PROFILE_FIELDS = ["name", "notes", "segment", "temperature", "minutes"]
 LEGACY_FIRING_FIELDS = {"fecha", "hora", "PV", "SV", "segmento", "estado", "tiempo_CJD"}
 
 
@@ -46,6 +49,38 @@ def csv_bytes(fields, rows):
     writer.writeheader()
     writer.writerows(rows)
     return out.getvalue().encode("utf-8-sig")
+
+
+def profile_csv_filename(name):
+    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]+', '-', name).strip(' .-')
+    if stem.lower().endswith('.csv'):
+        stem = stem[:-4].rstrip(' .')
+    stem = stem.encode('utf-8')[:240].decode('utf-8', errors='ignore').rstrip(' .')
+    if re.fullmatch(r'CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]', stem.split('.')[0], re.IGNORECASE):
+        stem = '_' + stem
+    return (stem or 'curva') + '.csv'
+
+
+def parse_profile_csv(data):
+    reader = csv.DictReader(io.StringIO(data), strict=True)
+    if not reader.fieldnames or not {"name", "segment", "temperature", "minutes"}.issubset(reader.fieldnames):
+        raise ValueError("CSV de curva no compatible: faltan columnas obligatorias.")
+    library = 'curve' in reader.fieldnames
+    seen = set()
+    for key, group in groupby(reader, lambda row: row['curve'] if library else ''):
+        if library and (not key or key in seen):
+            raise ValueError("Los puntos de cada curva deben estar juntos e identificados.")
+        seen.add(key)
+        first = next(group)
+        favorite = first.get('favorite', '0') if library else None
+        if library and favorite not in ('0', '1'):
+            raise ValueError("La marca de favorita debe ser 0 o 1.")
+        segments = []
+        for i, row in enumerate(chain((first,), group), 1):
+            if i > 20 or int(row['segment'] or '') != i:
+                raise ValueError("Los puntos de cada curva deben ir ordenados de 1 a 20.")
+            segments.append({"temperature": int(row["temperature"] or ""), "minutes": int(row["minutes"] or "")})
+        yield dict(name=first['name'], notes=first.get('notes', ''), segments=segments, favorite=None if favorite is None else favorite == '1')
 
 
 def valid_firing_jpeg(data):
@@ -280,6 +315,8 @@ class Application:
     def __call__(self, env, start_response):
         try:
             status, headers, body = self.handle(env)
+        except ProfileNameConflict as exc:
+            status, headers, body = self.json({'error': str(exc), 'suggested_name': exc.suggestion}, 409)
         except KeyError as exc:
             status, headers, body = self.error(404, str(exc.args[0]))
         except (ValueError, TypeError, UnicodeError, csv.Error) as exc:
@@ -318,8 +355,11 @@ class Application:
         return self.json({"error": message}, status)
 
     @staticmethod
-    def download(body, filename, content_type):
-        return 200, [("Content-Type", content_type), ("Content-Disposition", f'attachment; filename="{filename}"')], body
+    def download(body, filename, content_type, *, utf8_filename=None):
+        disposition = f'attachment; filename="{filename}"'
+        if utf8_filename is not None:
+            disposition += f"; filename*=UTF-8''{quote(utf8_filename, safe='')}"
+        return 200, [("Content-Type", content_type), ("Content-Disposition", disposition)], body
 
     def handle(self, env):
         method, path = env["REQUEST_METHOD"], env.get("PATH_INFO", "/")
@@ -448,18 +488,23 @@ class Application:
                     raise ValueError("El perfil debe ser un objeto.")
                 return self.json(self.store.save_profile(data, creation_id=data.get('creation_id')), 201)
         if path == "/api/profiles/import" and method == "POST":
-            reader = csv.DictReader(io.StringIO(data))
-            if not reader.fieldnames or not {"name", "segment", "temperature", "minutes"}.issubset(reader.fieldnames):
-                raise ValueError("CSV de curva no compatible: faltan columnas obligatorias.")
-            rows = list(reader)
-            if len(rows) != 20:
-                raise ValueError("El CSV de curva debe contener 20 puntos.")
-            for i, row in enumerate(rows, 1):
-                if int(row["segment"]) != i:
-                    raise ValueError("Los puntos del CSV deben ir ordenados de 1 a 20.")
-            result = self.store.save_profile({"name": rows[0]["name"], "notes": rows[0].get("notes", ""),
-                "segments": [{"temperature": int(r["temperature"]), "minutes": int(r["minutes"])} for r in rows]})
-            return self.json(result, 201)
+            batch = data if isinstance(data, dict) else {'csv': data}
+            csv_data, decisions = batch.get('csv'), batch.get('decisions', {})
+            skip_conflicts = batch.get('skip_conflicts', False)
+            if not isinstance(csv_data, str) or not isinstance(decisions, dict) or type(skip_conflicts) is not bool:
+                raise ValueError("Selecciona un CSV de curvas y revisa las decisiones de importación.")
+            result = self.store.import_profiles(parse_profile_csv(csv_data.lstrip('\ufeff')), decisions,
+                                                skip_conflicts=skip_conflicts)
+            return self.json(result, 200 if 'conflict' in result else 201)
+        if path == "/api/profiles/csv" and method == "GET":
+            rows = (
+                dict(curve=key, name=p["name"], notes=p["notes"] if i == 1 else "",
+                     favorite=int(p["favorite"]), segment=i, **segment)
+                for key, p in enumerate(self.store.profiles(), 1)
+                for i, segment in enumerate(p["segments"], 1)
+            )
+            return self.download(csv_bytes(["curve", "favorite", *CSV_PROFILE_FIELDS], rows),
+                                 "biblioteca-curvas.csv", "text/csv; charset=utf-8")
         if len(parts) >= 3 and parts[1] == "profiles":
             ident = parts[2]
             if len(parts) == 4 and parts[3] == "memory-targets" and method == "GET":
@@ -471,7 +516,10 @@ class Application:
             if len(parts) == 4 and parts[3] == "csv" and method == "GET":
                 p = self.store.get_profile(ident)
                 rows = [{"name": p["name"], "notes": p["notes"], "segment": i, **s} for i,s in enumerate(p["segments"], 1)]
-                return self.download(csv_bytes(["name", "notes", "segment", "temperature", "minutes"], rows), "curva.csv", "text/csv; charset=utf-8")
+                filename = profile_csv_filename(p["name"])
+                fallback = profile_csv_filename(normalize('NFKD', filename[:-4]).encode('ascii', 'ignore').decode())
+                return self.download(csv_bytes(CSV_PROFILE_FIELDS, rows),
+                                     fallback, "text/csv; charset=utf-8", utf8_filename=filename)
             if len(parts) == 3:
                 if method == "GET":
                     return self.json(self.store.get_profile(ident))

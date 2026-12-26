@@ -392,18 +392,121 @@ class PanelTest(unittest.TestCase):
         self.assertFalse(any(a==0xC4 and v==[1] for a,v,_ in self.adapter.furnace.write_log))
 
     def test_api_profiles_csv_roundtrip_and_validation(self):
-        result=self.request('profiles','POST',sample('Ámbar'))
+        result=self.request('profiles','POST',sample('Ámbar / Fusión'))
         self.assertEqual(result['status'],201)
         ident=result['json']['id']
-        exported=self.request('profiles/'+ident+'/csv')['body'].decode('utf-8-sig')
+        response=self.request('profiles/'+ident+'/csv')
+        self.assertEqual(response['headers']['Content-Disposition'],
+                         "attachment; filename=\"Ambar - Fusion.csv\"; filename*=UTF-8''%C3%81mbar%20-%20Fusi%C3%B3n.csv")
+        exported=response['body'].decode('utf-8-sig')
+        self.assertEqual(self.request('profiles/import','POST',exported)['json']['skipped'], 1)
+        self.store.delete_profile(ident)
         imported=self.request('profiles/import','POST',exported)
         self.assertEqual(imported['status'],201)
+        self.assertEqual(imported['json']['name'], 'Ámbar / Fusión')
         self.assertEqual(imported['json']['segments'],result['json']['segments'])
         invalid=sample();invalid['segments'][0]['temperature']=1201
         self.assertEqual(self.request('profiles','POST',invalid)['status'],400)
         invalid=sample();invalid['segments'][0]['temperature']=True
         self.assertEqual(self.request('profiles','POST',invalid)['status'],400)
         self.assertEqual(self.request('profiles', 'POST', 'nombre=Ámbar')['status'], 400)
+
+    def test_library_csv_preserves_profiles_with_the_same_name_and_imports_atomically(self):
+        first = self.store.save_profile({**sample('Ámbar'), 'notes': 'Dos líneas\ncon, comas'})
+        second_data = sample('Temporal')
+        second_data['segments'][1]['temperature'] = 320
+        second = self.store.save_profile(second_data)
+        # Reproduce a library created before profile names were enforced.
+        with self.store.lock, self.store.db:
+            self.store.db.execute('UPDATE profiles SET name=? WHERE id=?', ('Ámbar', second['id']))
+        second = self.store.get_profile(second['id'])
+        first = self.store.set_favorite(first['id'], True)
+        exported = self.request('profiles/csv')
+        self.assertEqual(exported['headers']['Content-Disposition'], 'attachment; filename="biblioteca-curvas.csv"')
+        malformed = exported['body'].decode('utf-8-sig').splitlines(keepends=True)
+        result = self.request('profiles/import', 'POST', ''.join(malformed[:-1]))
+        self.assertEqual(result['status'], 400)
+        self.assertEqual(len(self.store.profiles()), 2)
+
+        result = self.request('profiles/import', 'POST', exported['body'])
+        self.assertEqual((result['status'], result['json']), (201, {'count': 0, 'replaced': 0, 'skipped': 2}))
+        self.store.delete_profile(first['id'])
+        self.store.delete_profile(second['id'])
+        csv_text = exported['body'].decode('utf-8-sig')
+        preview = self.request('profiles/import', 'POST', csv_text)['json']['conflict']
+        self.assertEqual(self.store.profiles(), [])
+        self.assertEqual(preview['suggested_name'], 'Ámbar (1)')
+        decisions = {str(preview['index']): {'token': preview['token'], 'target': None, 'name': 'Ámbar'}}
+        retry = self.request('profiles/import', 'POST', {'csv': csv_text, 'decisions': decisions})
+        self.assertEqual(retry['json']['conflict']['rejected_name'], 'Ámbar')
+        self.assertEqual(self.store.profiles(), [])
+        decisions[str(preview['index'])]['name'] = 'Ámbar · rampa lenta'
+        result = self.request('profiles/import', 'POST', {'csv': csv_text, 'decisions': decisions})
+        self.assertEqual((result['status'], result['json']), (201, {'count': 2, 'replaced': 0, 'skipped': 0}))
+        for actual, expected in zip(self.store.profiles(), [first, {**second, 'name': 'Ámbar · rampa lenta'}]):
+            for field in ('name', 'notes', 'segments', 'favorite'):
+                self.assertEqual(actual[field], expected[field])
+
+    def test_profile_import_can_replace_a_homonym_and_rechecks_modified_targets(self):
+        existing = self.store.save_profile(sample('Ámbar'))
+        csv_text = self.request('profiles/'+existing['id']+'/csv')['body'].decode('utf-8-sig')
+        csv_text = csv_text.replace('Ámbar,Prueba ficticia,1,', 'ámbar,Nueva descripción,1,')
+        conflict = self.request('profiles/import', 'POST', csv_text)['json']['conflict']
+        self.assertEqual([p['id'] for p in conflict['candidates']], [existing['id']])
+        body = {'csv': csv_text, 'decisions': {'0': {'token': conflict['token'], 'target': existing['id']}}}
+        self.store.save_profile({**sample('Ámbar'), 'notes': 'Cambiada desde otro cliente'}, ident=existing['id'])
+        changed = self.request('profiles/import', 'POST', body)['json']['conflict']
+        self.assertNotEqual(changed['token'], conflict['token'])
+        body['decisions']['0']['token'] = changed['token']
+        replaced = self.request('profiles/import', 'POST', body)['json']
+        self.assertEqual(replaced['name'], 'Ámbar')
+        self.assertEqual((replaced['id'], replaced['notes'], replaced['replaced']),
+                         (existing['id'], 'Nueva descripción', 1))
+        self.assertEqual(len(self.store.profiles()), 1)
+
+    def test_curve_names_are_unique_for_edits_and_creation(self):
+        base = self.store.save_profile(sample('Templado'))
+        self.store.save_profile(sample('Templado (1)'))
+        duplicate = self.request('profiles', 'POST', sample(' templado '))
+        self.assertEqual((duplicate['status'], duplicate['json']['suggested_name']), (409, 'templado (2)'))
+        rename = self.request('profiles/'+base['id'], 'PUT', sample('TEMPLADO (1)'))
+        self.assertEqual((rename['status'], rename['json']['suggested_name']), (409, 'TEMPLADO (2)'))
+        self.assertEqual(self.store.get_profile(base['id'])['name'], 'Templado')
+        unchanged = self.request('profiles/'+base['id'], 'PUT', sample('Templado'))
+        self.assertEqual(unchanged['status'], 200)
+
+    def test_skip_pending_profile_conflicts_imports_the_rest_of_the_file(self):
+        stored = [self.store.save_profile(sample(name)) for name in ('Ámbar', 'Vidrio')]
+        changes = [self.store.save_profile({**sample(p['name']+' temporal'), 'notes': 'Del archivo'}) for p in stored]
+        unique = self.store.save_profile(sample('Nueva'))
+        library = self.request('profiles/csv')['body'].decode('utf-8-sig').replace(' temporal,', ',')
+        for item in [*changes, unique]:
+            self.store.delete_profile(item['id'])
+        first = self.request('profiles/import', 'POST', library)['json']['conflict']
+        self.assertEqual(len(self.store.profiles()), 2)
+
+        payload = {'csv': library, 'skip_conflicts': True}
+        result = self.request('profiles/import', 'POST', payload)
+        self.assertEqual((result['status'], result['json']),
+                         (201, {'count': 1, 'replaced': 0, 'skipped': 2, 'conflicts_skipped': 2}))
+        self.assertEqual([self.store.get_profile(p['id']) for p in stored], stored)
+        self.assertIn('Nueva', [p['name'] for p in self.store.profiles()])
+        self.assertNotIn('conflict', result['json'])
+        self.assertIsNotNone(first['token'])
+
+    def test_offline_physical_memories_are_in_a_separate_read_only_snapshot(self):
+        self.worker.close()
+        simulator = self.worker._memory_source()
+        self.worker.mode = 'physical'
+        source = self.worker._memory_source()
+        points = sample()['segments']
+        stamp = '2026-12-24T17:51:04+00:00'
+        self.store.observe_memories(source, {2: points}, stamp)
+        self.store.observe_memories(simulator, {1: points}, stamp)
+        state = self.request('state', headers={'QUERY_STRING': 'view=web'})['json']
+        self.assertFalse(state['online'])
+        self.assertEqual(state['last_memory_reads'], {'2': {'segments': points, 'read_at': stamp}})
+        self.assertNotIn('last_memory_reads', self.worker.snapshot(compact=True))
 
     def test_retrying_a_profile_draft_keeps_one_curve_and_the_edited_name(self):
         segments = self.worker.snapshot()['memories'][4]

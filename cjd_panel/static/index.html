@@ -76,14 +76,23 @@
   <div id="curves-list-view">
     <article class="card">
       <div class="card-heading">
-        <div class="curve-help-heading">
-          <h2 id="memory-inventory-title">Memorias del programador</h2>
-          <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre las memorias" aria-controls="curve-memory-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
+        <div class="memory-inventory-heading">
+          <div class="curve-help-heading">
+            <h2 id="memory-inventory-title">Memorias del programador</h2>
+            <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre las memorias" aria-controls="curve-memory-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
+          </div>
+          <div class="curve-help-heading" id="memory-unconfirmed" hidden>
+            <span class="memory-unconfirmed">Sin lectura confirmada</span>
+            <button id="memory-unconfirmed-info" type="button" class="button secondary curve-help-button memory-unconfirmed" aria-label="Ayuda sobre las últimas lecturas de las memorias" aria-controls="memory-unconfirmed-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
+          </div>
         </div>
       </div>
       <div id="curve-memory-help" class="curve-help-content" hidden>
         <p>El programador CJD tiene cuatro memorias internas. El simulador también tiene cuatro. Si quieres gestionarlas, puedes pulsar una memoria para abrir su curva o copiarla a la biblioteca.</p>
         <p>Puedes guardar tantas curvas como quieras en la biblioteca. Cuando inicias una cocción, CJD Control Panel reutiliza la memoria que ya contiene la curva. Si hace falta cargarla, te pide confirmación antes de usar la memoria 4.</p>
+      </div>
+      <div id="memory-unconfirmed-help" class="curve-help-content" hidden>
+        <p>El panel no puede confirmar la lectura actual. Los datos visibles proceden de la última lectura guardada. El contenido puede haber cambiado si alguien modificó una memoria directamente en el programador. Puedes consultar los tramos guardados pulsando su memoria.</p>
       </div>
       <div id="memories" class="memory-grid"></div>
     </article>
@@ -93,11 +102,13 @@
         <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre la biblioteca de curvas" aria-controls="curve-library-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
       </div>
       <div class="tool-buttons">
-        <button id="import-profile" class="button secondary">↑ Importar curva</button>
+        <button id="import-profile" class="button secondary">Importar curva/s</button>
+        <button id="export-library" class="button secondary" disabled>Exportar biblioteca</button>
         <button id="new-profile" class="button accent">+ Nueva curva</button>
       </div>
       <div id="curve-library-help" class="curve-help-content" hidden>
-        <p>Crea curvas con <strong>Nueva curva</strong> o trae una que ya tengas en CSV con <strong>Importar curva</strong>. Busca por nombre o descripción, marca tus favoritas con la estrella y usa <strong>Editar</strong>, <strong>Duplicar</strong> o <strong>Eliminar</strong> para organizar tu biblioteca.</p>
+        <p>Crea curvas con <strong>Nueva curva</strong> o trae una que ya tengas en CSV con <strong>Importar curva/s</strong>. Busca por nombre o descripción, marca tus favoritas con la estrella y usa <strong>Editar</strong>, <strong>Duplicar</strong> o <strong>Eliminar</strong> para organizar tu biblioteca.</p>
+        <p><strong>Exportar biblioteca</strong> guarda todas las curvas en un CSV. <strong>Importar curva/s</strong> omite las que ya coinciden y pregunta qué hacer si otra curva tiene el mismo nombre.</p>
         <p>Para enviar una curva a una memoria concreta, usa <strong>Cargar</strong>. Si al guardar una edición el panel detecta que la curva estaba cargada en una memoria, te ofrece actualizarla.</p>
       </div>
     </div>
@@ -173,7 +184,7 @@
     <li>Revisa la gráfica, la temperatura máxima y la duración. C01 representa la temperatura inicial del horno en el momento de iniciar.</li>
     <li>Pulsa <strong>Guardar curva</strong> para conservarla en la biblioteca. Si coincide con una memoria, puedes limitar el cambio a la biblioteca o elegir si actualizas esa memoria.</li>
   </ol>
-  <p>Con <strong>Importar curva</strong> puedes recuperar una curva desde un CSV. En el editor, <strong>Exportar CSV guardado</strong> descarga una copia de la curva guardada.</p>
+  <p>Con <strong>Importar curva/s</strong> puedes recuperar una curva desde un CSV. En el editor, <strong>Exportar CSV guardado</strong> descarga una copia de la curva guardada.</p>
   <h2>Buscar, copiar y cargar curvas</h2>
   <ul>
     <li>Usa <strong>Buscar una curva</strong> para encontrarla en la biblioteca. <strong>Duplicar</strong> crea una copia que puedes adaptar. <strong>Eliminar</strong> retira la curva de la biblioteca.</li>
@@ -325,6 +336,41 @@
     <button value="cancel" class="button secondary">Cancelar</button>
     <button value="library" class="button secondary">Solo biblioteca</button>
     <button id="save-memory-sync-accept" value="sync" class="button accent">Actualizar memoria</button>
+  </div>
+</form></dialog>
+<dialog id="cached-memory-dialog" aria-labelledby="cached-memory-title"><form method="dialog">
+  <h2 id="cached-memory-title"></h2>
+  <p id="cached-memory-date"></p>
+  <div class="table-scroll segments-scroll"><table>
+    <thead><tr><th>Tramo</th><th>Tª inicial</th><th>Duración</th><th>Tª final</th></tr></thead>
+    <tbody id="cached-memory-segments"></tbody>
+  </table></div>
+  <div class="dialog-actions"><button class="button secondary">Cerrar</button></div>
+</form></dialog>
+<dialog id="profile-name-dialog" aria-labelledby="profile-name-dialog-title"><form method="dialog">
+  <h2 id="profile-name-dialog-title">Ya existe una curva con ese nombre</h2>
+  <p id="profile-name-message"></p>
+  <label for="profile-name-suggestion">Nombre de la curva</label>
+  <input id="profile-name-suggestion" type="text" maxlength="120" required autofocus>
+  <div class="dialog-actions">
+    <button value="cancel" class="button secondary" formnovalidate>Cancelar</button>
+    <button value="save" class="button accent">Guardar curva</button>
+  </div>
+</form></dialog>
+<dialog id="import-profile-conflict" aria-labelledby="import-profile-conflict-title"><form method="dialog">
+  <h2 id="import-profile-conflict-title">Ya existe una curva con ese nombre</h2>
+  <p id="import-profile-incoming"></p>
+  <label for="import-profile-target">Curva guardada</label>
+  <select id="import-profile-target"></select>
+  <p id="import-profile-existing"></p>
+  <label for="import-profile-copy-name">Nombre si conservas las dos</label>
+  <input id="import-profile-copy-name" type="text" maxlength="120">
+  <p id="import-profile-name-warning" hidden></p>
+  <p>Si omites los conflictos pendientes, se importarán las demás curvas.</p>
+  <div class="dialog-actions import-conflict-actions">
+    <button value="cancel" class="button secondary" autofocus>Omitir conflictos pendientes</button>
+    <button value="replace" class="button secondary">Reemplazar</button>
+    <button value="keep" class="button secondary">Conservar las dos</button>
   </div>
 </form></dialog>
 <dialog id="review-memory-sync-dialog" aria-labelledby="review-memory-sync-title"><form method="dialog">

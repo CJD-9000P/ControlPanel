@@ -64,6 +64,12 @@
 .help-icon::before {content:"";width:18px;height:18px;background:currentColor;
   clip-path:path("M 9.5 0.8 A 2.2 2.2 0 1 1 9.5 5.2 A 2.2 2.2 0 1 1 9.5 0.8 Z M 5.4 6.7 L 11.4 6.1 L 9.6 13.6 C 9.3 14.8 9.8 15.1 10.8 14.9 Q 12 14.6 13.1 13.7 C 12.3 16.3 10.3 17.4 8.6 17.3 C 6.2 17.2 5.5 16 6 14.1 L 7.4 8.8 L 4.7 9.1 Z")}
 .curve-help-button:is(:hover,[aria-expanded="true"]) .help-icon {color:#60d791}
+.memory-unconfirmed,
+.curve-help-button.memory-unconfirmed .help-icon {color:#ff938a}
+.memory-inventory-heading {display:flex;align-items:center;flex-wrap:wrap;gap:0 16px}
+#memory-inventory-title {white-space:normal}
+.import-conflict-actions {flex-wrap:wrap}
+.trash-icon {width:14px;height:14px;vertical-align:-2px;margin-right:4px}
 .curve-help-button:focus-visible {outline:2px solid currentColor;outline-offset:1px}
 @media (pointer:coarse){.button.curve-help-button {min-width:44px;min-height:44px}}
 .curve-help-content {background:var(--raised);border-radius:8px;padding:8px 12px;color:var(--ink);font-size:13px;margin:8px 0 12px}
@@ -556,3 +562,4 @@ footer > a {
 @media (max-width:500px){.oven-server-panels {grid-template-columns:1fr}}
 @media (min-width:751px){body:not(.compact-panel) .topbar nav {flex:0 1 auto}
  body:not(.compact-panel) .topbar .connection-statuses {margin-left:auto}}
+#import-profile-conflict p {overflow-wrap:anywhere;white-space:pre-wrap}
