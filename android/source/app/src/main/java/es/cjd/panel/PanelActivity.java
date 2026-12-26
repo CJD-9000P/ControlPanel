@@ -75,7 +75,10 @@ public final class PanelActivity extends Activity {
     private boolean updateBusy;
     private static final java.util.regex.Pattern CSV_EXPORT =
             java.util.regex.Pattern.compile("/api/(firings|profiles)/([A-Za-z0-9_-]+)/csv");
+    private static final java.util.regex.Pattern UTF8_EXPORT_NAME =
+            java.util.regex.Pattern.compile(";\\s*filename\\*=UTF-8''([^;]+)", java.util.regex.Pattern.CASE_INSENSITIVE);
     private String pendingExport;
+    private boolean lookingUpExportName;
     private static final String NOTICE_SEEN = "remote_use_notice_seen";
     private static final String USE_NOTICE = "CJD Control Panel es una aplicación que permite consultar "
             + "el estado del horno remotamente. Las notificaciones pueden retrasarse o perderse. "
@@ -870,7 +873,7 @@ public final class PanelActivity extends Activity {
                 if (request.isForMainFrame() && "GET".equals(request.getMethod())) {
                     String filename = exportFilename(url.getPath());
                     if (filename != null) {
-                        chooseExportDestination(url, filename);
+                        prepareExport(url, filename);
                         return true;
                     }
                 }
@@ -971,14 +974,56 @@ public final class PanelActivity extends Activity {
 
     static String exportFilename(String path) {
         if ("/api/backup".equals(path)) return "cjd-backup.sqlite3";
+        if ("/api/profiles/csv".equals(path)) return "biblioteca-curvas.csv";
         if (path == null) return null;
         java.util.regex.Matcher csv = CSV_EXPORT.matcher(path);
         if (!csv.matches()) return null;
         return "firings".equals(csv.group(1)) ? "coccion-" + csv.group(2) + ".csv" : "curva.csv";
     }
 
+    private void prepareExport(Uri url, String filename) {
+        if (pendingExport != null || lookingUpExportName) return;
+        if (!"curva.csv".equals(filename)) {
+            chooseExportDestination(url, filename);
+            return;
+        }
+        lookingUpExportName = true;
+        PanelSettings profile = settings;
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            String suggestedName = filename;
+            try {
+                connection = PanelHttp.open(url.toString());
+                PanelHttp.authenticate(connection, profile.password());
+                if (connection.getResponseCode() == 200) {
+                    String disposition = connection.getHeaderField("Content-Disposition");
+                    if (disposition != null) {
+                        java.util.regex.Matcher match = UTF8_EXPORT_NAME.matcher(disposition);
+                        if (match.find()) {
+                            String name = Uri.decode(match.group(1).trim());
+                            if (name.endsWith(".csv") && name.codePoints().noneMatch(
+                                    ch -> ch == '/' || ch == '\\' || Character.isISOControl(ch))) {
+                                suggestedName = name;
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // Use the default name if the panel cannot provide download metadata.
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            String proposedName = suggestedName;
+            runOnUiThread(() -> {
+                lookingUpExportName = false;
+                if (profile == settings && !isFinishing() && !isDestroyed()) {
+                    chooseExportDestination(url, proposedName);
+                }
+            });
+        }, "cjd-export-name").start();
+    }
+
     private void chooseExportDestination(Uri url, String filename) {
-        if (pendingExport != null) return;
         pendingExport = url.toString();
         Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType(filename.endsWith(".csv") ? "text/csv" : "application/octet-stream")
