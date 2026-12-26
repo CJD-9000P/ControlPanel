@@ -707,6 +707,23 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.request(path, 'DELETE')['status'], 200)
         self.assertEqual(self.request(path)['status'], 404)
 
+    def test_create_profile_from_memory_queues_only_selected_slot_once(self):
+        state = self.worker.snapshot()
+        baseline = state['memories'][2]
+        body = dict(name='Nueva copia', creation_id='a'*32, segments=[dict(s) for s in baseline],
+                    memory_updates=[2], mode_generation=state['mode_generation'],
+                    memory_origin=dict(memory=2, baseline=baseline, source=state['memory_source']))
+        body['segments'][0]['minutes'] = 35
+        result = self.request('profiles', 'POST', body)
+        self.assertEqual(result['status'], 201)
+        proposal, = result['json']['queued_memory_updates']
+        self.assertEqual(proposal['memory'], 2)
+        self.assertEqual(self.request('profiles', 'POST', body)['json']['id'], result['json']['id'])
+        pending, = self.worker.snapshot()['memory_proposals']
+        self.assertEqual(pending['id'], proposal['id'])
+        self.assertEqual(self.worker.snapshot()['memories'][2], baseline)
+        self.assertEqual(pending['program'], body['segments'])
+
     def test_edit_can_update_a_matching_memory_without_starting_the_oven(self):
         saved = self.store.save_profile(sample("Curva enlazada"))
         self.order('load', memory=2, profile_id=saved['id'])

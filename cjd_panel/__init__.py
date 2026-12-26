@@ -1,2 +1,2 @@
 """CJD Control Panel. Fuente única de versión del producto."""
-__version__ = "0.7.105"
+__version__ = "0.7.106"

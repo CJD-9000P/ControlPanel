@@ -198,6 +198,7 @@ function memoryOptions(ids, field){
  }).join('');
 }
 function memoryMarkup(){
+ if(!profilesLoaded)return '<p class="helper">Consultando la biblioteca…</p>';
  const cached=state.online?{}:state.last_memory_reads||{};
  const slots=Object.keys(cached).length
   ?Object.fromEntries([1,2,3,4].map(id=>[id,cached[id]?.segments]))
@@ -205,14 +206,15 @@ function memoryMarkup(){
  return Object.entries(slots).map(([id,segments])=>{
   const stored=cached[id];
   const known=(state.online||stored)&&segments?.length===20;
-  const disabled=stored?!known:busy||!state.online;
+  const disabled=busy||!known;
+  const pending=state.memory_proposals?.find(p=>p.memory===Number(id));
   const matching=known?matches(segments):[];
   const name=known?matchLabel(matching):'Sin lectura confirmada';
   const summary=known?metrics(segments):'';
-  const hint=stored?'Ver última lectura':!state.online?'':matching.length?'Ir al perfil':'Crear perfil desde esta memoria';
+  const hint=!known?'':pending?'Editar cambio pendiente':matching.length?'Editar curva':'Editar como nueva curva';
   const label=escapeHTML([`Memoria ${id}`,name,summary,hint].filter(Boolean).join('. '));
   return `<button type="button" class="memory-tile${matching.length?' known':''}"
-   ${stored?'data-cached-memory':'data-copy-memory'}="${id}" aria-label="${label}" ${disabled?'disabled':''}>
+   data-copy-memory="${id}" aria-label="${label}" ${disabled?'disabled':''}>
    <span class="memory-number" aria-hidden="true">${id}</span>
    <span class="memory-tile-summary">
     <strong>${escapeHTML(name)}</strong>
@@ -224,7 +226,7 @@ function memoryMarkup(){
  }).join('')||'<p class="helper">Esperando lectura de memorias.</p>';
 }
 function renderMemories(){
- const key=JSON.stringify([state.online,state.memory,state.memories,state.last_memory_reads,busy,profiles.map(p=>[p.id,p.name,p.updated_at])]);
+ const key=JSON.stringify([state.online,state.memory,state.memories,state.last_memory_reads,state.memory_proposals,busy,profiles.map(p=>[p.id,p.name,p.updated_at])]);
  if(key!==lastMemoryKey&&!pointerDown){
   $('memories').innerHTML=memoryMarkup();lastMemoryKey=key;
  }
@@ -696,7 +698,7 @@ function renderState(){
   journey={memory:null,step:0,fraction:0,active:null};
   lastMemoryKey=lastTableKey='';
   for(const id of ['load-dialog','start-curve-dialog','schedule-firing-dialog','manage-schedule-dialog',
-   'save-memory-sync','review-memory-sync-dialog']){
+   'memory-profile-dialog','save-memory-sync','review-memory-sync-dialog']){
    const dialog=$(id);
    if(dialog.open)dialog.close('cancel');
   }
@@ -773,6 +775,14 @@ function renderState(){
  updatePhysicalBadges();
  renderConnectionPrompt();
  const proposals=state.memory_proposals||[];
+ for(const id of reviewedMemoryProposals.keys()){
+  if(!proposals.some(p=>p.id===id))reviewedMemoryProposals.delete(id);
+ }
+ const review=$('review-memory-sync-dialog');
+ if(review.open){
+  const current=proposals.find(p=>p.id===review.dataset.proposal);
+  if(!current||review.dataset.reading!==reviewSignature(current))review.close('cancel');
+ }
  const count=proposals.length;
  $('memory-sync-notice').hidden=!count;
  $('memory-sync-count').textContent=count===1?'Una memoria pendiente de actualizar':`${count} memorias pendientes de actualizar`;
@@ -1188,7 +1198,45 @@ for(const [id,render] of [['profile-list',drawProfileCharts],['program-chart',re
   if(width)render();
  }).observe($(id));
 }
-async function editProfile(p,ident=null){if(savingProfile||dirty&&!await confirmAction('¿Cambiar de curva?','Los cambios sin guardar se perderán.'))return;selected=ident;profileCreationId=null;draft=structuredClone(p);dirty=false;$('curves-list-view').hidden=true;$('editor-view').hidden=false;$('editor-title').textContent=ident?'Editar curva':'Nueva curva';$('profile-name').value=p.name;$('profile-notes').value=p.notes||'';$('export-profile').disabled=!ident;
+async function editMemory(memory){
+ const stored=state.online?null:state.last_memory_reads?.[memory];
+ const segments=state.online?state.memories?.[memory]:stored?.segments;
+ if(busy||!profilesLoaded||segments?.length!==20)return;
+ const pending=state.memory_proposals?.find(p=>p.memory===memory);
+ const origin={memory,source:state.memory_source,generation:state.mode_generation,
+  offline:!state.online,read_at:stored?.read_at||state.timestamp,
+  baseline:pending?.baseline||segments,proposal_id:pending?.id};
+ const matching=matches(segments);
+ let profile=matching[0];
+ if(pending){
+  profile=profiles.find(p=>p.id===pending.profile_id);
+  if(!profile||!sameProgram(profile.segments,pending.program)){
+   await loadProfiles();
+   throw Error('La propuesta ha cambiado. Vuelve a abrir la memoria.');
+  }
+ }else if(matching.length>1){
+  $('memory-profile-title').textContent=`Memoria ${memory} · ¿Qué curva quieres editar?`;
+  $('memory-profile-options').innerHTML=matching.map((p,i)=>
+   `<option value="${i}">${escapeHTML(p.name)}</option>`).join('');
+  if(await scheduleDialogChoice($('memory-profile-dialog'))!=='edit')return;
+  profile=matching[Number($('memory-profile-options').value)];
+ }
+ await editProfile(profile||{name:'Copia de memoria '+memory,notes:'',segments},profile?.id,origin);
+}
+async function editProfile(p,ident=null,origin=null){
+ if(savingProfile||dirty&&!await confirmAction('¿Cambiar de curva?','Los cambios sin guardar se perderán.'))return;
+ selected=ident;profileCreationId=null;draft=structuredClone(p);dirty=false;
+ draft.memoryOrigin=origin;
+ $('curves-list-view').hidden=true;$('editor-view').hidden=false;
+ $('editor-title').textContent=ident?'Editar curva':'Nueva curva';
+ const notice=$('editor-memory');
+ notice.hidden=!origin;
+ if(origin){
+  const detail=origin.proposal_id?'Cambio pendiente':ident?'Curva de la biblioteca':'Nueva copia';
+  notice.textContent=`Memoria ${origin.memory} · ${detail}`+(origin.offline
+   ?` · Sin lectura confirmada. Última lectura guardada el ${date(origin.read_at)}.`:'');
+ }
+ $('profile-name').value=p.name;$('profile-notes').value=p.notes||'';$('export-profile').disabled=!ident;
  $('segments').innerHTML=p.segments.slice(0,19).map((s,i)=>`<tr><td>${i+1}</td><td>${i===0?'<strong class="initial-pv" id="initial-pv">PV · —</strong>':`<span data-start="${i}"></span>`}</td><td><input type="number" min="0" max="32767" step="1" required value="${s.minutes}" data-minutes="${i}" aria-label="Duración del tramo ${i+1}"><small class="unprogrammed-segment" data-unprogrammed="${i}" hidden>Sin programar</small></td><td><input type="number" min="0" max="1200" step="1" required value="${p.segments[i+1].temperature}" data-temperature="${i+1}" aria-label="Temperatura final C${i+2}"></td></tr>`).join('');previewCurve();$('profile-name').focus();}
 function formProfile(){
  const fallback=draft?.segments?.[0]?.temperature??0;
@@ -1228,12 +1276,28 @@ async function leaveEditor(){
  await loadProfiles();
 }
 async function chooseProfileMemorySync(body){
- if(!selected||!draft||sameProgram(draft.segments,body.segments))return {action:'library'};
- const offer=await api('profiles/'+selected+'/memory-targets');
+ if(draft?.memoryOrigin&&selected)body.expected_profile_version=draft.updated_at;
+ if(!draft||sameProgram(draft.segments,body.segments))return {action:'library'};
+ const origin=draft.memoryOrigin;
+ if(!origin&&!selected)return {action:'library'};
+ const offer=selected?await api('profiles/'+selected+'/memory-targets'):{targets:[]};
+ if(origin){
+  if(origin.source!==state.memory_source||origin.generation!==state.mode_generation){
+   throw Error('Cambió el origen de la memoria. Vuelve al horno de origen y abre de nuevo la memoria.');
+  }
+  // Limit a direct edit to this slot and any other pending changes for the same profile.
+  offer.targets=offer.targets.filter(t=>t.memory!==origin.memory&&state.memory_proposals?.some(
+   p=>p.memory===t.memory&&p.profile_id===selected));
+  const program=state.online?state.memories?.[origin.memory]:state.last_memory_reads?.[origin.memory]?.segments;
+  offer.targets.unshift({memory:origin.memory,read_at:origin.read_at,baseline:origin.baseline,program});
+  offer.generation=origin.generation;
+  offer.available=!origin.offline&&state.online&&state.memory_updates_available&&!!program;
+  offer.fromMemory=true;
+ }
  if(!offer.targets.length)return {action:'library'};
  const choice=await chooseMemoryTargets(offer);
  if(choice.action==='sync')Object.assign(body,{memory_updates:choice.slots,mode_generation:offer.generation,
-  expected_profile_version:draft.updated_at});
+  expected_profile_version:draft.updated_at,memory_origin:origin||undefined});
  return {...choice,offer};
 }
 async function chooseMemoryTargets(offer){
@@ -1245,6 +1309,7 @@ async function chooseMemoryTargets(offer){
   `<label><input type="checkbox" value="${t.memory}" checked> Memoria ${t.memory} · lectura ${escapeHTML(date(t.read_at))}</label>`).join('');
  $('save-memory-sync-message').textContent=immediate
   ?'El programa anterior coincide con estas memorias. ¿Quieres sustituirlo también en las memorias seleccionadas?'
+  :offer.fromMemory?'Puedes guardar la curva en la biblioteca y dejar pendiente el cambio de memoria. Tendrás que revisar y confirmar la carga con el horno parado y comunicado.'
   :'El programa anterior coincide con la última lectura o con una propuesta pendiente. Podrás revisar y confirmar los cambios cuando el programador esté disponible.';
  $('save-memory-sync-accept').textContent=immediate?'Guardar y actualizar':'Guardar y dejar pendiente';
  const check=()=>{$('save-memory-sync-accept').disabled=!targets.querySelector('input:checked');};
@@ -1312,6 +1377,7 @@ async function saveProfile(event){
   if(dirty){
    selected=saved.id;
    draft=saved;
+   $('editor-memory').hidden=true;
    profileCreationId=null;
    $('editor-title').textContent='Editar curva';
    $('export-profile').disabled=false;
@@ -1323,7 +1389,9 @@ async function saveProfile(event){
   try{
    await loadProfiles();
    if(saved.queued_memory_updates?.length){
-    if(sync.immediate){
+    // A fresh reading may have arrived while the confirmation dialog was open.
+    if(sync.immediate&&saved.queued_memory_updates.every(p=>
+     sameProgram(p.expected,sync.offer.targets.find(t=>t.memory===p.memory)?.program))){
      for(const proposal of saved.queued_memory_updates){
       await applyMemoryUpdate(proposal,sync.offer.generation);
      }
@@ -1814,7 +1882,11 @@ $('update-program').onclick=safe(async()=>{
   await requestPanelUpdate(version);
  }
 });
-const reviewedMemoryProposals=new Set();
+const reviewedMemoryProposals=new Map();
+function reviewSignature(proposal){
+ const observed=state.online?state.memories?.[proposal.memory]:null;
+ return JSON.stringify([state.memory_updates_available,observed?.map((s,i)=>[i?s.temperature:null,s.minutes])]);
+}
 function memoryProgramChanges(current,proposed){
  const changes=[];
  for(let i=0;i<19;i++){
@@ -1833,14 +1905,16 @@ async function reviewMemorySync(proposal){
  const observed=state.online?state.memories?.[proposal.memory]:null;
  const conflicting=observed&&!sameProgram(observed,proposal.baseline);
  const dialog=$('review-memory-sync-dialog');
+ dialog.dataset.proposal=proposal.id;
+ dialog.dataset.reading=reviewSignature(proposal);
  $('review-memory-sync-title').textContent=`Memoria ${proposal.memory} · ${proposal.name}`;
  $('review-memory-sync-message').textContent=conflicting
-  ?'La memoria también cambió en el programador. Revisa las diferencias antes de decidir.'
-  :observed?'Estos son los cambios que se cargarán.':'La propuesta está guardada. Se podrá revisar contra la memoria al recuperar la comunicación.';
+  ?'La memoria también cambió en el programador. A la izquierda ves los valores del horno y a la derecha los de la biblioteca. Si conservas la memoria, tu edición seguirá en la biblioteca.'
+  :observed?'La memoria coincide con la lectura original. Estos son los cambios que se cargarán.':'La propuesta está guardada. Se podrá revisar contra la memoria al recuperar la comunicación.';
  $('review-memory-sync-changes').innerHTML=memoryProgramChanges(observed||proposal.baseline,proposal.program)
   .map(text=>`<li>${escapeHTML(text)}</li>`).join('');
  $('apply-memory-sync').disabled=!observed||!state.memory_updates_available;
- reviewedMemoryProposals.add(proposal.id);
+ if(observed&&state.memory_updates_available)reviewedMemoryProposals.set(proposal.id,dialog.dataset.reading);
  const action=await scheduleDialogChoice(dialog);
  if(action==='apply'||action==='discard'){
   await command(action==='apply'?'apply_memory_proposal':'discard_memory_proposal',
@@ -1848,8 +1922,8 @@ async function reviewMemorySync(proposal){
  }
 }
 async function maybeReviewMemorySync(){
- if(!state.memory_updates_available||busy||savingProfile||dirty||firingDirty||document.hidden||document.querySelector('dialog[open]'))return;
- const proposal=state.memory_proposals?.find(item=>!reviewedMemoryProposals.has(item.id));
+ if(!state.memory_updates_available||busy||savingProfile||dirty||draft?.memoryOrigin||firingDirty||document.hidden||document.querySelector('dialog[open]'))return;
+ const proposal=state.memory_proposals?.find(item=>reviewedMemoryProposals.get(item.id)!==reviewSignature(item));
  if(proposal)await reviewMemorySync(proposal);
 }
 $('memory-sync-list').onclick=safe(async event=>{
@@ -2048,19 +2122,10 @@ $('profile-form').onsubmit=safe(saveProfile);
 $('back-curves').onclick=safe(leaveEditor);$('cancel-editor').onclick=safe(leaveEditor);
 $('export-profile').onclick=safe(()=>download('profiles/'+selected+'/csv','curva.csv'));
 $('export-library').onclick=safe(()=>download('profiles/csv','biblioteca-curvas.csv'));
-$('memories').onclick=safe(async e=>{const cached=e.target.closest('[data-cached-memory]');
- if(cached&&!state.online){
-  const id=cached.dataset.cachedMemory,reading=state.last_memory_reads?.[id];
-  if(!reading)return;
-  const segments=reading.segments;
-  $('cached-memory-title').textContent=`Memoria ${id} · ${matchLabel(matches(segments))}`;
-  $('cached-memory-date').textContent=`Última lectura guardada · ${date(reading.read_at)}. El contenido actual puede haber cambiado.`;
-  $('cached-memory-segments').innerHTML=segments.slice(0,Math.max(0,curvePoints(segments).length-1))
-   .map((point,i)=>`<tr><td>${i+1}</td><td>${fmt(point.temperature)} °C</td><td>${fmt(point.minutes)} min</td><td>${fmt(segments[i+1].temperature)} °C</td></tr>`).join('');
-  await scheduleDialogChoice($('cached-memory-dialog'));
-  return;
- }
- const b=e.target.closest('[data-copy-memory]');if(!b||b.disabled||busy||!state.online)return;const id=Number(b.dataset.copyMemory);const source=state.memories?.[id];if(!source)return;const match=matches(source)[0];if(match){$('profile-search').value='';renderProfileList();const card=$('profile-'+match.id);card.focus({preventScroll:true});card.scrollIntoView({behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});return;}await editProfile({name:'Copia de memoria '+id,notes:'Recuperada del programador; revisa y guarda para incorporarla a la biblioteca.',segments:source});});
+$('memories').onclick=safe(async e=>{
+ const button=e.target.closest('[data-copy-memory]');
+ if(button&&!button.disabled)await editMemory(Number(button.dataset.copyMemory));
+});
 $('cancel-load').onclick=()=>$('load-dialog').close();
 $('load-form').onsubmit=safe(async e=>{e.preventDefault();const memory=Number(new FormData($('load-form')).get('load-memory'));if(![1,2,3,4].includes(memory))throw Error('Elige una memoria de destino.');$('confirm-load').disabled=true;try{await command('load',{memory,profile_id:loadProfileID});$('load-dialog').close();await loadProfiles();}finally{$('confirm-load').disabled=false;}});
 for(const id of ['history-search','history-state','history-from','history-to','history-group','history-order'])$(id).addEventListener(id==='history-search'?'input':'change',renderHistory);

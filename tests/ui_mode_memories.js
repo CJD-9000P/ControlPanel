@@ -352,6 +352,32 @@ async function runModeMemoryUITests(source) {
   'Android registra solo el acceso de la app');
  page='curves';
  window.cjdAndroidSession='';
+ // The same editor opens from a saved reading, including slots without a library profile.
+ {
+  const oldEdit=editProfile,oldChoose=chooseMemoryTargets;
+  state={...awaitingUSB,memory_source:'USB',last_memory_reads:{2:{segments:physicalCurve},3:{segments:simCurve}}};
+  profiles=[physicalProfile];
+  const tiles=memoryMarkup();
+  check(tiles.includes('Editar curva')&&tiles.includes('Editar como nueva curva'),'Las lecturas guardadas se pueden editar');
+  editProfile=async(p,id,origin)=>{selected=id;draft={...p,memoryOrigin:origin};};
+  await editMemory(1);
+  check(!draft,'Sin lectura guardada no se abre el editor');
+  await editMemory(2);
+  check(selected===physicalProfile.id&&draft.memoryOrigin.offline,'Se abre la curva vinculada sin Modbus');
+  await editMemory(3);
+  check(!selected&&draft.segments===simCurve,'Se abre una copia cuando la memoria no tiene perfil');
+  state={...physical,memory_source:'USB',memory_updates_available:true,memories:{3:physicalCurve}};
+  chooseMemoryTargets=async offer=>{
+   check(!offer.available&&offer.targets.length===1,'Una copia sin conexión sigue requiriendo confirmación');
+   const target=offer.targets[0];
+   check(target.memory===3&&target.baseline===simCurve&&target.program===physicalCurve,'Conserva la referencia al reconectar');
+   return {action:'sync',slots:[3]};
+  };
+  const modified={segments:curve(25,240,20)};
+  await chooseProfileMemorySync(modified);
+  check(modified.memory_origin.memory===3&&modified.memory_updates[0]===3,'Solo se propone la memoria abierta');
+  editProfile=oldEdit;chooseMemoryTargets=oldChoose;showCurvesList();
+ }
  const saved={...simProfile,name:'Guardada'};
  formProfile=()=>saved;
  chooseProfileMemorySync=async()=>({action:'library'});

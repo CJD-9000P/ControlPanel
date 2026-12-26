@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.106
+
+- En «Mis curvas», pulsa una memoria para editar su curva o crear una copia, también desde la última lectura guardada sin Modbus.
+- Las ediciones sin conexión se pueden dejar pendientes. Al recuperar la comunicación, se comparan con el programa leído antes de confirmar la carga. Si sigues editando una propuesta, se conserva la referencia inicial.
+
 ## 0.7.105
 
 - En «Mis cocciones», cada cocción comparada ocupa una fila numerada en el mismo orden que la leyenda de la gráfica.

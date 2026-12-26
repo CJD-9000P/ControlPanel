@@ -27,6 +27,10 @@ En el detalle de una cocción cerrada puedes añadir, sustituir o quitar una fot
 
 ## Actualizar memorias al editar o importar una curva
 
+En **Mis curvas**, pulsa una memoria para editarla. Si varias curvas tienen ese programa, elige una. Si ninguna coincide, se abre una copia nueva. Si ya hay un cambio pendiente, se abre la propuesta para que puedas seguir editándola.
+
+Con **Sin lectura confirmada**, el editor muestra la fecha de la última lectura guardada. Las memorias que nunca se han leído quedan desactivadas. Al cambiar los tramos, elige **Solo biblioteca** o **Guardar y dejar pendiente**. Aunque vuelva Modbus mientras editas, la carga requiere una confirmación posterior. Si alguien modificó la memoria desde la última lectura, se avisa antes de cargar. **Conservar la memoria** mantiene el programa del horno y la curva editada en la biblioteca. **Más tarde** deja el aviso en **Control del horno**.
+
 Al importar una curva o una biblioteca, elige **Reemplazar** si quieres sustituir una curva guardada. Después de resolver los nombres, el panel comprueba si el programa anterior coincide con alguna memoria de ese horno según la última lectura. Si solo cambia la descripción, no se propone una carga.
 
 - **Solo biblioteca** guarda el reemplazo y deja intactas las memorias.

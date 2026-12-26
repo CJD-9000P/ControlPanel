@@ -486,6 +486,8 @@ class Application:
             if method == "POST":
                 if not isinstance(data, dict):
                     raise ValueError("El perfil debe ser un objeto.")
+                if data.get('memory_updates') is not None:
+                    return self.json(self._worker_result('save_edited_profile', {'id': None, 'profile': data}), 201)
                 return self.json(self.store.save_profile(data, creation_id=data.get('creation_id')), 201)
         if path == "/api/profiles/import" and method == "POST":
             batch = data if isinstance(data, dict) else {'csv': data}

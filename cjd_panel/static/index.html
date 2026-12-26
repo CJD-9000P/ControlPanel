@@ -88,11 +88,11 @@
         </div>
       </div>
       <div id="curve-memory-help" class="curve-help-content" hidden>
-        <p>El programador CJD tiene cuatro memorias internas. El simulador también tiene cuatro. Si quieres gestionarlas, puedes pulsar una memoria para abrir su curva o copiarla a la biblioteca.</p>
+        <p>El programador CJD tiene cuatro memorias internas. El simulador también tiene cuatro. Pulsa una memoria para editar la curva que coincide con ella. Si no está en la biblioteca, se abrirá como una copia nueva. Si hay un cambio pendiente, podrás seguir editándolo.</p>
         <p>Puedes guardar tantas curvas como quieras en la biblioteca. Cuando inicias una cocción, CJD Control Panel reutiliza la memoria que ya contiene la curva. Si hace falta cargarla, te pide confirmación antes de usar la memoria 4.</p>
       </div>
       <div id="memory-unconfirmed-help" class="curve-help-content" hidden>
-        <p>El panel no puede confirmar la lectura actual. Los datos visibles proceden de la última lectura guardada. El contenido puede haber cambiado si alguien modificó una memoria directamente en el programador. Puedes consultar los tramos guardados pulsando su memoria.</p>
+        <p>El panel no puede confirmar la lectura actual. Los datos visibles proceden de la última lectura guardada. El contenido puede haber cambiado si alguien modificó una memoria directamente en el programador. Pulsa una memoria para editarla. Puedes guardar solo en la biblioteca o dejar el cambio pendiente. Cuando vuelva la comunicación, podrás comparar ambas versiones y decidir cuál conservar en el programador.</p>
       </div>
       <div id="memories" class="memory-grid"></div>
     </article>
@@ -121,6 +121,7 @@
       <button id="back-curves" class="text-button">← Mis curvas</button>
       <h1 id="editor-title">Editar curva</h1>
     </div>
+    <p id="editor-memory" class="helper" hidden></p>
     <form id="profile-form">
       <div class="editor-top">
         <div>
@@ -188,7 +189,7 @@
   <h2>Buscar, copiar y cargar curvas</h2>
   <ul>
     <li>Usa <strong>Buscar una curva</strong> para encontrarla en la biblioteca. <strong>Duplicar</strong> crea una copia que puedes adaptar. <strong>Eliminar</strong> retira la curva de la biblioteca.</li>
-    <li>En <strong>Memorias en el programador</strong>, pulsa una memoria para localizar la curva coincidente o abrir una copia en el editor. Guarda esa copia si quieres añadirla a tu biblioteca.</li>
+    <li>En <strong>Memorias del programador</strong>, pulsa una memoria para editar su curva o crear una copia si aún no está en la biblioteca. Sin Modbus, puedes trabajar con la última lectura guardada. Si dejas una propuesta pendiente, podrás revisarla en <strong>Control del horno</strong> y elegir qué versión conservar en la memoria.</li>
     <li>Para llevar una curva al horno, pulsa <strong>Cargar</strong> en su tarjeta, elige <strong>Memoria 1</strong>, <strong>2</strong>, <strong>3</strong> o <strong>4</strong> y pulsa <strong>Cargar curva</strong>. Esto sustituye el contenido de esa memoria. Para iniciar la cocción, ve a <strong>Control del horno</strong>.</li>
   </ul>
   <a href="#curves" data-page="curves">Abrir Mis curvas</a>
@@ -338,14 +339,14 @@
     <button id="save-memory-sync-accept" value="sync" class="button accent">Actualizar memoria</button>
   </div>
 </form></dialog>
-<dialog id="cached-memory-dialog" aria-labelledby="cached-memory-title"><form method="dialog">
-  <h2 id="cached-memory-title"></h2>
-  <p id="cached-memory-date"></p>
-  <div class="table-scroll segments-scroll"><table>
-    <thead><tr><th>Tramo</th><th>Tª inicial</th><th>Duración</th><th>Tª final</th></tr></thead>
-    <tbody id="cached-memory-segments"></tbody>
-  </table></div>
-  <div class="dialog-actions"><button class="button secondary">Cerrar</button></div>
+<dialog id="memory-profile-dialog" aria-labelledby="memory-profile-title"><form method="dialog">
+  <h2 id="memory-profile-title"></h2>
+  <label for="memory-profile-options">Curvas que coinciden con esta memoria</label>
+  <select id="memory-profile-options"></select>
+  <div class="dialog-actions">
+    <button value="cancel" class="button secondary">Cancelar</button>
+    <button value="edit" class="button accent">Editar curva</button>
+  </div>
 </form></dialog>
 <dialog id="profile-name-dialog" aria-labelledby="profile-name-dialog-title"><form method="dialog">
   <h2 id="profile-name-dialog-title">Ya existe una curva con ese nombre</h2>

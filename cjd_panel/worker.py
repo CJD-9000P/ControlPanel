@@ -187,6 +187,7 @@ class Worker:
                 and not self._schedules and not pending
             ))
             if not compact:
+                result['memory_source'] = self._memory_source()
                 result['memory_updates_available'] = self._memory_updates_allowed(result)
                 result['memory_proposals'] = self.store.memory_proposals(self._memory_source())
                 if self.mode == 'physical' and not result['online']:
@@ -777,7 +778,8 @@ class Worker:
                     or any(type(slot) is not int or not 1 <= slot <= 4 for slot in requested)):
                 raise ValueError('Elige las memorias que quieres actualizar.')
             sync = (self._memory_source(), sorted(set(requested)), body.get('expected_profile_version'))
-        return self.store.save_profile(body, data['id'], sync=sync)
+        creation_id = body.get('creation_id') if data['id'] is None else None
+        return self.store.save_profile(body, data['id'], creation_id=creation_id, sync=sync)
 
     def _execute(self, operation, data, *, origin="app", deadline=None, guard=None, scheduled=None):
         saved_program_run = operation in ('run_library', 'repeat_firing')

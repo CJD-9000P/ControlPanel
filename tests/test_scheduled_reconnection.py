@@ -134,6 +134,48 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.assertEqual(self.adapter.writes, [])
         return item, proposal
 
+    def test_memory_copy_keeps_original_read_when_reconnected_before_save(self):
+        self.lose_connection()
+        snapshot = self.worker.snapshot()
+        baseline = snapshot['last_memory_reads'][2]['segments']
+        origin = dict(memory=2, source=snapshot['memory_source'], baseline=baseline)
+        modified = [dict(s) for s in baseline]
+        modified[0]['minutes'] = 35
+        body = dict(name='Copia de memoria 2', segments=modified, creation_id='b'*32,
+                    memory_origin=origin, memory_updates=[2], mode_generation=snapshot['mode_generation'])
+        self.adapter.registers[MEMORIES[2]+1] = 15
+        self.recover_connection()
+        result = self.worker._execute('save_edited_profile', dict(id=None, profile=body))
+        proposal, = self.store.memory_proposals(origin['source'])
+        self.assertEqual(proposal['baseline'], baseline)
+        self.assertEqual(proposal['program'], modified)
+        self.assertEqual(self.worker.memories[2][0]['minutes'], 15)
+        self.assertEqual(self.adapter.writes, [])
+        self.worker._execute('discard_memory_proposal', dict(id=proposal['id'], generation=self.worker.generation))
+        self.assertFalse(self.store.memory_proposals(origin['source']))
+        self.assertEqual(self.store.get_profile(result['id'])['segments'], modified)
+        self.assertEqual(self.adapter.writes, [])
+
+    def test_edit_pending_memory_preserves_baseline_and_rejects_stale_copies(self):
+        item, proposed = self.queue_memory_edit()
+        saved = self.store.get_profile(item['profile_id'])
+        source = self.worker._memory_source()
+        origin = dict(memory=2, source=source, proposal_id=item['id'])
+        proposed[0]['minutes'] = 45
+        body = dict(name=saved['name'], segments=proposed, memory_origin=origin, memory_updates=[2],
+                    mode_generation=self.worker.generation, expected_profile_version=saved['updated_at'])
+        self.worker._execute('save_edited_profile', dict(id=saved['id'], profile=body))
+        pending, = self.store.memory_proposals(source)
+        self.assertEqual(pending['baseline'][0]['minutes'], 10)
+        self.assertEqual(pending['program'][0]['minutes'], 45)
+        for ref in (origin, dict(origin, source='otro'), dict(memory=2, source=source)):
+            with self.assertRaises(ValueError):
+                self.worker._execute('save_edited_profile', dict(id=None, profile=dict(
+                    body, name='Otra copia', memory_origin=ref, creation_id='c'*32)))
+        self.assertEqual(self.store.memory_proposals(source), [pending])
+        self.assertEqual(len(self.store.profiles()), 1)
+        self.assertEqual(self.adapter.writes, [])
+
     def test_offline_proposal_survives_restart_and_requires_review_after_external_change(self):
         item, proposed = self.queue_memory_edit()
         source = self.worker._memory_source()

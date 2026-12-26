@@ -9,7 +9,7 @@ import re
 import sqlite3
 import threading
 import uuid
-from .model import profile, utcnow
+from .model import integer, profile, utcnow
 from .analysis import summarize, curve_key, chart_data, segment_observed_times
 
 
@@ -325,6 +325,31 @@ class Store:
         with self.lock, self.db:
             self.db.execute('DELETE FROM memory_proposals WHERE source=? AND id=?', (source, ident))
 
+    def _editor_memory_target(self, source, origin, previous):
+        """Keep the original comparison point even if Modbus recovered during editing."""
+        if not isinstance(origin, dict) or origin.get('source') != source:
+            raise ValueError('Cambió el origen de la memoria. Vuelve a abrirla.')
+        slot = integer(origin.get('memory'), 'Memoria', 1, 4)
+        reading = self.memory_observations(source).get(slot)
+        if not reading:
+            raise ValueError('No hay una lectura guardada de esa memoria.')
+        pending = next((p for p in self.memory_proposals(source) if p['memory'] == slot), None)
+        if origin.get('proposal_id') != (pending and pending['id']) or (
+                pending and (not previous or pending['profile_id'] != previous['id'])):
+            raise ValueError('Cambió la propuesta pendiente. Vuelve a abrir la memoria.')
+        if pending:
+            baseline = pending['baseline']
+        elif previous:
+            baseline = previous['segments']
+        else:
+            # A device may have an empty slot. It is a valid reference, never a program to load.
+            points = origin.get('baseline')
+            if not isinstance(points, list) or len(points) != 20 or not all(isinstance(p, dict) for p in points):
+                raise ValueError('Lectura de memoria no válida.')
+            baseline = [dict(temperature=integer(p.get('temperature'), 'Temperatura', 0, 65535),
+                             minutes=integer(p.get('minutes'), 'Tiempo', 0, 65535)) for p in points]
+        return dict(memory=slot, program=reading['segments'], baseline=baseline)
+
     def save_profile(self, data, ident=None, *, creation_id=None, sync=None):
         clean = profile(data)
         if creation_id is not None and (not isinstance(creation_id, str)
@@ -332,6 +357,9 @@ class Store:
             raise ValueError('Identificador de la nueva curva no válido.')
         with self.lock, self.db:
             previous = self.get_profile(ident) if ident else None
+            if (previous and not sync and 'expected_profile_version' in data
+                    and previous['updated_at'] != data['expected_profile_version']):
+                raise ValueError('La curva cambió mientras la editabas. Vuelve a abrirla.')
             row_id = ident or creation_id
             stored_names = {row['name'].casefold() for row in self.db.execute('SELECT name FROM profiles WHERE id<>?',
                             (row_id or '',))}
@@ -345,9 +373,17 @@ class Store:
             source = None
             if sync:
                 source, requested, version = sync
-                if not changed or previous['updated_at'] != version:
+                if previous and (not changed or previous['updated_at'] != version):
                     raise ValueError('La curva cambió mientras la editabas. Vuelve a abrirla.')
-                candidates = {item['memory']: item for item in self.memory_targets(source, previous)}
+                if not previous and persisted:
+                    saved = self.get_profile(row_id)
+                    if all(saved[key] == value for key, value in clean.items()):
+                        return saved
+                    raise ValueError('La copia ya se guardó. Vuelve a abrirla desde la biblioteca.')
+                candidates = {item['memory']: item for item in self.memory_targets(source, previous)} if previous else {}
+                if 'memory_origin' in data:
+                    target = self._editor_memory_target(source, data['memory_origin'], previous)
+                    candidates[target['memory']] = target
                 if not set(requested).issubset(candidates):
                     raise ValueError('Cambiaron las memorias coincidentes. Revisa las opciones de guardado.')
                 targets = [candidates[slot] for slot in requested]
@@ -357,7 +393,7 @@ class Store:
               segments=excluded.segments,updated_at=excluded.updated_at''',
               (ident, clean["name"], clean["notes"], json.dumps(clean["segments"]), utcnow()))
             result = self.get_profile(ident)
-            if changed:
+            if changed or targets:
                 proposals = self._replace_memory_proposals(source, result, targets)
                 if proposals:
                     result['queued_memory_updates'] = proposals
