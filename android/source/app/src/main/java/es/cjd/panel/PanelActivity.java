@@ -148,7 +148,7 @@ public final class PanelActivity extends Activity {
                 () -> showStatus(panelIndicator.getContentDescription()));
         bar.addView(modbusIndicator, new LinearLayout.LayoutParams(dp(42), dp(48)));
         bar.addView(panelIndicator, new LinearLayout.LayoutParams(dp(42), dp(48)));
-        bar.addView(icon(R.drawable.ic_refresh, "Recargar panel", this::refreshPanel),
+        bar.addView(icon(R.drawable.ic_refresh, "Recargar panel", this::reloadFromToolbar),
                 new LinearLayout.LayoutParams(dp(48), dp(48)));
         bar.addView(icon(R.drawable.ic_more, "Menú del panel", this::showMenu),
                 new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -315,6 +315,9 @@ public final class PanelActivity extends Activity {
                 + "Conecta el móvil y el servidor a la misma red o a una red privada como Tailscale. "
                 + "En «Ajustes» escribe la IP del servidor. La app buscará el horno en 8080 y el simulador en 8090. "
                 + "Si usas otro puerto, escríbelo junto a la IP.<br><br>"
+                + "Si el icono de red se pone rojo, verás los últimos datos recibidos. "
+                + "Espera a que se recupere la conexión para guardar o enviar órdenes. "
+                + "Mantén el editor abierto para conservar los cambios sin guardar.<br><br>"
                 + "<b>Hornos y avisos</b><br>"
                 + "Pulsa el nombre del horno para cambiar de perfil o añadir otro. "
                 + "Cada perfil guarda su propia dirección, contraseña y avisos. "
@@ -535,16 +538,19 @@ public final class PanelActivity extends Activity {
 
     private void refreshIndicators() {
         MonitorService.Connections current = MonitorService.connections(settings);
-        if (page != null) {
-            if (panelGrace.expired(current.panel == MonitorService.Link.LOST, SystemClock.elapsedRealtime())) {
-                showPanelUnavailable();
-            } else if (panelRendered && panelUnavailable && current.panel == MonitorService.Link.CONFIRMED) {
-                showPanelContent();
-            }
+        boolean lost = current.panel == MonitorService.Link.LOST;
+        if (page != null && panelGrace.showRetryScreen(panelRendered, lost, SystemClock.elapsedRealtime())) {
+            showPanelUnavailable();
         }
         if (current == lastConnections) return;
+        if (page != null && panelRendered && lost
+                && (lastConnections == null || lastConnections.panel != MonitorService.Link.LOST)) {
+            // Lock the controls even if a WebView request is still waiting for its timeout.
+            page.evaluateJavascript("if (typeof retainPanelView === 'function') retainPanelView();", null);
+        }
         lastConnections = current;
-        drawLink(panelIndicator, current.panel, R.drawable.ic_wifi_on, R.drawable.ic_wifi_off, current.detail);
+        drawLink(panelIndicator, current.panel, R.drawable.ic_wifi_on, R.drawable.ic_wifi_off,
+                lost && panelRendered ? "Sin conexión con el panel. Se muestran los últimos datos recibidos." : current.detail);
         if (current.simulated) {
             String description = current.modbus == MonitorService.Link.CONFIRMED
                     ? "Simulador activo · Sin horno físico" : "Simulador sin lectura";
@@ -608,6 +614,14 @@ public final class PanelActivity extends Activity {
         if (request == NOTIFICATIONS_REQUEST && settings.configured() && !MonitorService.running) {
             startMonitoring();
         }
+    }
+
+    private void reloadFromToolbar() {
+        if (panelRendered && MonitorService.connections(settings).panel == MonitorService.Link.LOST) {
+            showStatus("Sin conexión. El panel se actualizará al reconectar.");
+            return;
+        }
+        refreshPanel();
     }
 
     private void refreshPanel() {

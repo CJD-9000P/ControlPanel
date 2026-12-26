@@ -1,12 +1,12 @@
 package es.cjd.panel;
 
-/** Keeps a rendered page visible during short gaps in the network monitor. */
+/** Only the initial load may need the retry screen. A rendered panel polls in place. */
 final class PanelConnectionGrace {
     private static final long GRACE_MS = 8000;
     private long failedSince = -1;
 
-    boolean expired(boolean failed, long now) {
-        if (!failed) {
+    boolean showRetryScreen(boolean rendered, boolean failed, long now) {
+        if (rendered || !failed) {
             reset();
             return false;
         }
