@@ -121,24 +121,24 @@
       </div>
       <div id="memories" class="memory-grid"></div>
     </article>
-    <div class="summary-strip section-actions">
+    <div class="summary-strip section-actions library-actions">
       <div class="curve-help-heading">
-        <strong id="profile-count">0 curvas guardadas</strong>
+        <strong id="profile-count">0 curvas en la biblioteca</strong>
         <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre la biblioteca de curvas" aria-controls="curve-library-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
       </div>
       <div class="tool-buttons">
-        <button id="import-profile" class="button secondary">Importar curva/s</button>
+        <button type="button" id="toggle-profile-search" class="button secondary" aria-expanded="false" aria-controls="profile-search">Buscar</button>
+        <button id="import-profile" class="button secondary">Importar</button>
         <button id="export-library" class="button secondary" disabled>Exportar biblioteca</button>
-        <button id="new-profile" class="button accent">+ Nueva curva</button>
+        <button id="new-profile" class="button accent">Nueva curva</button>
       </div>
+      <input id="profile-search" type="search" aria-label="Buscar una curva por nombre o descripción" placeholder="Nombre o descripción…" hidden>
       <div id="curve-library-help" class="curve-help-content" hidden>
-        <p>Crea curvas con <strong>Nueva curva</strong> o trae una que ya tengas en CSV con <strong>Importar curva/s</strong>. Busca por nombre o descripción, marca tus favoritas con la estrella y usa <strong>Editar</strong>, <strong>Duplicar</strong> o <strong>Eliminar</strong> para organizar tu biblioteca.</p>
-        <p><strong>Exportar biblioteca</strong> guarda todas las curvas en un CSV. <strong>Importar curva/s</strong> omite las que ya coinciden y pregunta qué hacer si otra curva tiene el mismo nombre.</p>
+        <p>Crea curvas con <strong>Nueva curva</strong> o trae una que ya tengas en CSV con <strong>Importar</strong>. Pulsa <strong>Buscar</strong> para filtrar por nombre o descripción. Marca tus favoritas con la estrella y usa <strong>Editar</strong>, <strong>Duplicar</strong> o <strong>Eliminar</strong> para organizar tu biblioteca.</p>
+        <p><strong>Exportar biblioteca</strong> guarda todas las curvas en un CSV. <strong>Importar</strong> omite las que ya coinciden y pregunta qué hacer si otra curva tiene el mismo nombre.</p>
         <p>Para enviar una curva a una memoria concreta, usa <strong>Cargar</strong>. Si al guardar una edición el panel detecta que la curva estaba cargada en una memoria, te ofrece actualizarla.</p>
       </div>
     </div>
-    <label for="profile-search">Buscar una curva</label>
-    <input id="profile-search" type="search" placeholder="Nombre o descripción…">
     <div id="profile-list" class="profile-list"></div>
   </div>
   <article id="editor-view" class="card editor" hidden>
@@ -210,7 +210,7 @@
     <li>Revisa la gráfica, la temperatura máxima y la duración. C01 representa la temperatura inicial del horno en el momento de iniciar.</li>
     <li>Pulsa <strong>Guardar curva</strong> para conservarla en la biblioteca. Si coincide con una memoria, puedes limitar el cambio a la biblioteca o elegir si actualizas esa memoria.</li>
   </ol>
-  <p>Con <strong>Importar curva/s</strong> puedes recuperar una curva o una biblioteca desde un CSV. Si reemplazas un programa que coincide con la última lectura de una memoria, puedes actualizarla o elegir <strong>Solo biblioteca</strong>. Si el horno está ocupado o apagado, puedes dejar el cambio pendiente y confirmarlo cuando vuelva a estar disponible. En el editor, <strong>Exportar CSV guardado</strong> descarga una copia de la curva guardada.</p>
+  <p>Con <strong>Importar</strong> puedes recuperar una curva o una biblioteca desde un CSV. Si reemplazas un programa que coincide con la última lectura de una memoria, puedes actualizarla o elegir <strong>Solo biblioteca</strong>. Si el horno está ocupado o apagado, puedes dejar el cambio pendiente y confirmarlo cuando vuelva a estar disponible. En el editor, <strong>Exportar CSV guardado</strong> descarga una copia de la curva guardada.</p>
   <h2>Buscar, copiar y cargar curvas</h2>
   <ul>
     <li>Usa <strong>Buscar una curva</strong> para encontrarla en la biblioteca. <strong>Duplicar</strong> crea una copia que puedes adaptar. <strong>Eliminar</strong> retira la curva de la biblioteca.</li>

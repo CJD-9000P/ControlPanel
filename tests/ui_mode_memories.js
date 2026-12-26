@@ -101,6 +101,16 @@ async function runModeMemoryUITests(source) {
  check($('control-library').dataset.awaitingCurve==='true','El selector vacío queda resaltado');
  check(startsAt('mini-sim',34),'PV inicial confirmada en la biblioteca');
  const savedLibrary=$('profile-list').innerHTML;
+ check($('profile-count').textContent==='2 curvas en la biblioteca','El contador indica el total de la biblioteca');
+ $('profile-search').hidden=true;
+ $('toggle-profile-search').onclick();
+ check(!$('profile-search').hidden&&$('profile-search').focused&&$('toggle-profile-search').getAttribute('aria-expanded')==='true',
+  'Buscar muestra y enfoca el filtro');
+ $('profile-search').value='SIMULADOR';
+ $('profile-search').oninput();
+ check(!$('profile-list').innerHTML.includes(physicalProfile.name)&&$('profile-list').innerHTML.includes(simProfile.name),'Buscar filtra la biblioteca');
+ $('toggle-profile-search').onclick();
+ check($('profile-search').hidden&&!$('profile-search').value&&$('profile-list').innerHTML===savedLibrary,'Cerrar Buscar restaura todas las curvas');
 
  check($('control-curve').options.map(o=>o.value).join(',')===',sim,physical','Ofrece toda la biblioteca incluso si todavía no está cargada');
  $('control-curve').value='physical';$('control-curve').onchange();
@@ -362,6 +372,18 @@ async function runModeMemoryUITests(source) {
  await refresh({events:false});
  check(calls.filter(path=>path==='/api/access/browser').length===1&&accessBodies[1].session===window.cjdAndroidSession,
   'Android registra solo el acceso de la app');
+ const interrupted=request('/api/state?view=web'),retryFailed=request('/api/state?view=web');
+ const lost=refresh({events:false});
+ interrupted.reject(new TypeError('sin red'));
+ retryFailed.reject(new TypeError('sin red'));
+ await lost;
+ check(state.server_unavailable&&$('pv').textContent==88&&$('run').disabled&&!canStartFiring(),
+  'Android conserva la última lectura sin habilitar órdenes');
+ const beforeWrite=calls.length;
+ await api('profiles',{method:'POST',body:{}}).then(()=>{throw Error('Debía bloquear el envío');},()=>{});
+ check(calls.length===beforeWrite,'Sin conexión no se envían cambios al servidor');
+ await receiveState({...physical,pv:94});
+ check(!state.server_unavailable&&$('pv').textContent==94&&!$('run').disabled,'La siguiente lectura desbloquea el panel');
  page='curves';
  window.cjdAndroidSession='';
  // The same editor opens from a saved reading, including slots without a library profile.

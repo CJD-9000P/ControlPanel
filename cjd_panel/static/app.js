@@ -40,6 +40,8 @@ async function api(path,options={}){
  const headers={'X-CJD-Request':'1',...options.headers};if(token)headers.Authorization='Basic '+btoa(String.fromCharCode(...new TextEncoder().encode(':'+token)));
  if(options.body&&typeof options.body!=='string'&&!(typeof Blob!=='undefined'&&options.body instanceof Blob)){options.body=JSON.stringify(options.body);headers['Content-Type']='application/json';}
  const method=options.method||'GET',route=path.split('?')[0];
+ if(method!=='GET'&&state.server_unavailable&&window.cjdAndroidSession)
+  throw Error('Sin conexión con el panel. Espera a que se recupere antes de guardar o enviar órdenes.');
  let timeoutMs=method==='GET'?12000:20000;
  let timeoutMessage='El servidor local no responde a tiempo; consulta el estado antes de repetir una orden.';
  if(route==='backup'){
@@ -730,7 +732,8 @@ function renderState(){
  $('connection-error').hidden=online;$('connection-error').textContent=state.error||'Esperando respuesta.';
  if(online&&state.state===0&&lastState!==null&&lastState!==0)$('control-curve').value='';
  if(online)lastState=state.state;
- const scheduleLocked=busy||!online||state.state!==0||!!scheduled||!!completion;
+ const controlsLocked=busy||!!state.server_unavailable||!online;
+ const scheduleLocked=controlsLocked||state.state!==0||!!scheduled||!!completion;
  const editingLocked=busy||!!state.server_unavailable||scheduled?.id!==editingSchedule?.id;
  const timeLocked=editingSchedule?editingLocked:scheduleLocked;
  $('start-date').disabled=timeLocked;
@@ -763,14 +766,14 @@ function renderState(){
   button.hidden=!actions.includes(id);
   button.disabled=button.hidden||(id==='run'
    ?completion?busy||!!state.server_unavailable:scheduleLocked||!profiles.length
-   :busy||!online);
+   :controlsLocked);
  }
  $('run').textContent=completion?'OK':'▶ Iniciar';
  $('repeat-firing').disabled=!canStartFiring();
  renderMemories();renderProgram();renderSegmentTime();
  if(page==='curves'&&!$('curves-list-view').hidden)drawProfileCharts();
  if(page==='curves'&&!$('editor-view').hidden)previewCurve();
- document.querySelectorAll('[data-profile-action="load"]').forEach(b=>b.disabled=busy||!online||state.state!==0);
+ document.querySelectorAll('[data-profile-action="load"]').forEach(b=>b.disabled=controlsLocked||state.state!==0);
  updatePhysicalBadges();
  renderConnectionPrompt();
  const proposals=state.memory_proposals||[];
@@ -830,6 +833,11 @@ $('live-readings').ontoggle=()=>refreshLiveReadings(true);
 liveHours.onchange=liveMinutes.onchange=()=>refreshLiveReadings(true);
 
 function renderSegmentTime(){
+ if(state.server_unavailable&&state.online){
+  segmentClock=null;
+  renderEnlargedProgramStatus();
+  return;
+ }
  const {online,state:runState,active_firing,memory,step,minutes,mode_generation}=state;
  const total=step>=1&&step<=19?state.memories?.[memory]?.[step-1]?.minutes:null;
  const progress=$('segment-progress'),display=$('segment-progress-display'),caption=$('segment-percentage');
@@ -1075,6 +1083,15 @@ function reportPanelAccess(){
   reportedPanelAccess=false;
  });
 }
+// Android keeps the current document open. Only a fresh state response unlocks writes.
+function retainPanelView(){
+ if(!window.cjdAndroidSession||!state.version)return false;
+ if(!state.server_unavailable){
+  state={...state,server_unavailable:true,memory_updates_available:false};
+  renderState();
+ }
+ return true;
+}
 const webStatePath='state?view=web';
 async function refresh({events=true}={}){
  const request=++stateRequest;
@@ -1084,6 +1101,7 @@ async function refresh({events=true}={}){
   catch(e){
    if(request!==stateRequest)return;
    if(attempt===0&&(e instanceof TypeError||[502,503,504].includes(e.status)))continue;
+   if(retainPanelView())return;
    state={...state,online:false,server_unavailable:true,error:'Sin comunicación con el servidor local: '+e.message};
    renderState();
    return;
@@ -1157,7 +1175,7 @@ async function loadProfiles(){profiles=await api('profiles');profilesLoaded=true
 function renderProfileList(){
  const search=$('profile-search').value.toLocaleLowerCase();
  const filtered=profiles.filter(p=>(p.name+' '+p.notes).toLocaleLowerCase().includes(search));
- $('profile-count').textContent=`${profiles.length} curvas guardadas`;
+ $('profile-count').textContent=`${profiles.length} ${profiles.length===1?'curva':'curvas'} en la biblioteca`;
  $('export-library').disabled=!profiles.length;
  $('profile-list').innerHTML=filtered.length?filtered.map(p=>`<article id="profile-${escapeHTML(p.id)}" class="profile-card" tabindex="-1">
   <div>
@@ -1568,8 +1586,8 @@ function setChartView(scale,left,top){
 function renderEnlargedProgramStatus(){
  if(enlargedChart!=='program-chart'||!chartDialog.open)return;
  $('firing-chart-step').textContent=$('step').textContent;
- $('firing-chart-state').className=$('programmer-state').className;
- $('firing-chart-state-label').textContent=$('state-text').textContent;
+ $('firing-chart-state').className=state.server_unavailable?'state-metric':$('programmer-state').className;
+ $('firing-chart-state-label').textContent=state.server_unavailable?'SIN CONEXIÓN':$('state-text').textContent;
  const {online,state:runState,memory,step,minutes}=state;
  const active=online&&[1,2].includes(runState)&&Number.isInteger(step)&&step>=1&&step<=19;
  const elapsed=active?state.segment_run_seconds?.[memory]?.[step]:null;
@@ -1816,7 +1834,7 @@ function canRepeatFiring(firing){
  return !!firing?.ended_at&&firing.snapshot?.length===20&&firing.snapshot.slice(0,19).some(segment=>segment.minutes>0);
 }
 function canStartFiring(){
- return !busy&&state.online&&state.state===0&&!state.scheduled_start&&!state.completed_firing;
+ return !busy&&!state.server_unavailable&&state.online&&state.state===0&&!state.scheduled_start&&!state.completed_firing;
 }
 function renderFiringDetail(updateForms=true){
  const f=details[0];if(!f)return;
@@ -2126,7 +2144,19 @@ for(const button of document.querySelectorAll('[data-curve-help]')){
  };
 }
 $('new-profile').onclick=safe(()=>editProfile({name:'',notes:'',segments:Array.from({length:20},(_,i)=>({temperature:i?100:state.online?state.pv:0,minutes:i===0?10:0}))}));
+function setProfileSearch(open){
+ const field=$('profile-search'),toggle=$('toggle-profile-search');
+ field.hidden=!open;
+ toggle.setAttribute('aria-expanded',String(open));
+ if(open){field.focus();return;}
+ if(field.value){field.value='';renderProfileList();}
+ toggle.focus();
+}
+$('toggle-profile-search').onclick=()=>setProfileSearch($('profile-search').hidden);
 $('profile-search').oninput=renderProfileList;
+$('profile-search').onkeydown=event=>{
+ if(event.key==='Escape'){event.preventDefault();setProfileSearch(false);}
+};
 $('profile-list').onclick=safe(async e=>{const b=e.target.closest('[data-profile-action]');if(!b)return;const p=profiles.find(p=>p.id===b.dataset.id);if(!p)throw Error('Curva no disponible.');switch(b.dataset.profileAction){case'favorite':{
  b.disabled=true;
  try{await api('profiles/'+p.id+'/favorite',{method:'PUT',body:{favorite:!p.favorite}});await loadProfiles();
@@ -2301,7 +2331,7 @@ async function init(){
  }
  await refresh();try{await loadProfiles();await openPanelRoute();}catch(e){if(!$('auth-dialog').open)toast(e.message,true);}let nextEvents=performance.now()+2000,nextHistory=0,lastHistoryFiring=null,refreshingHistory=false;
  function refreshDelay(){
-  return page==='control'&&state.mode==='simulator'&&state.online&&state.state===1?500:2000;
+  return !state.server_unavailable&&page==='control'&&state.mode==='simulator'&&state.online&&state.state===1?500:2000;
  }
  async function tick(){
   try{
@@ -2309,6 +2339,7 @@ async function init(){
    const now=performance.now(), events=now>=nextEvents;
    if(events)nextEvents=now+2000;
    await refresh({events});
+   if(state.server_unavailable)return;
    if(page==='control'&&$('live-readings').open&&now>=nextLive)void refreshLiveReadings();
    if(page==='history'&&!refreshingHistory&&(now>=nextHistory||state.active_firing!==lastHistoryFiring)){
     lastHistoryFiring=state.active_firing;

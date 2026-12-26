@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.108
+
+- «Mis curvas» reúne el contador de la biblioteca y los cuatro botones. «Buscar» despliega el filtro por nombre o descripción y lo limpia al cerrarlo.
+- Con Android 0.4.24, un corte de red conserva la vista y el borrador abiertos. Los mandos y las escrituras esperan a que el panel vuelva a responder.
+
 ## 0.7.107
 
 - En «Control del horno», la temperatura máxima y la duración aparecen debajo del selector de curva. Cuando el selector está visible, el nombre se muestra una sola vez.

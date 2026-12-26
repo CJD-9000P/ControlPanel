@@ -828,7 +828,7 @@ class Worker:
         if operation == 'import_profiles':
             import_batch = data.get('import_batch')
             if not callable(import_batch):
-                raise ValueError('Selecciona el archivo en Importar curva/s.')
+                raise ValueError('Pulsa Importar y selecciona el archivo.')
             return import_batch(source=self._memory_source(), generation=self.generation,
                                 available=self._memory_updates_allowed(self.snapshot(compact=True)))
         if operation == 'save_edited_profile':

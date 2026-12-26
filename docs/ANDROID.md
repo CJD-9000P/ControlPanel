@@ -18,7 +18,9 @@ El teléfono tiene que seguir teniendo acceso al panel para recibir sus cambios.
 
 **⋮ → Ayuda** resume los requisitos y la conexión. En **⋮ → Acerca de** puedes consultar la versión. En **⋮ → Buscar actualización de Android** puedes buscar una nueva versión de la app. Si hay una nueva, la app descarga el APK de GitHub, verifica su integridad y firma y abre la confirmación de instalación de Android. Para autorizar la primera actualización desde la app puede ser necesario concederle permiso de instalación. La actualización con la misma firma conserva la configuración. Si Play Protect bloquea la instalación, detente y comprueba que descargaste el APK desde el enlace del proyecto.
 
-**Buscar actualización de Android** instala una versión de la app. **Actualizar panel web** consulta la versión que ofrece el servidor y usa las mismas condiciones que el navegador. Si se corta la conexión, puedes pulsar **Reintentar** y consultar la última lectura confirmada con su hora. Las alertas de temperatura abren **Control del horno** y las de final abren la cocción si el servidor dispone de su detalle.
+**Buscar actualización de Android** instala una versión de la app. **Actualizar panel web** consulta la versión que ofrece el servidor y usa las mismas condiciones que el navegador. Si todavía no ha cargado el panel, la app reintenta la conexión automáticamente y puedes pulsar **Reintentar**.
+
+Si pierdes la conexión con el panel abierto, el icono de red se pone rojo. Verás los últimos datos recibidos y podrás seguir escribiendo en el formulario. Espera a recuperar la conexión para guardar o enviar órdenes. La app recupera las lecturas sin recargar la página. El borrador solo se conserva mientras permanezca abierta esa vista. Las alertas de temperatura abren **Control del horno** y las de final abren la cocción si el servidor dispone de su detalle.
 
 
 ## Perfiles y solución de problemas

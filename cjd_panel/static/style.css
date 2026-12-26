@@ -55,6 +55,12 @@
 .section-actions {display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
 .section-actions > strong {color:var(--ink);font-size:13px;font-weight:650}
 .section-actions .tool-buttons {gap:6px}
+.library-actions #profile-search {flex:1 0 100%;min-width:0}
+#toggle-profile-search[aria-expanded="true"] {border-color:var(--green);color:var(--green)}
+@media(max-width:520px){
+ .library-actions .tool-buttons {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+ .library-actions .button {white-space:normal;min-width:0;padding-inline:5px}
+}
 .curve-help-heading {display:flex;align-items:center;gap:8px;min-width:0}
 .button.curve-help-button {flex:none;display:inline-grid;place-items:center;min-width:36px;min-height:36px;
   padding:0;border-color:transparent;background:transparent;color:var(--green)}

@@ -46,7 +46,7 @@ Para ver cómo se guarda la información y cómo recuperarla, consulta [Copias y
 
 ![Detalle de una cocción simulada en el historial](capturas/cocciones.png)
 
-Las capturas de **Control del horno** corresponden a la versión **0.7.107**. Las de **Mis curvas** y **Mis cocciones** se tomaron en la versión **0.7.98**. Todas se hicieron en un simulador dedicado con datos ficticios y tiempos acelerados. La captura del historial muestra las lecturas registradas con **Programa original** desmarcado para apreciar el recorrido de la simulación.
+Las capturas de **Control del horno** corresponden a la versión **0.7.107**. La de **Mis curvas** se tomó en la versión **0.7.108** y la de **Mis cocciones** en la **0.7.98**. Todas se hicieron en un simulador dedicado con datos ficticios y tiempos acelerados. La captura del historial muestra las lecturas registradas con **Programa original** desmarcado para apreciar el recorrido de la simulación.
 
 ## Buscar un parámetro en el manual
 
