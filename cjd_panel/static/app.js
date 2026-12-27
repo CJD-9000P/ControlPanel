@@ -731,6 +731,11 @@ function renderState(){
  document.querySelectorAll('[data-sim]').forEach(b=>b.disabled=busy||physical);
  const modeKey=JSON.stringify([state.mode,state.port,state.mode_generation]);
  if(lastModeKey!==null&&lastModeKey!==modeKey){
+  if(page==='configuration'){
+   configurationRequest++;
+   $('configuration-values').innerHTML='';
+   $('configuration-status').textContent='Ha cambiado la conexión. Vuelve a abrir esta pantalla.';
+  }
   liveRequest++;
   livePending=false;
   nextLive=0;
@@ -1179,14 +1184,56 @@ async function command(operation,extra={}){
  }finally{busy=false;renderState();}
 }
 const helpPages=['ayuda-curvas','ayuda-control','ayuda-cocciones'];
-const pages=['control','curves','history',...helpPages];
+const pages=['control','curves','history','configuration',...helpPages];
+const configurationGroups=[
+ ['Funcionamiento',[
+  ['B7','AL4','Margen de preparación rdY'],['C2','run','Modo de funcionamiento'],
+  ['A0','SPC','Memoria seleccionada'],['A1','CYC','Ciclos de la curva']]],
+ ['Sensor y temperatura',[
+  ['A2','Sn','Tipo de entrada'],['A3','dP','Posición decimal'],['A4','dIL','Límite inferior de visualización'],
+  ['A5','dIH','Límite superior de visualización'],['A6','FiLt','Filtro digital'],['A7','ScL','Corrección del límite inferior']]],
+ ['Regulación y salida',[
+  ['A9','CtrL','Modo de control'],['AA','oPt','Tipo de salida'],['AB','dFct','Histéresis de encendido y apagado'],
+  ['AC','SF','Supresión del sobreimpulso'],['AD','oPL','Límite inferior de salida'],['AE','oPH','Límite superior de salida'],
+  ['AF','P','Banda proporcional'],['B0','I','Tiempo integral'],['B1','d','Tiempo derivativo'],['B2','t','Ciclo de salida']]],
+ ['Alarmas',[
+  ['B3','Alt','Modo de alarma'],['B4','AL1','Alarma 1'],['B6','AL3','Alarma 3'],['B8','ALP','Puerto de salida'],
+  ['B9','ALr','Supresión de alarmas'],['BA','dF1','Diferencial de alarma 1'],['BC','dF3','Diferencial de alarma 3']]],
+ ['Comunicaciones y sistema',[
+  ['BF','Addr','Dirección Modbus'],['C0','bAud','Código de velocidad'],['C1','CF','Funciones del sistema'],['C3','Loc','Bloqueo del teclado']]]
+];
+let configurationReturn='control',configurationRequest=0;
+$('configuration-back').onclick=safe(()=>navigate(configurationReturn));
+async function showConfiguration(){
+ const request=++configurationRequest,status=$('configuration-status'),values=$('configuration-values');
+ values.innerHTML='';
+ status.textContent='Leyendo la configuración…';
+ try{
+  if(!state.online||state.server_unavailable)throw Error('Sin comunicación con el programador.');
+  const result=await api('commands',{method:'POST',body:{operation:'read_configuration',mode_generation:state.mode_generation}});
+  if(request!==configurationRequest)return;
+  const groups=configurationGroups.map(([title,fields])=>{
+   const rows=fields.filter(([address])=>Number.isInteger(result.registers[address])).map(([address,code,label])=>
+    `<div><dt><strong>${code}</strong>${label}</dt><dd>${result.registers[address]}</dd></div>`).join('');
+   return rows?`<article class="card"><h2>${title}</h2><dl>${rows}</dl></article>`:'';
+  });
+  values.innerHTML=groups.join('');
+  status.textContent=`Solo lectura · ${date(result.timestamp)} · Valores del registro sin convertir.`+
+   (result.mode==='simulator'?' El simulador solo reproduce SPC, CYC y dP.':'');
+ }catch(error){
+  if(request===configurationRequest)status.textContent=error.message+' Vuelve a abrir esta pantalla para repetir la consulta.';
+ }
+}
 async function navigate(next){
  if(next===page||savingProfile)return;
  if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
  firingDirty=false;
  if(page==='history'){if(chartDialog.open)chartDialog.close();detailRequest++;setFiringLoading(false);for(const url of firingPhotoUrls)URL.revokeObjectURL(url);firingPhotoUrls.clear();$('firing-photo-list').innerHTML='';}
  closeCurvePicker();
+ if(next==='configuration')configurationReturn=page;
+ if(page==='configuration')configurationRequest++;
  page=next;
+ $('configuration-link').hidden=page==='configuration';
  for(const name of pages)$('page-'+name).hidden=name!==page;
  $('help-pages').hidden=!helpPages.includes(page);
  document.querySelectorAll('.topbar [data-page]').forEach(link=>link.classList.toggle('active',link.dataset.page===page));
@@ -1195,6 +1242,11 @@ async function navigate(next){
   else link.removeAttribute('aria-current');
  });
  location.hash=page;
+ if(page==='configuration'){
+  window.scrollTo?.(0,0);
+  await showConfiguration();
+  return;
+ }
  if(helpPages.includes(page))$('help-pages').scrollIntoView({block:'start'});
  if(page==='curves'){
   if($('editor-view').hidden)await loadProfiles();
@@ -1968,6 +2020,10 @@ function handlePanelBack(){
  if(chartDialog.open){
   if(!$('comparison-options').hidden)setComparisonOptions(false);
   else chartDialog.close();
+  return true;
+ }
+ if(page==='configuration'&&!document.querySelector('dialog[open]')){
+  $('configuration-back').onclick();
   return true;
  }
  if(page!=='history'||$('back-history').hidden||document.querySelector('dialog[open]'))return false;

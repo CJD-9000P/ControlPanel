@@ -235,7 +235,8 @@ class Worker:
                 finally:
                     self.command_origin, self.command_deadline, self.command_guard = 'app', None, None
                     self.command_adapter_epoch = None
-                next_poll = 0
+                if operation != 'read_configuration':
+                    next_poll = 0
         finally:
             self._close_connection_probe()
             self.adapter.close()
@@ -784,6 +785,18 @@ class Worker:
         return self.store.save_profile(body, data['id'], creation_id=creation_id, sync=sync)
 
     def _execute(self, operation, data, *, origin="app", deadline=None, guard=None, scheduled=None):
+        if operation == 'read_configuration':
+            if data.get('mode_generation') != self.generation:
+                raise ValueError('Ha cambiado la conexión. Vuelve a abrir la configuración.')
+            if not self.snapshot(compact=True)['online']:
+                raise ValueError('Sin comunicación con el programador.')
+            # One FC03 request for SPC through Loc. C4 (commands) is outside the block.
+            values = self.adapter.read(0xA0, 0xC4 - 0xA0)
+            if len(values) != 36:
+                raise CommunicationError('Lectura de configuración incompleta.')
+            registers = {f'{0xA0+i:02X}': value for i, value in enumerate(values)
+                         if self.mode == 'physical' or i in (0, 1, 3)}
+            return {'registers': registers, 'timestamp': utcnow(), 'mode': self.mode}
         saved_program_run = operation in ('run_library', 'repeat_firing')
         if saved_program_run:
             historical = data.get('firing_id') is not None

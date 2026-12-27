@@ -131,6 +131,30 @@ class ConnectionPromptTest(unittest.TestCase):
     def confirmed_read(self):
         return self.worker.submit('read').result(3)
 
+    def test_configuration_one_fixed_read_no_write(self):
+        adapter = self.start_worker('physical')
+        normal = adapter.read
+        requests = []
+
+        def read(address, count=1):
+            if count == 36:
+                requests.append((address, count))
+                block = [0] * count
+                block[0x17], block[0x22] = 0, 3111
+                return block
+            return normal(address, count)
+
+        adapter.read = read
+        generation = self.worker.generation
+        result = self.worker.submit('read_configuration', {'mode_generation': generation}).result(2)
+        self.assertEqual(result['registers']['C2'], 3111)
+        self.assertEqual(result['registers']['B7'], 0)
+        self.assertNotIn('C4', result['registers'])
+        with self.assertRaises(ValueError):
+            self.worker.submit('read_configuration', {'mode_generation': generation+1}).result(2)
+        self.assertEqual(requests, [(0xA0, 36)])
+        self.assertFalse(adapter.writes)
+
     def test_available_prompt_uses_preferred_port_and_can_rearm_after_loss(self):
         # A selected port may have a stable symlink even when the enumerator reports the target.
         selected = self.directory / 'stable'

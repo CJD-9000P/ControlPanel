@@ -1,5 +1,9 @@
 # Cambios del producto
 
+## 0.7.115
+
+- Nueva pantalla «Configuración del programador» de solo lectura. Una consulta Modbus al abrirla muestra los valores registrados con fecha y hora. No se repite al refrescar el estado.
+
 ## 0.7.114
 
 - En las comparativas, los inicios observados se agrupan por tramo y mantienen el orden de las cocciones dentro de cada grupo.

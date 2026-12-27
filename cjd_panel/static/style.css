@@ -663,3 +663,15 @@ footer > a {
  .firing-chart-toolbar h2 {font-size:12px}
  .firing-chart-toolbar .button {padding-inline:6px;font-size:11px}
 }
+
+#configuration-link {display:flex;justify-content:center;margin:10px auto 0;width:fit-content}
+#page-configuration {max-width:980px;margin:auto}
+#configuration-title {font-size:clamp(20px,4vw,28px);margin:14px 0 6px}
+#configuration-values {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;align-items:start;margin-top:16px}
+#configuration-values .card {padding:16px;margin:0}
+#configuration-values h2 {font-size:16px;margin:0 0 8px}
+#configuration-values dl {margin:0}
+#configuration-values dl div {display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:10px 0}
+#configuration-values dt {color:var(--muted);font-size:13px}
+#configuration-values strong {color:var(--ink);margin-right:8px}
+#configuration-values dd {font-variant-numeric:tabular-nums;font-weight:650;margin:0}
