@@ -10,6 +10,8 @@ import threading
 import time
 
 ITERATIONS=600000
+PROTECTED_ACTIONS = frozenset(('apply_configuration', 'run', 'run_library', 'repeat_firing',
+                               'schedule_start', 'reschedule_start', 'resume'))
 
 
 def password_record(password):
@@ -73,3 +75,58 @@ class PasswordVerifier:
                 self.cache.move_to_end(key)
                 while len(self.cache)>16:self.cache.popitem(last=False)
         return ok
+
+
+def action_record(secret):
+    if not isinstance(secret, str) or not 4 <= len(secret) <= 128:
+        raise ValueError('La clave de órdenes debe tener entre 4 y 128 caracteres.')
+    return password_record('cjd-action-v1:' + secret)
+
+
+class ActionAccess:
+    """A fresh check per action; bounded attempts shared by all clients of this panel."""
+    def __init__(self, path, web, token):
+        self.pin = PasswordVerifier(read_record(path)) if path and path.exists() else None
+        self.web, self.token = web, token
+        self.kind = 'pin' if self.pin else 'password' if web or token else 'unset'
+        self.failed = []
+        self.lock = threading.Lock()
+
+    def verify(self, secret):
+        if not isinstance(secret, str) or not 1 <= len(secret) <= 1024:
+            return False
+        with self.lock:
+            now = time.monotonic()
+            self.failed = [stamp for stamp in self.failed if stamp > now-300]
+            if len(self.failed) >= 5:
+                raise ValueError('Demasiados intentos. Espera cinco minutos antes de volver a intentarlo.')
+            if self.pin:
+                ok = self.pin.verify('cjd-action-v1:' + secret)
+            elif self.web:
+                ok = self.web.verify(secret)
+            else:
+                ok = bool(self.token) and hmac.compare_digest(self.token.encode(), secret.encode())
+            if ok:
+                self.failed.clear()
+            else:
+                self.failed.append(now)
+            return ok
+
+
+if __name__ == '__main__':
+    import argparse
+    import getpass
+    import tempfile
+    parser = argparse.ArgumentParser(description='Establece la clave de órdenes de una instancia CJD.')
+    parser.add_argument('data', type=Path)
+    folder = parser.parse_args().data.resolve()
+    if not (folder/'cjd.sqlite3').is_file():
+        parser.error('Selecciona el directorio de datos de una instancia instalada.')
+    secret = getpass.getpass('Nueva clave de órdenes: ')
+    if secret != getpass.getpass('Repite la clave: '):
+        parser.error('Las claves no coinciden.')
+    record = action_record(secret)
+    with tempfile.NamedTemporaryFile(mode='w', dir=folder, delete=False) as tmp:
+        json.dump(record, tmp)
+    os.replace(tmp.name, folder/'.action-auth.json')
+    print('Clave guardada. Reinicia el servicio cuando el horno esté parado.')

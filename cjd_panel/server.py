@@ -26,7 +26,7 @@ from wsgiref.simple_server import make_server, WSGIRequestHandler, WSGIServer
 from wsgiref.util import FileWrapper
 from socketserver import ThreadingMixIn
 from . import __version__
-from .auth import PasswordVerifier, supplied_password
+from .auth import PROTECTED_ACTIONS, ActionAccess, PasswordVerifier, supplied_password
 from .config import PanelConfig
 from .oven_directory import (DIRECTORY_PATH, MAX_DIRECTORY_BYTES, DirectoryConflict, DirectoryUnavailable,
                             OvenDirectory)
@@ -206,6 +206,10 @@ class Application:
         self.access_sessions = {'android': {}, 'browser': {}}
         self.access_sessions_lock = Lock()
         self.password_verifier = PasswordVerifier(password_record) if password_record else None
+        self.actions = ActionAccess(store.path.parent/'.action-auth.json' if store else None,
+                                    self.password_verifier, token)
+        if self.worker is not None:
+            self.worker.action_permit = object()
 
     @staticmethod
     def validate_oven_settings(data):
@@ -446,6 +450,7 @@ class Application:
             compact = view == ["monitor"]
             state = self.worker.snapshot(compact=compact, include_recent=view != ["web"])
             if view == ["web"]:
+                state["action_password"] = self.actions.kind
                 state["oven"] = self.oven_directory.panel_view(self.oven) if self.oven_directory else self.oven
                 state["oven_settings_allowed"] = settings_allowed and not self.oven_directory_failed
                 if self.local_oven_switch and request_host in ("localhost", "127.0.0.1") and not proxy_peer:
@@ -546,7 +551,25 @@ class Application:
                 raise ValueError("Se esperaba una orden JSON.")
             if data.get('operation') in ('apply_configuration', 'save_configuration', 'delete_configuration') and not settings_allowed:
                 return self.error(403, 'Acceso de configuración no permitido.')
-            return self.json(self._worker_result(data.get("operation"), data))
+            operation = data.get('operation')
+            secret = data.pop('action_password', None)
+            data.pop('_permit', None)
+            if isinstance(operation, str) and operation in PROTECTED_ACTIONS:
+                if self.worker.mode == 'physical' or (operation == 'apply_configuration' and self.actions.kind != 'unset'):
+                    if self.actions.kind == 'unset':
+                        return self.error(403, 'Configura una clave de órdenes o una contraseña web en el servidor.')
+                    generation = self.worker.generation
+                    if data.get('mode_generation', generation) != generation:
+                        return self.error(403, 'Ha cambiado la conexión. Revisa el horno.')
+                    try:
+                        authorized = self.actions.verify(secret)
+                    except ValueError as exc:
+                        return self.error(403, str(exc))
+                    if not authorized:
+                        return self.error(403, 'Clave incorrecta. No se ha enviado ninguna orden al programador.')
+                    data['mode_generation'] = generation
+                    data['_permit'] = self.worker.action_permit
+            return self.json(self._worker_result(operation, data))
         if path == "/api/firings" and method == "GET":
             return self.json(self.store.firings())
         if path == "/api/firings/import" and method == "POST":

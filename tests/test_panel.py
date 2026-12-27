@@ -72,6 +72,67 @@ class PanelTest(unittest.TestCase):
             result['json']=json.loads(body)
         return result
 
+    def test_supported_registers_and_invalid_batch_never_writes(self):
+        view = self.order('read_configuration', mode_generation=0)
+        data = dict(token=view['token'], confirmed=True, mode_generation=0)
+        self.assertEqual(len(view['limits']), 27)
+        invalid = [{'A3': 1}, {'C4': 1}, {'BF': 1}, {'C0': 4}, {'BC': 0},
+                   {'C1': 1020}, {'C2': 3113}, {'B8': 1}, {'A6': True}, {'A6': 1.5},
+                   {'A4': 1200}, {'AD': 500, 'AE': 490}, {'C3': 1, 'B7': 9}]
+        for key, (_, low, high, *_) in view['limits'].items():
+            invalid.extend([{key: low-1}, {key: high+1}])
+        with patch.object(self.adapter, 'write') as write:
+            for settings in invalid:
+                with self.subTest(settings=settings), self.assertRaises(ValueError):
+                    self.order('apply_configuration', **data, settings=settings)
+            write.assert_not_called()
+        target = {'A7': -4, 'B8': 2, 'A4': 1300, 'A5': 1500, 'B7': 7}
+        with patch.object(self.adapter, 'write', wraps=self.adapter.write) as write:
+            after = self.order('apply_configuration', **data, settings=target)
+            self.assertEqual(write.call_args_list[0].args[0], 0xA5)
+        self.assertEqual({k: after['registers'][k] for k in target}, target)
+
+    def test_action_key_is_checked_before_enqueue_and_not_forwarded(self):
+        from cjd_panel.auth import action_record
+        key = 'demo-only'
+        (self.store.path.parent/'.action-auth.json').write_text(json.dumps(action_record(key)))
+        app = self.app = Application(self.worker, self.store)
+        headers = {'REMOTE_ADDR': '127.0.0.1'}
+        with patch.object(self.worker, 'mode', 'physical'), patch.object(app, '_worker_result', return_value={}) as send:
+            for op in ('run', 'run_library', 'repeat_firing', 'schedule_start', 'reschedule_start',
+                       'resume', 'apply_configuration'):
+                payload = {'operation': op, '_permit': True}
+                self.assertEqual(self.request('commands', 'POST', payload, headers)['status'], 403)
+            send.assert_not_called()
+            for op in ('run', 'apply_configuration'):
+                payload = {'operation': op, 'action_password': key}
+                self.assertEqual(self.request('commands', 'POST', payload, headers)['status'], 200)
+                body = send.call_args.args[1]
+                self.assertIs(body['_permit'], self.worker.action_permit)
+                self.assertNotIn('action_password', body)
+            for _ in range(5):
+                self.assertEqual(self.request('commands', 'POST', {'operation':'run', 'action_password':'bad'})['status'], 403)
+            self.assertEqual(self.request('commands', 'POST', payload, headers)['status'], 403)
+            self.assertEqual(self.request('commands', 'POST', {'operation':'stop'})['status'], 200)
+            for op in ('run', 'resume'):
+                with self.assertRaisesRegex(ValueError, 'clave'):
+                    self.worker._execute(op, {}, origin='mqtt')
+
+    def test_protected_simulator_settings_and_unrestricted_simulated_start(self):
+        from cjd_panel.auth import action_record
+        key = 'test-key'
+        (self.store.path.parent/'.action-auth.json').write_text(json.dumps(action_record(key)))
+        self.app = Application(self.worker, self.store)
+        view = self.order('read_configuration', mode_generation=0)
+        payload = dict(operation='apply_configuration', token=view['token'], confirmed=True,
+                       settings={'A6':7}, mode_generation=0)
+        headers = {'REMOTE_ADDR':'127.0.0.1'}
+        self.assertEqual(self.request('commands', 'POST', payload, headers)['status'], 403)
+        response = self.request('commands', 'POST', dict(payload, action_password=key), headers)
+        self.assertEqual(response['json']['registers']['A6'], 7)
+        with patch.object(self.app, '_worker_result', return_value={}):
+            self.assertEqual(self.request('commands', 'POST', {'operation':'run'})['status'], 200)
+
     def test_configuration_profile_backup_and_restore(self):
         view = self.order('read_configuration', mode_generation=0)
         data = dict(mode_generation=0, token=view['token'])

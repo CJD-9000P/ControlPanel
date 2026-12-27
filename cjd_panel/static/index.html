@@ -350,6 +350,15 @@
     </div>
   </form>
 </dialog>
+<dialog id="action-dialog" aria-labelledby="action-title">
+ <form method="dialog" autocomplete="off">
+  <h2 id="action-title">Autorizar orden</h2>
+  <p id="action-explanation"></p>
+  <label>Clave de órdenes o contraseña del panel<input type="password" id="action-secret" required maxlength="1024" autocomplete="off"></label>
+  <div class="setting-actions"><button value="confirm" class="button accent">Autorizar y enviar</button>
+  <button value="cancel" formnovalidate class="button secondary">Cancelar</button></div>
+ </form>
+</dialog>
 <dialog id="backup-dialog" aria-labelledby="backup-title">
   <form method="dialog">
     <h2 id="backup-title">Copia de seguridad</h2>

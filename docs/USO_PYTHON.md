@@ -133,11 +133,23 @@ Referencias de los códigos y rangos en las [tablas de funciones del CJD-9000P](
 ### Perfiles y restauración
 
 1. **Crear copia de la lectura** guarda en SQLite los registros leídos al abrir la pantalla, con su fecha. Si has editado algún campo, la copia sigue conservando los valores originales. Pulsa **Ver lectura guardada** para consultarla.
-2. Ajusta el margen AL4 y las cuatro cifras de run. El icono de información explica cada ajuste. **Guardar perfil de AL4 y run** guarda los dos valores del editor con el nombre que escojas. Puedes hacerlo sin aplicar los cambios.
-3. **Cargar perfil** y **Preparar restauración** rellenan el editor. Solo se recuperan AL4 y run. Los demás ajustes, como las alarmas, el PID, el sensor y las comunicaciones, quedan protegidos. **Deshacer edición** recupera los valores de la pantalla.
-4. Pulsa **Revisar cambios**. Verifica el horno y los valores anteriores y nuevos. Comprueba especialmente las unidades de run, que pueden causar un arranque al volver la corriente. Cancela si el comportamiento de tu revisión del CJD es distinto del indicado.
-5. Al confirmar, el panel comprueba la lectura, crea una copia automática y verifica cada cambio por separado. Requiere comunicación, estado parado, sin inicio pendiente y sin finalización por confirmar. En el CJD físico también comprueba el modo de curvas y el bloqueo de parámetros. No se programan escrituras aplazadas.
+2. Ajusta AL4, las cuatro cifras de run y los campos de los grupos desplegables. Los campos aceptan enteros del registro. La ayuda explica la escala del instrumento. Un valor dentro del rango puede ser inadecuado para tu sensor, relé o instalación. Comprueba los parámetros en el manual de tu revisión.
+3. **Guardar perfil** conserva AL4, run y los demás campos modificados. **Cargar perfil** y **Preparar restauración** rellenan el editor. **Deshacer edición** recupera la lectura original. dP queda en consulta porque se necesita escala entera. Addr y bAud están vinculados a la conexión y dF3 figura como reservado.
+4. Pulsa **Revisar y enviar**. Revisa el horno, los valores y el comportamiento al volver la corriente. Envía Sn, CtrL, oPt, CF y Loc individualmente. Si una copia incluye varios de ellos, consulta sus valores y aplícalos uno por uno. Para iniciar una curva física el panel requiere CtrL 2, calefacción y minutos.
+5. Tras la autorización, el servidor valida rangos, códigos, límites y lectura vigente antes de escribir. Exige comunicación, horno parado, sin programación ni fin pendiente de confirmar. Con Loc bloqueado solo se admite cambiar el propio Loc. Se hace una copia previa y se verifica cada escritura.
 
 Si se interrumpe el proceso, un ajuste puede haber cambiado y el otro seguir igual. Vuelve a entrar, comprueba los valores reales y compara con **Antes del cambio**. No se repiten escrituras automáticamente. Las copias y perfiles están asociados a la conexión de cada servidor. Si sustituyes el CJD y reutilizas el mismo adaptador, verifica los ajustes antes de restaurar. La copia SQLite incluye los perfiles. Importar la base de datos no envía ajustes al horno.
 
 El simulador permite ensayar la edición, confirmación y restauración. Sus ajustes de demostración se reinician con el servicio y no controlan la evolución térmica ni el arranque. Las copias y perfiles guardados permanecen.
+
+### Clave de órdenes
+
+Al enviar ajustes al equipo físico o iniciar, repetir, programar, cambiar la hora o reanudar una cocción física, introduce de nuevo la contraseña del panel. Si hay una clave de órdenes específica, se usa esa clave. La consulta conserva su acceso habitual. Sin credenciales configuradas esas operaciones físicas quedan bloqueadas. Si se programa una cocción se autoriza al programarla. A la hora acordada basta con que el servicio esté en funcionamiento y se cumplan las condiciones de Modbus. Pausar y parar siguen disponibles sin otra confirmación de clave. En un simulador con clave solo se pide al aplicar ajustes.
+
+Para crear o sustituir la clave desde la carpeta instalada, indica el directorio de datos de esa instancia y escribe la clave dos veces cuando se solicite.
+
+```sh
+python3 -m cjd_panel.auth data
+```
+
+Reinicia el servicio correspondiente con el equipo parado y sin programación pendiente. El verificador se guarda en `data/.action-auth.json`, fuera de la copia SQLite. Se admiten de 4 a 128 caracteres. Usa una clave larga y exclusiva. Tras cinco fallos en cinco minutos se rechazan los intentos hasta que caduque el primero. Accede solo desde una conexión protegida. Esta clave no protege el teclado físico ni impide un arranque autónomo del CJD al recuperar corriente.

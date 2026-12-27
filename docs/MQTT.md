@@ -53,6 +53,8 @@ El indicador MQTT aparece cuando está habilitado. Su estado es independiente de
 
 ## Órdenes recibidas
 
+**En el horno físico**, el panel rechaza `run` y `resume` por MQTT y publica ambos mandos como no disponibles. Para estas acciones usa el panel y confirma con la [clave de órdenes](USO_PYTHON.md#clave-de-órdenes). Nunca incluyas esa clave en un mensaje del broker. Se mantienen los datos, la pausa y la parada. En el simulador siguen disponibles las órdenes de inicio y reanudación.
+
 | Tema relativo | `command` y datos |
 |---|---|
 | `run/set` | `run`, `memoria` explícita 1–4 |

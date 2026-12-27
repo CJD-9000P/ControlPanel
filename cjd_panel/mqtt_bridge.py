@@ -328,6 +328,8 @@ class MQTTBridge:
         self._publish('status', dict(mqtt='online', modbus='online' if online else 'offline',
                                     mode=s.get('mode','simulator'), version=__version__), retain=True)
         for action, allowed in [('run',{0}), ('pause',{1}), ('resume',{2}), ('stop',{1,2})]:
+            if s.get('mode') == 'physical' and action in ('run', 'resume') and getattr(self.worker, 'action_permit', None) is not None:
+                allowed = set()
             self._publish('controls/'+action+'/availability', 'online' if state in allowed else 'offline', retain=True)
         if not online:
             return

@@ -11,7 +11,9 @@ import queue
 import threading
 import time
 import uuid
+from .auth import PROTECTED_ACTIONS
 from .analysis import chart_items, curve_key, grouped_chart_indices
+from .controller_settings import LIMITS, DIGITS, validate_settings, ordered_changes
 from .model import integer, profile, utcnow
 from .modbus import CommunicationError, MEMORIES
 
@@ -35,6 +37,7 @@ class Worker:
         self.mode = getattr(adapter, 'mode', 'simulator')
         self.generation = 0
         self.configuration_reads = {}
+        self.action_permit = None
         self.command_adapter_epoch = None
         self.queue = queue.Queue(maxsize=32)
         self.stop_event = threading.Event()
@@ -793,7 +796,7 @@ class Worker:
         if len(values) != 36:
             raise CommunicationError('Lectura de configuración incompleta.')
         return {f'{i:02X}': value for i, value in enumerate(values, 0xA0)
-                if self.mode == 'physical' or i in (0xA0, 0xA1, 0xA3, 0xB7, 0xC2)}
+                if self.mode == 'physical' or f'{i:02X}' in LIMITS or i == 0xA3}
 
     def _configuration_view(self, registers):
         token = uuid.uuid4().hex
@@ -803,16 +806,13 @@ class Worker:
             self.configuration_reads.pop(next(iter(self.configuration_reads)))
         self.configuration_reads[token] = (source, self.generation, getattr(self.adapter, 'epoch', 0),
                                            registers.copy(), stamp)
-        return dict(registers=registers, timestamp=stamp, mode=self.mode, token=token,
+        return dict(registers=registers, timestamp=stamp, mode=self.mode, token=token, limits=LIMITS, digits=DIGITS,
                     presets=self.store.controller_presets(source))
 
     @staticmethod
-    def _configuration_target(data):
-        al4 = integer(data.get('al4'), 'AL4', 0, 9999)
-        run = integer(data.get('run'), 'run', 0, 4212)
-        if any(int(d) > limit for d, limit in zip(f'{run:04d}', (4, 2, 1, 2))):
-            raise ValueError('Combinación de dígitos de run no válida.')
-        return {'B7': al4, 'C2': run}
+    def _configuration_target(data, registers):
+        target = data.get('settings', {'B7': data.get('al4'), 'C2': data.get('run')})
+        return validate_settings(target, registers)
 
     def _configuration(self, operation, data):
         if data.get('mode_generation') != self.generation:
@@ -838,20 +838,23 @@ class Worker:
             kind = data.get('kind')
             name = data.get('name')
             if kind == 'profile' and isinstance(name, str) and 1 <= len(name.strip()) <= 60:
-                self.store.save_controller_preset(source, kind, name.strip(), self._configuration_target(data), utcnow())
+                profile = {'B7': registers['B7'], 'C2': registers['C2']} | self._configuration_target(data, registers)
+                self.store.save_controller_preset(source, kind, name.strip(), profile, utcnow())
             elif kind == 'backup':
                 self.store.save_controller_preset(source, kind, 'Copia manual', registers, stamp)
             else:
                 raise ValueError('Escribe un nombre de perfil de hasta 60 caracteres.')
             return self.store.controller_presets(source)
 
-        target = self._configuration_target(data)
+        target = self._configuration_target(data, registers)
         if data.get('confirmed') is not True or not self.snapshot(compact=True)['update_idle']:
             raise ValueError('Confirma los cambios con el horno parado, comunicado y sin programación.')
-        if self.mode == 'physical' and (registers['C3'] not in (1, 712) or registers['A9'] != 2):
-            raise ValueError('Revisa el bloqueo Loc y el modo de curvas CtrL en el programador.')
+        changes = ordered_changes(target, registers)
+        if self.mode == 'physical' and registers['C3'] not in (1, 712) and set(changes) != {'C3'}:
+            raise ValueError('El teclado está bloqueado. Comprueba Loc antes de modificar otros ajustes.')
+        if set(changes) & {'C3', 'C1', 'A9', 'A2', 'AA'} and len(changes) > 1:
+            raise ValueError('Modifica Sn, CtrL, oPt, CF y Loc de uno en uno, sin otros cambios.')
         self.command_adapter_epoch = epoch
-        changes = {key: value for key, value in target.items() if registers[key] != value}
         if not changes:
             raise ValueError('No hay cambios que aplicar.')
         if self._configuration_block() != registers:
@@ -860,9 +863,10 @@ class Worker:
         self._guard_command()
         self.store.save_controller_preset(source, 'automatic', 'Antes del cambio', registers, utcnow())
         self.configuration_reads.clear()
-        for key, value in changes.items():
+        for key in changes:
+            value = target[key]
             address = int(key, 16)
-            label = 'AL4' if key == 'B7' else 'run'
+            label = LIMITS[key][0]
             if self.adapter.read(address) != [registers[key]]:
                 raise ValueError('Ha cambiado el ajuste. Revisa la configuración antes de continuar.')
             self._stopped()
@@ -870,10 +874,14 @@ class Worker:
             self.store.event('configuration', 'app', f'{label} verificado: {registers[key]} → {value}.')
         final = self._configuration_block()
         if any(final[k] != v for k, v in target.items()):
-            raise CommunicationError('La lectura final no coincide. Comprueba los dos ajustes.')
+            raise CommunicationError('La lectura final no coincide. Comprueba los ajustes.')
         return self._configuration_view(final)
 
     def _execute(self, operation, data, *, origin="app", deadline=None, guard=None, scheduled=None):
+        if (self.mode == 'physical' and self.action_permit is not None and scheduled is None
+                and operation in PROTECTED_ACTIONS
+                and (data.get('_permit') is not self.action_permit or data.get('mode_generation') != self.generation)):
+            raise ValueError('La orden requiere confirmación con clave desde el panel.')
         if operation in ('read_configuration', 'save_configuration', 'delete_configuration', 'apply_configuration'):
             if origin != 'app' or time.monotonic() < self.update_until:
                 raise ValueError('Configuración no disponible.')
@@ -942,6 +950,12 @@ class Worker:
                 raise ValueError('La programación ha cambiado. Consulta la hora actual antes de cancelarla.')
             self._cancel_start("Cocción programada cancelada desde el panel.")
             return {"message": "Programación cancelada.", "state": self.snapshot()}
+        if (self.mode == 'physical' and self.action_permit is not None
+                and operation in ('run', 'resume', 'schedule_start', 'reschedule_start')):
+            control = self.adapter.read(0xA9)[0]
+            system = self.adapter.read(0xC1)[0]
+            if control != 2 or system % 10 or system // 100 % 10:
+                raise ValueError('El panel requiere CtrL 2, calefacción y tramos en minutos. Revisa CF.')
         if operation in ('schedule_start', 'reschedule_start'):
             editing = operation == 'reschedule_start'
             current = self.scheduled

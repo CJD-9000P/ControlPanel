@@ -28,3 +28,4 @@ dist/
 # Configuración y autenticación del instalador
 .panel.json
 .web-auth.json
+.action-auth.json

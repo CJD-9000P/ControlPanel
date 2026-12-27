@@ -702,3 +702,9 @@ footer > a {
 .setting-guide .guide-selected,#al4-example {border-radius:6px;padding:6px 8px;background:var(--green-dark);color:var(--ink)}
 .setting-guide .guide-selected {font-weight:700;border-left:3px solid var(--green)}
 .setting-guide .guide-warning {color:var(--orange)}
+#configuration-values dd:has(input) {flex:0 0 39%;min-width:0}
+#configuration-values dd small {display:block;color:var(--muted);font-size:12px;font-weight:400}
+#configuration-values input:invalid {border-color:var(--danger,#f66)}
+#action-dialog input {display:block;width:100%;margin:8px 0 16px}
+#action-dialog .setting-actions {display:flex;flex-wrap:wrap;gap:8px}
+#confirm-message {max-height:48dvh;overflow:auto}

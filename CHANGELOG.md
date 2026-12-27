@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.118
+
+- Configuración de 27 ajustes con validación en pantalla y en el servidor, copia previa y comprobación por lectura. dP, Addr, bAud y dF3 siguen en consulta.
+- En equipos físicos hace falta [configurar la clave de órdenes](docs/USO_PYTHON.md#clave-de-órdenes) o tener contraseña web para enviar ajustes, iniciar, repetir, programar, modificar la hora y reanudar. Se bloquean los arranques y reanudaciones por MQTT. La pausa y la parada siguen disponibles.
+
 ## 0.7.117
 
 - Las ayudas de configuración explican rangos, opciones y precauciones. AL4 muestra un ejemplo según el margen elegido y run resalta las cuatro cifras del editor.

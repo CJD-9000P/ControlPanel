@@ -1167,16 +1167,37 @@ function commandNotification(operation,extra,result){
   default:return result.message;
  }
 }
+async function authorizeAction(body){
+ const kind=state.action_password;
+ const labels={apply_configuration:'Enviar ajustes',run:'Iniciar',run_library:'Iniciar',repeat_firing:'Repetir cocción',
+  schedule_start:'Programar inicio',reschedule_start:'Cambiar hora',resume:'Reanudar'};
+ if(!Object.hasOwn(labels,body.operation)||!kind)return true;
+ if(state.mode==='simulator'&&(body.operation!=='apply_configuration'||kind==='unset'))return true;
+ if(kind==='unset')throw Error('Configura una clave de órdenes o una contraseña web en el servidor.');
+ const dialog=$('action-dialog'),input=$('action-secret'),generation=state.mode_generation;
+ if(dialog.open)return false;
+ $('action-explanation').textContent=labels[body.operation]+' · '+(state.oven?.name||'CJD-9000P');
+ input.value='';dialog.returnValue='cancel';dialog.showModal();input.focus();
+ await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+ const secret=input.value;input.value='';
+ if(dialog.returnValue!=='confirm'||!secret)return false;
+ if(generation!==state.mode_generation||state.server_unavailable)throw Error('Ha cambiado la conexión. Revisa el horno.');
+ body.mode_generation??=generation;
+ body.action_password=secret;
+ return true;
+}
 async function command(operation,extra={}){
  if(busy)throw Error('Espera a que termine la orden anterior.');
  busy=true;
  stateRequest++;
  renderState();
  try{
-  const result=await api('commands',{method:'POST',body:{operation,...extra}});
+  const body={operation,...extra};
+  if(!await authorizeAction(body))return;
+  const result=await api('commands',{method:'POST',body});
   if(result.state){
    stateRequest++;
-   state={...result.state,version:state.version};
+   state={...result.state,version:state.version,oven:state.oven,action_password:state.action_password};
    renderState();
   }
   toast(commandNotification(operation,extra,result));
@@ -1227,7 +1248,7 @@ const settingHelp={
  A5:['−1999 a 9999','Extremo superior de la escala. Un valor de 1300 indica el extremo de visualización. La temperatura admisible del horno, de la sonda y de la pieza puede ser muy inferior.'],
  A6:['0 a 20','0 ofrece el filtrado mínimo y 20 el máximo. Al subirlo, la medida oscila menos pero tarda más en reflejar un cambio real. No uses el filtro para ocultar saltos provocados por una conexión defectuosa.'],
  A7:['−1999 a 9999','Corrección que se suma a la medida. Con dP en 0 y una lectura de 200 °C, +2 da 202 °C, 0 conserva 200 °C y −2 da 198 °C. Antes de corregir, contrasta la sonda con una referencia calibrada.'],
- A9:['0 a 2','0 alterna encendido y apagado alrededor de C01. 1 regula mediante PID con objetivo fijo C01. 2 usa PID y sigue los objetivos de la curva. El panel exige el modo 2 para aplicar AL4 y run al equipo físico.'],
+ A9:['0 a 2','0 alterna encendido y apagado alrededor de C01. 1 regula mediante PID con objetivo fijo C01. 2 usa PID y sigue los objetivos de la curva. El panel exige el modo 2 para iniciar una curva en el equipo físico.'],
  AA:['OUT1 · Códigos documentados 0 y 1','0 indica que no hay módulo. 1 corresponde a salida de conmutación por relé o mando para relé de estado sólido (SSR). El código no distingue esos dos tipos de hardware. Algunas tablas citan hasta 4488 sin explicar las demás combinaciones. Consulta la referencia del módulo.'],
  AB:['1 a 2000 según tabla · Un decimal en el CJD','Separa los umbrales de encendido y apagado. Con calefacción, objetivo 300 °C y margen de 1,0 °C, se corta por encima de 301 y se reactiva por debajo de 299. Un margen mayor reduce las conmutaciones. Interviene en el autoajuste y en CtrL 0.'],
  AC:['0,00 a 1,00','0 usa el PID convencional. Al aumentar SF se frena la acción integral, lo que puede reducir el exceso de temperatura y alargar la estabilización. Comprueba la escala decimal en el CJD.'],
@@ -1269,7 +1290,7 @@ function settingGuide(key,value){
   ?'<p class="guide-warning">El panel muestra el entero del registro. Comprueba los decimales en el programador antes de compararlo con la escala del manual.</p>':'';
  const extra=key==='B7'?'<div id="al4-example"></div>':key==='C2'?'<div id="run-guide"></div>':'';
  return `<div id="setting-${key}" class="setting-guide" hidden><b>${range}</b>
-  <p>Lectura del CJD · ${key==='C2'||key==='C1'?runCode(value):value}${['B7','C2'].includes(key)?'':' · Solo lectura'}</p>
+  <p>Lectura del CJD · ${key==='C2'||key==='C1'?runCode(value):value}${configuration?.limits?.[key]?'':' · Solo lectura'}</p>
   ${key==='B7'?'<p>'+paragraphs.shift()+'</p>':''}${extra}${paragraphs.map(text=>'<p>'+text+'</p>').join('')}${scale}</div>`;
 }
 const runExplanations=[
@@ -1309,31 +1330,63 @@ function updateSettingGuides(draft){
   if(example.textContent!==text)example.textContent=text;
  }
 }
+function settingInput(k,value){
+ const limit=configuration.limits[k];
+ if(!limit){
+  const reason={A3:'El panel requiere dP = 0.',BC:'Reservado según el manual.',BF:'Cambiarlo corta la comunicación.',C0:'Velocidad vinculada al puerto.'};
+  return value+'<small>Solo lectura · '+reason[k]+'</small>';
+ }
+ const [name,min,max,choices]=limit;
+ const range=choices?choices.join(' o '):configuration.digits[k]?'Cifras 0–4, 0–1, 0–1, 0–1':min+' a '+max;
+ return `<input id="config-${k}" aria-label="${name}" type="number" step="1" min="${min}" max="${max}" required value="${value}"><small>Registro · ${range}</small>`;
+}
 function configurationDraft(){
  const raw=$('setting-al4').value;
  const run=runFields.map((_,i)=>$('run-digit-'+i).value).join('');
  if(!/^\d{1,4}$/.test(raw)||!/^\d{4}$/.test(run))throw Error('Revisa AL4 y las cuatro cifras de run.');
- return {al4:Number(raw),run:Number(run)};
+ const settings={B7:Number(raw),C2:Number(run)},r=configuration.registers;
+ for(const [k,[name,min,max,choices]] of Object.entries(configuration.limits)){
+  if(!Object.hasOwn(r,k))continue;
+  const text=k in settings?String(settings[k]):$('config-'+k).value;
+  const n=Number(text);
+  if(!/^-?\d+$/.test(text))throw Error(name+' requiere un número entero.');
+  if(n===r[k]&&!(k in settings))continue;
+  if(n<min||n>max||(choices&&!choices.includes(n)))throw Error(name+' admite '+(choices?choices.join(' o '):min+' a '+max)+'.');
+  if(configuration.digits[k]?.some((limit,i)=>Number(String(n).padStart(4,'0')[i])>limit))throw Error('Revisa las cifras de '+name+'.');
+  settings[k]=n;
+ }
+ const final={...r,...settings};
+ if(('A4' in settings||'A5' in settings)&&final.A4>=final.A5)throw Error('dIL debe ser inferior a dIH.');
+ if(('AD' in settings||'AE' in settings)&&final.AD>final.AE)throw Error('oPL no puede superar oPH.');
+ const changes=Object.keys(settings).filter(k=>settings[k]!==r[k]);
+ return {settings,changes,al4:settings.B7,run:settings.C2};
 }
 function updateConfigurationControls(){
  if(!configuration||page!=='configuration')return;
  const reg=configuration.registers;
- let draft;
- try{draft=configurationDraft();}catch{}
+ let draft,error='';
+ try{draft=configurationDraft();}catch(e){error=e.message;}
  updateSettingGuides(draft);
- const changed=draft&&(draft.run!==reg.C2||draft.al4!==reg.B7);
- const locked=configuration.mode==='physical'&&(![1,712].includes(reg.C3)||reg.A9!==2);
- const blocked=locked||!state.update_idle||!state.online||state.server_unavailable;
- $('configuration-apply').disabled=configurationBusy||blocked||!changed;
- $('configuration-warning').textContent=locked?'Solo consulta. Revisa Loc y CtrL en el CJD.':
-  blocked?'Para aplicar ajustes, el horno debe estar comunicado, parado y sin programación.':
-  !draft?'Revisa los valores antes de continuar.':changed?'Cambios sin aplicar.':'';
+ const changed=draft?.changes.length;
+ if(changed>1&&draft.changes.some(k=>['C3','C1','A9','A2','AA'].includes(k)))
+  error='Envía Sn, CtrL, oPt, CF y Loc de uno en uno, sin otros cambios.';
+ if(configuration.mode==='physical'&&![1,712].includes(reg.C3)&&!draft?.changes.includes('C3'))
+  error='Teclado bloqueado. Comprueba Loc antes de cambiar otros ajustes.';
+ const blocked=!state.update_idle||!state.online||state.server_unavailable;
+ $('configuration-apply').disabled=configurationBusy||!!error||blocked||!changed;
+ $('configuration-save').disabled=configurationBusy||!draft;
+ $('configuration-warning').textContent=error||(blocked?'Para aplicar ajustes, el horno debe estar comunicado, parado y sin programación.':
+  changed?'Cambios sin aplicar · '+draft.changes.map(k=>configuration.limits[k][0]).join(', '):'');
  $('run-result').textContent=draft?runCode(draft.run):'—';
  $('power-warning').textContent=!draft?'':draft.run%10===1?'Al recibir corriente, el CJD arrancará desde el primer tramo.':
-  draft?.run%10===2?'Al recuperar la corriente, el CJD podrá reanudar el programa.':'';
+  draft.run%10===2?'Al recuperar la corriente, el CJD podrá reanudar el programa.':'';
 }
 function setConfigurationDraft(reg){
  $('setting-al4').value=reg.B7;
+ for(const k of Object.keys(configuration.limits)){
+  const input=$('config-'+k);
+  if(input)input.value=reg[k]??configuration.registers[k];
+ }
  runFields.forEach(([,choices],i)=>{
   const digit=runCode(reg.C2)[i];
   $('run-digit-'+i).value=choices[digit]?digit:'';
@@ -1341,11 +1394,11 @@ function setConfigurationDraft(reg){
  updateConfigurationControls();
 }
 function backupDetails(p){
- if(p.kind==='profile')return '';
+
  const rows=configurationGroups.flatMap(([,fields])=>fields)
   .filter(([key])=>Number.isInteger(p.registers[key]))
   .map(([key,code,label])=>`<div><dt><strong>${code}</strong>${label}</dt><dd>${p.registers[key]}</dd></div>`).join('');
- return `<details><summary>Ver lectura guardada</summary><dl>${rows}</dl></details>`;
+ return `<details><summary>Ver valores guardados</summary><dl>${rows}</dl></details>`;
 }
 function renderPresets(){
  $('configuration-presets').innerHTML=configuration.presets.map((p,i)=>
@@ -1360,7 +1413,7 @@ function renderConfiguration(result){
  const run=runFields.map(([label,choices],i)=>`<label>${label}<select id="run-digit-${i}">${choices.map((choice,j)=>`<option value="${j}">${j} · ${choice}</option>`).join('')}</select></label>`).join('');
  const rows=configurationGroups.map(([title,fields])=>{
   const items=fields.filter(([k])=>!['B7','C2'].includes(k)&&Number.isInteger(reg[k])).map(([k,code,label])=>
-   `<div><dt><strong>${code}</strong>${label}${configurationHelp(k,code)}</dt><dd>${reg[k]}</dd></div>${settingGuide(k,reg[k])}`).join('');
+   `<div><dt><strong>${code}</strong>${label}${configurationHelp(k,code)}</dt><dd>${settingInput(k,reg[k])}</dd></div>${settingGuide(k,reg[k])}`).join('');
   return items?`<details class="card"><summary>${title}</summary><dl>${items}</dl></details>`:'';
  });
  values.innerHTML=`<article class="card" id="configuration-editor">
@@ -1368,16 +1421,18 @@ function renderConfiguration(result){
  <label>Margen en °C · Actual ${reg.B7}<input id="setting-al4" type="number" min="0" max="9999" step="1" inputmode="numeric"></label>
  <h2>run · Actual ${runCode(reg.C2)} ${configurationHelp('C2','run')}</h2>${settingGuide('C2',reg.C2)}
  ${run}<p>Valor resultante <strong id="run-result"></strong></p><p id="power-warning"></p>
+ </article>${rows.join('')}<article class="card">
+ <p class="helper">Revisa la escala del registro, el sensor y las salidas. Un valor admitido por el CJD puede ser inadecuado para tu horno. Envía Sn, CtrL, oPt, CF y Loc por separado.</p>
  <div class="setting-actions"><button id="configuration-reset" class="button secondary">Deshacer edición</button>
- <button class="button accent" id="configuration-apply">Revisar cambios</button></div>
- <p class="helper" id="configuration-warning"></p></article>
+ <button class="button accent" id="configuration-apply">Revisar y enviar</button></div>
+ <p class="helper" id="configuration-warning" role="status"></p></article>
  <article class="card"><h2>Perfiles y copias</h2>
- <p class="helper">La copia conserva la última lectura completa. Solo se pueden restaurar AL4 y run. Cargar un perfil o una copia prepara los cambios para revisarlos.</p>
+ <p class="helper">La copia conserva la última lectura completa. El perfil incluye AL4, run y los demás ajustes modificados. Cargar un perfil o una copia prepara los cambios para revisarlos.</p>
  <button id="configuration-backup" class="button secondary">Crear copia de la lectura</button>
  <label>Nombre del perfil<input id="preset-name" maxlength="60" placeholder="Ej. Esmaltes"></label>
- <button id="configuration-save" class="button secondary">Guardar perfil de AL4 y run</button>
- <div id="configuration-presets"></div></article>${rows.join('')}`;
- $('configuration-status').textContent=`Lectura · ${date(result.timestamp)} · Los demás ajustes son de solo lectura.`+
+ <button id="configuration-save" class="button secondary">Guardar perfil</button>
+ <div id="configuration-presets"></div></article>`;
+ $('configuration-status').textContent=`Lectura · ${date(result.timestamp)} · Introduce valores enteros de registro. Abre la ayuda de cada ajuste para comprobar la escala.`+
   (result.mode==='simulator'?' Ajustes simulados. No afectan al ciclo y se reinician con el servicio.':'');
  renderPresets();
  setConfigurationDraft(reg);
@@ -1400,8 +1455,11 @@ $('configuration-values').onclick=safe(async event=>{
  let question;
  if(button.id==='configuration-apply'){
   const draft=configurationDraft(),r=current.registers;
-  Object.assign(body,draft,{operation:'apply_configuration',confirmed:true});
-  question=[state.oven?.name||'CJD-9000P',`AL4 · ${r.B7} → ${draft.al4} °C`,`run · ${runCode(r.C2)} → ${runCode(draft.run)}`,
+  Object.assign(body,{settings:draft.settings,operation:'apply_configuration',confirmed:true});
+  question=[state.oven?.name||'CJD-9000P',...draft.changes.map(k=>{
+    const format=v=>current.digits[k]?runCode(v):v;
+    return current.limits[k][0]+' · '+format(r[k])+' → '+format(draft.settings[k]);
+   }),
    ...runFields.map(([label,options],i)=>runCode(r.C2)[i]===runCode(draft.run)[i]?'':label+' · '+options[runCode(draft.run)[i]]),
    current.mode==='physical'?$('power-warning').textContent:'Solo en el simulador.',
    'Se hará una copia previa. Si falla una escritura, algún cambio podría quedar aplicado.'].filter(Boolean).join('\n');
@@ -1412,26 +1470,27 @@ $('configuration-values').onclick=safe(async event=>{
  }else if(button.id==='configuration-backup'){
   Object.assign(body,{operation:'save_configuration',kind:'backup'});
  }else if(button.id==='configuration-save'){
-  Object.assign(body,configurationDraft(),{operation:'save_configuration',kind:'profile',name:$('preset-name').value});
+  Object.assign(body,{settings:configurationDraft().settings,operation:'save_configuration',kind:'profile',name:$('preset-name').value});
  }else return;
  const applying=body.operation==='apply_configuration';
  configurationBusy=true;
  updateConfigurationControls();
  try{
   if(question&&!await confirmAction(applying?'¿Aplicar estos ajustes?':'¿Eliminar del panel?',question))return;
+  if(applying&&!await authorizeAction(body))return;
   if(request!==configurationRequest||page!=='configuration')return;
   const result=await api('commands',{method:'POST',body});
   if(request!==configurationRequest)return;
-  if(applying){renderConfiguration(result);toast('AL4 y run verificados por lectura.');}
+  if(applying){renderConfiguration(result);toast('Ajustes verificados por lectura.');}
   else{
    current.presets=result;renderPresets();
    if(body.kind==='profile')$('preset-name').value='';
    toast(body.kind==='profile'?'Perfil guardado.':body.kind==='backup'?'Copia guardada.':'Eliminado del panel.');
   }
  }catch(error){
-  if(applying&&request===configurationRequest){
+  if(applying&&error.status!==403&&request===configurationRequest){
    configuration=null;$('configuration-values').innerHTML='';
-   $('configuration-status').textContent=error.message+' Vuelve a abrir esta pantalla y comprueba AL4 y run. Si algún cambio quedó aplicado, revisa la copia «Antes del cambio».';
+   $('configuration-status').textContent=error.message+' Vuelve a abrir esta pantalla y comprueba los ajustes. Si algún cambio quedó aplicado, revisa la copia «Antes del cambio».';
   }else throw error;
  }finally{configurationBusy=false;updateConfigurationControls();}
 });

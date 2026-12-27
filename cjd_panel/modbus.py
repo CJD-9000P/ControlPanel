@@ -11,6 +11,8 @@ import sys
 import threading
 import time
 
+from .controller_settings import LIMITS
+
 SOURCE = Path(__file__).resolve().parent.parent / "fuentes_referencia/cjd9000p_simulador_modbus_demo_v7_5_1.py"
 spec = importlib.util.spec_from_file_location("cjd_reference_simulator", SOURCE)
 simulator = importlib.util.module_from_spec(spec)
@@ -29,13 +31,18 @@ class _PersistentFurnace(simulator.Furnace):
         super().__init__(segment_seconds=segment_seconds)
         self.store = store
         # Volatile demonstration settings only. They never start the simulator.
+        for key, (_, low, *_) in LIMITS.items():
+            address = int(key, 16)
+            self.registers[address] = max(low, self.registers[address])
+        self.registers[0xA5] = 1200
+        self.registers[0xAE] = 1000
         self.registers[0xA9] = 2
         self.registers[0xC3] = 712
         for memory, segments in (store.simulator_memories() if store else {}).items():
             self.set_memory(memory, segments)
 
     def write(self, address, values):
-        if address in (0xB7, 0xC2) and len(values) == 1:
+        if address != 0xA0 and f'{address:02X}' in LIMITS and len(values) == 1:
             if self.registers[0xCA] != 0:
                 return 3
             self.registers[address] = values[0]
