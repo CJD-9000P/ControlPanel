@@ -72,6 +72,51 @@ class PanelTest(unittest.TestCase):
             result['json']=json.loads(body)
         return result
 
+    def test_configuration_profile_backup_and_restore(self):
+        view = self.order('read_configuration', mode_generation=0)
+        data = dict(mode_generation=0, token=view['token'])
+        backup = self.order('save_configuration', **data, kind='backup')[0]
+        self.assertEqual(backup['registers'], view['registers'])
+        profile = self.order('save_configuration', **data, kind='profile', name='Prueba', al4=4, run=3111)[0]
+        self.assertEqual(profile['registers'], {'B7': 4, 'C2': 3111})
+        self.assertEqual(self.adapter.furnace.registers[0xC2], 0)
+        self.assertFalse(self.store.controller_presets('otro puerto'))
+        result = self.order('apply_configuration', **data, confirmed=True, al4=4, run=3111)
+        self.assertEqual(result['registers']['C2'], 3111)
+        self.assertEqual(result['presets'][0]['kind'], 'automatic')
+        self.assertEqual(result['presets'][0]['registers'], backup['registers'])
+        with self.assertRaises(ValueError):
+            self.order('apply_configuration', **data, confirmed=True, al4=9, run=1000)
+        result = self.order('apply_configuration', mode_generation=0, token=result['token'],
+                            confirmed=True, al4=backup['registers']['B7'], run=backup['registers']['C2'])
+        self.assertEqual(result['registers'], view['registers'])
+        self.assertEqual(self.adapter.furnace.registers[0xCA], 0)
+        path = Path(self.temp.name)/'backup.db'
+        self.store.backup(path)
+        self.order('delete_configuration', mode_generation=0, token=result['token'], id=profile['id'])
+        self.store.restore_backup(path)
+        self.assertEqual(len(self.store.controller_presets(self.worker._memory_source())), 4)
+
+    def test_configuration_rejects_bad_digits_changes_and_unconfirmed_writes(self):
+        view = self.order('read_configuration', mode_generation=0)
+        data = dict(mode_generation=0, token=view['token'], al4=1, run=3111, confirmed=True)
+        for override in ({'run': 3113}, {'run': 3120}, {'run': 3300}, {'al4': -1},
+                         {'confirmed': False}, {'mode_generation': 2}):
+            with self.assertRaises(ValueError):
+                self.order('apply_configuration', **(data | override))
+        self.adapter.furnace.registers[0xB7] = 8
+        with self.assertRaises(ValueError):
+            self.order('apply_configuration', **data)
+        self.assertEqual(self.adapter.furnace.registers[0xB7], 8)
+        self.assertFalse(self.store.controller_presets(self.worker._memory_source()))
+
+    def test_configuration_blocked_during_firing(self):
+        view = self.order('read_configuration', mode_generation=0)
+        self.order('run', memory=1)
+        with self.assertRaises(ValueError):
+            self.order('apply_configuration', mode_generation=0, token=view['token'], confirmed=True, al4=4, run=3111)
+        self.assertEqual(self.adapter.furnace.registers[0xC2], 0)
+
     def test_monitor_state_excludes_history_and_keeps_alert_inputs(self):
         normal = self.request('state')['json']
         compact = self.request('state', headers={'QUERY_STRING': 'view=monitor'})

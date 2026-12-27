@@ -124,4 +124,16 @@ Inicializa `oven-directory.json` en la carpeta de datos de cada miembro con una 
 
 Al pie del panel, pulsa **Configuración del programador** para consultar los ajustes del CJD-9000P. El panel solicita una sola vez el bloque A0H–C3H al abrir la pantalla. Los valores son los códigos numéricos de los registros, sin convertir a unidades físicas. Por ejemplo, bAud muestra el código de velocidad. Se omiten los parámetros de reserva.
 
-La hora indica cuándo se tomó la lectura. Para obtener otra, sal de la pantalla y vuelve a entrar. Si no hay comunicación, no se muestran datos antiguos. El seguimiento ordinario de la cocción continúa. En el simulador solo aparecen la memoria seleccionada, los ciclos y la posición decimal.
+La hora indica cuándo se tomó la lectura. Para obtener otra, sal de la pantalla y vuelve a entrar. Si no hay comunicación, no se muestran datos antiguos. El seguimiento ordinario de la cocción continúa.
+
+### Perfiles y restauración
+
+1. **Crear copia de la lectura** guarda en SQLite los registros leídos al abrir la pantalla, con su fecha. Si has editado algún campo, la copia sigue conservando los valores originales. Pulsa **Ver lectura guardada** para consultarla.
+2. Ajusta el margen AL4 y las cuatro cifras de run. El icono de información explica cada ajuste. **Guardar perfil de AL4 y run** guarda los dos valores del editor con el nombre que escojas. Puedes hacerlo sin aplicar los cambios.
+3. **Cargar perfil** y **Preparar restauración** rellenan el editor. Solo se recuperan AL4 y run. Los demás ajustes, como las alarmas, el PID, el sensor y las comunicaciones, quedan protegidos. **Deshacer edición** recupera los valores de la pantalla.
+4. Pulsa **Revisar cambios**. Verifica el horno y los valores anteriores y nuevos. Comprueba especialmente las unidades de run, que pueden causar un arranque al volver la corriente. Cancela si el comportamiento de tu revisión del CJD es distinto del indicado.
+5. Al confirmar, el panel comprueba la lectura, crea una copia automática y verifica cada cambio por separado. Requiere comunicación, estado parado, sin inicio pendiente y sin finalización por confirmar. En el CJD físico también comprueba el modo de curvas y el bloqueo de parámetros. No se programan escrituras aplazadas.
+
+Si se interrumpe el proceso, un ajuste puede haber cambiado y el otro seguir igual. Vuelve a entrar, comprueba los valores reales y compara con **Antes del cambio**. No se repiten escrituras automáticamente. Las copias y perfiles están asociados a la conexión de cada servidor. Si sustituyes el CJD y reutilizas el mismo adaptador, verifica los ajustes antes de restaurar. La copia SQLite incluye los perfiles. Importar la base de datos no envía ajustes al horno.
+
+El simulador permite ensayar la edición, confirmación y restauración. Sus ajustes de demostración se reinician con el servicio y no controlan la evolución térmica ni el arranque. Las copias y perfiles guardados permanecen.

@@ -28,10 +28,18 @@ class _PersistentFurnace(simulator.Furnace):
     def __init__(self, store, *, segment_seconds):
         super().__init__(segment_seconds=segment_seconds)
         self.store = store
-        for memory, segments in store.simulator_memories().items():
+        # Volatile demonstration settings only. They never start the simulator.
+        self.registers[0xA9] = 2
+        self.registers[0xC3] = 712
+        for memory, segments in (store.simulator_memories() if store else {}).items():
             self.set_memory(memory, segments)
 
     def write(self, address, values):
+        if address in (0xB7, 0xC2) and len(values) == 1:
+            if self.registers[0xCA] != 0:
+                return 3
+            self.registers[address] = values[0]
+            return 0
         memory = next((memory for memory, base in MEMORIES.items() if base == address), None)
         if memory is None:
             return super().write(address, values)
@@ -41,7 +49,7 @@ class _PersistentFurnace(simulator.Furnace):
         if code:
             return code
         current = self.segments(memory)
-        if current != previous:
+        if current != previous and self.store is not None:
             try:
                 self.store.save_simulator_memory(memory, current)
             except sqlite3.Error:
@@ -57,8 +65,7 @@ class SimulatedRTU:
     """Servidor PTY y cliente FC03/FC16; un único worker es dueño del cliente."""
     mode = 'simulator'
     def __init__(self, segment_seconds=10, timeout=0.8, *, store=None):
-        self.furnace = (simulator.Furnace(segment_seconds=segment_seconds) if store is None
-                        else _PersistentFurnace(store, segment_seconds=segment_seconds))
+        self.furnace = _PersistentFurnace(store, segment_seconds=segment_seconds)
         self.server = simulator.RTUServer(self.furnace)
         self.fd = os.open(self.server.port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         self.timeout = timeout

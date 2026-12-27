@@ -1,5 +1,11 @@
 # Cambios del producto
 
+## 0.7.116
+
+- Configuración del programador con ayuda por parámetro, edición de AL4 y cuatro selectores para run.
+- Perfiles y copias por conexión en SQLite, con revisión previa, copia automática y verificación por lectura de los dos ajustes.
+- El simulador permite probar los ajustes sin alterar su ciclo térmico.
+
 ## 0.7.115
 
 - Nueva pantalla «Configuración del programador» de solo lectura. Una consulta Modbus al abrirla muestra los valores registrados con fecha y hora. No se repite al refrescar el estado.

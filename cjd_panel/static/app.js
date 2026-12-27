@@ -732,7 +732,7 @@ function renderState(){
  const modeKey=JSON.stringify([state.mode,state.port,state.mode_generation]);
  if(lastModeKey!==null&&lastModeKey!==modeKey){
   if(page==='configuration'){
-   configurationRequest++;
+   configurationRequest++;configuration=null;
    $('configuration-values').innerHTML='';
    $('configuration-status').textContent='Ha cambiado la conexión. Vuelve a abrir esta pantalla.';
   }
@@ -753,6 +753,7 @@ function renderState(){
   }
  }
  lastModeKey=modeKey;
+ if(page==='configuration')updateConfigurationControls();
  if(lastCompletion&&!completion){
   journey={memory:null,step:0,fraction:0,active:null};
   $('control-curve').value='';
@@ -1204,22 +1205,177 @@ const configurationGroups=[
 ];
 let configurationReturn='control',configurationRequest=0;
 $('configuration-back').onclick=safe(()=>navigate(configurationReturn));
+const settingHelp={
+ B7:'Margen de la función de preparación rdY. Cuando está activa, el CJD puede esperar a que la temperatura real se acerque a la consigna antes de avanzar el contador. Un margen pequeño puede alargar la cocción.',
+ C2:'Cada cifra tiene una función. Los millares combinan el inicio desde la temperatura medida y la espera de preparación. Las centenas permiten el autoajuste desde el teclado. Las decenas permiten el control manual. Las unidades determinan qué ocurre al recuperar la alimentación.',
+ A0:'Número de la memoria interna seleccionada en el programador.',
+ A1:'Repeticiones de la curva configuradas en el CJD.',
+ A2:'Código del sensor conectado. Un tipo incorrecto puede dar temperaturas erróneas.',
+ A3:'Número de decimales de la lectura. El panel trabaja con temperaturas enteras.',
+ A4:'Valor mínimo de la escala de visualización.',A5:'Valor máximo de la escala de visualización.',
+ A6:'Suaviza las oscilaciones de la medida. Un filtrado mayor puede retrasar la lectura.',
+ A7:'Compensación de la lectura del sensor en el extremo inferior de la escala.',
+ A9:'Selecciona el método de regulación. El modo 2 corresponde al control por curvas.',
+ AA:'Código del tipo de salida que acciona el sistema de potencia.',
+ AB:'Banda que separa las temperaturas de conexión y desconexión en el control todo o nada.',
+ AC:'Ajuste para reducir cuánto se sobrepasa la temperatura objetivo.',
+ AD:'Mínimo de salida permitido al regulador. Se muestra el valor del registro.',AE:'Máximo de salida permitido al regulador. Se muestra el valor del registro.',
+ AF:'Determina cómo responde la potencia a la diferencia entre la medida y la consigna.',
+ B0:'Ajusta la corrección del error que se acumula con el tiempo.',
+ B1:'Ajusta la respuesta a la velocidad a la que cambia la medida.',
+ B2:'Periodo usado para repartir el encendido y el apagado de la salida.',
+ B3:'Código que determina cómo se activan las alarmas.',B4:'Umbral de la primera alarma. Su efecto depende del modo de alarma.',
+ B6:'Valor de la tercera alarma. Su función depende de la configuración de salida.',
+ B8:'Indica qué salida utiliza cada alarma.',B9:'Determina cuándo se inhiben las alarmas.',
+ BA:'Diferencia entre activación y desactivación de la primera alarma.',BC:'Diferencia entre activación y desactivación de la tercera alarma.',
+ BF:'Identificador del CJD en el bus RS485.',C0:'Código de velocidad del puerto serie. La velocidad debe coincidir con la del adaptador.',
+ C1:'Combina funciones del sistema en un código numérico.',C3:'Nivel de bloqueo de los ajustes del teclado. El panel nunca lo cambia.'
+};
+const runFields=[
+ ['Millares · Inicio y preparación',['Sin inicio desde PV ni preparación','Inicio desde PV, sin preparación','Solo preparación','Inicio desde PV y preparación','Inicio desde PV y preparación solo en T1']],
+ ['Centenas · Autoajuste',['Bloqueado','Permitido varias veces','Permitido una vez']],
+ ['Decenas · Control manual',['Bloqueado','Permitido']],
+ ['Unidades · Al recuperar la corriente',['Quedar parado','Arrancar desde el primer tramo','Continuar desde el corte']]
+];
+let configuration=null,configurationBusy=false;
+function configurationHelp(key,code=key){
+ return `<button type="button" class="button secondary curve-help-button" aria-label="Información sobre ${code}" aria-expanded="false" aria-controls="setting-${key}"><span class="help-icon" aria-hidden="true"></span></button>`;
+}
+function runCode(value){return String(value).padStart(4,'0');}
+function configurationDraft(){
+ const raw=$('setting-al4').value;
+ const run=runFields.map((_,i)=>$('run-digit-'+i).value).join('');
+ if(!/^\d{1,4}$/.test(raw)||!/^\d{4}$/.test(run))throw Error('Revisa AL4 y las cuatro cifras de run.');
+ return {al4:Number(raw),run:Number(run)};
+}
+function updateConfigurationControls(){
+ if(!configuration||page!=='configuration')return;
+ const reg=configuration.registers;
+ let draft;
+ try{draft=configurationDraft();}catch{}
+ const changed=draft&&(draft.run!==reg.C2||draft.al4!==reg.B7);
+ const locked=configuration.mode==='physical'&&(![1,712].includes(reg.C3)||reg.A9!==2);
+ const blocked=locked||!state.update_idle||!state.online||state.server_unavailable;
+ $('configuration-apply').disabled=configurationBusy||blocked||!changed;
+ $('configuration-warning').textContent=locked?'Solo consulta. Revisa Loc y CtrL en el CJD.':
+  blocked?'Para aplicar ajustes, el horno debe estar comunicado, parado y sin programación.':
+  !draft?'Revisa los valores antes de continuar.':changed?'Cambios sin aplicar.':'';
+ $('run-result').textContent=draft?runCode(draft.run):'—';
+ $('power-warning').textContent=!draft?'':draft.run%10===1?'Al recibir corriente, el CJD arrancará desde el primer tramo.':
+  draft?.run%10===2?'Al recuperar la corriente, el CJD podrá reanudar el programa.':'';
+}
+function setConfigurationDraft(reg){
+ $('setting-al4').value=reg.B7;
+ runFields.forEach(([,choices],i)=>{
+  const digit=runCode(reg.C2)[i];
+  $('run-digit-'+i).value=choices[digit]?digit:'';
+ });
+ updateConfigurationControls();
+}
+function backupDetails(p){
+ if(p.kind==='profile')return '';
+ const rows=configurationGroups.flatMap(([,fields])=>fields)
+  .filter(([key])=>Number.isInteger(p.registers[key]))
+  .map(([key,code,label])=>`<div><dt><strong>${code}</strong>${label}</dt><dd>${p.registers[key]}</dd></div>`).join('');
+ return `<details><summary>Ver lectura guardada</summary><dl>${rows}</dl></details>`;
+}
+function renderPresets(){
+ $('configuration-presets').innerHTML=configuration.presets.map((p,i)=>
+  `<article><strong>${escapeHTML(p.name)}</strong><small>${p.kind==='profile'?'Perfil':'Copia'} · ${escapeHTML(date(p.timestamp))} · AL4 ${escapeHTML(p.registers.B7)} · run ${escapeHTML(runCode(p.registers.C2))}</small>
+  ${backupDetails(p)}<div class="setting-actions"><button class="button secondary" data-preset="${i}">${p.kind==='profile'?'Cargar perfil':'Preparar restauración'}</button>
+  <button class="button secondary" data-remove-preset="${i}">Eliminar</button></div></article>`).join('')||'<p class="helper">Todavía no hay perfiles ni copias para esta conexión.</p>';
+}
+function renderConfiguration(result){
+ configuration=result;
+ const reg=result.registers;
+ const values=$('configuration-values');
+ const run=runFields.map(([label,choices],i)=>`<label>${label}<select id="run-digit-${i}">${choices.map((choice,j)=>`<option value="${j}">${j} · ${choice}</option>`).join('')}</select></label>`).join('');
+ const rows=configurationGroups.map(([title,fields])=>{
+  const items=fields.filter(([k])=>!['B7','C2'].includes(k)&&Number.isInteger(reg[k])).map(([k,code,label])=>
+   `<div><dt><strong>${code}</strong>${label}${configurationHelp(k,code)}</dt><dd>${reg[k]}</dd></div><div class="helper" id="setting-${k}" hidden>${settingHelp[k]}</div>`).join('');
+  return items?`<details class="card"><summary>${title}</summary><dl>${items}</dl></details>`:'';
+ });
+ values.innerHTML=`<article class="card" id="configuration-editor">
+ <h2>AL4 · Preparación ${configurationHelp('B7','AL4')}</h2><p class="helper" hidden id="setting-B7">${settingHelp.B7}</p>
+ <label>Margen en °C · Actual ${reg.B7}<input id="setting-al4" type="number" min="0" max="9999" step="1" inputmode="numeric"></label>
+ <h2>run · Actual ${runCode(reg.C2)} ${configurationHelp('C2','run')}</h2><p class="helper" hidden id="setting-C2">${settingHelp.C2}</p>
+ ${run}<p>Valor resultante <strong id="run-result"></strong></p><p id="power-warning"></p>
+ <div class="setting-actions"><button id="configuration-reset" class="button secondary">Deshacer edición</button>
+ <button class="button accent" id="configuration-apply">Revisar cambios</button></div>
+ <p class="helper" id="configuration-warning"></p></article>
+ <article class="card"><h2>Perfiles y copias</h2>
+ <p class="helper">La copia conserva la última lectura completa. Solo se pueden restaurar AL4 y run. Cargar un perfil o una copia prepara los cambios para revisarlos.</p>
+ <button id="configuration-backup" class="button secondary">Crear copia de la lectura</button>
+ <label>Nombre del perfil<input id="preset-name" maxlength="60" placeholder="Ej. Esmaltes"></label>
+ <button id="configuration-save" class="button secondary">Guardar perfil de AL4 y run</button>
+ <div id="configuration-presets"></div></article>${rows.join('')}`;
+ $('configuration-status').textContent=`Lectura · ${date(result.timestamp)} · Los demás ajustes son de solo lectura.`+
+  (result.mode==='simulator'?' Ajustes simulados. No afectan al ciclo y se reinician con el servicio.':'');
+ renderPresets();
+ setConfigurationDraft(reg);
+}
+$('configuration-values').oninput=updateConfigurationControls;
+$('configuration-values').onclick=safe(async event=>{
+ const button=event.target.closest('button');
+ if(!button||configurationBusy||!configuration)return;
+ const help=button.getAttribute('aria-controls');
+ if(help){$(help).hidden=!$(help).hidden;button.setAttribute('aria-expanded',String(!$(help).hidden));return;}
+ const current=configuration,request=configurationRequest;
+ const key=button.dataset.preset;
+ if(key!==undefined||button.id==='configuration-reset'){
+  setConfigurationDraft(key===undefined?current.registers:current.presets[key].registers);
+  $('configuration-editor').scrollIntoView({block:'start'});
+  if(key!==undefined)toast('Valores cargados para revisar. El programador sigue sin cambios.');
+  return;
+ }
+ const body={token:current.token,mode_generation:state.mode_generation};
+ let question;
+ if(button.id==='configuration-apply'){
+  const draft=configurationDraft(),r=current.registers;
+  Object.assign(body,draft,{operation:'apply_configuration',confirmed:true});
+  question=[state.oven?.name||'CJD-9000P',`AL4 · ${r.B7} → ${draft.al4} °C`,`run · ${runCode(r.C2)} → ${runCode(draft.run)}`,
+   ...runFields.map(([label,options],i)=>runCode(r.C2)[i]===runCode(draft.run)[i]?'':label+' · '+options[runCode(draft.run)[i]]),
+   current.mode==='physical'?$('power-warning').textContent:'Solo en el simulador.',
+   'Se hará una copia previa. Si falla una escritura, algún cambio podría quedar aplicado.'].filter(Boolean).join('\n');
+ }else if(button.dataset.removePreset!==undefined){
+  const preset=current.presets[button.dataset.removePreset];
+  Object.assign(body,{operation:'delete_configuration',id:preset.id});
+  question='Eliminar «'+preset.name+'» del panel. El programador seguirá igual.';
+ }else if(button.id==='configuration-backup'){
+  Object.assign(body,{operation:'save_configuration',kind:'backup'});
+ }else if(button.id==='configuration-save'){
+  Object.assign(body,configurationDraft(),{operation:'save_configuration',kind:'profile',name:$('preset-name').value});
+ }else return;
+ const applying=body.operation==='apply_configuration';
+ configurationBusy=true;
+ updateConfigurationControls();
+ try{
+  if(question&&!await confirmAction(applying?'¿Aplicar estos ajustes?':'¿Eliminar del panel?',question))return;
+  if(request!==configurationRequest||page!=='configuration')return;
+  const result=await api('commands',{method:'POST',body});
+  if(request!==configurationRequest)return;
+  if(applying){renderConfiguration(result);toast('AL4 y run verificados por lectura.');}
+  else{
+   current.presets=result;renderPresets();
+   if(body.kind==='profile')$('preset-name').value='';
+   toast(body.kind==='profile'?'Perfil guardado.':body.kind==='backup'?'Copia guardada.':'Eliminado del panel.');
+  }
+ }catch(error){
+  if(applying&&request===configurationRequest){
+   configuration=null;$('configuration-values').innerHTML='';
+   $('configuration-status').textContent=error.message+' Vuelve a abrir esta pantalla y comprueba AL4 y run. Si algún cambio quedó aplicado, revisa la copia «Antes del cambio».';
+  }else throw error;
+ }finally{configurationBusy=false;updateConfigurationControls();}
+});
 async function showConfiguration(){
- const request=++configurationRequest,status=$('configuration-status'),values=$('configuration-values');
- values.innerHTML='';
+ const request=++configurationRequest,status=$('configuration-status');
+ configuration=null;
+ $('configuration-values').innerHTML='';
  status.textContent='Leyendo la configuración…';
  try{
   if(!state.online||state.server_unavailable)throw Error('Sin comunicación con el programador.');
   const result=await api('commands',{method:'POST',body:{operation:'read_configuration',mode_generation:state.mode_generation}});
-  if(request!==configurationRequest)return;
-  const groups=configurationGroups.map(([title,fields])=>{
-   const rows=fields.filter(([address])=>Number.isInteger(result.registers[address])).map(([address,code,label])=>
-    `<div><dt><strong>${code}</strong>${label}</dt><dd>${result.registers[address]}</dd></div>`).join('');
-   return rows?`<article class="card"><h2>${title}</h2><dl>${rows}</dl></article>`:'';
-  });
-  values.innerHTML=groups.join('');
-  status.textContent=`Solo lectura · ${date(result.timestamp)} · Valores del registro sin convertir.`+
-   (result.mode==='simulator'?' El simulador solo reproduce SPC, CYC y dP.':'');
+  if(request===configurationRequest)renderConfiguration(result);
  }catch(error){
   if(request===configurationRequest)status.textContent=error.message+' Vuelve a abrir esta pantalla para repetir la consulta.';
  }

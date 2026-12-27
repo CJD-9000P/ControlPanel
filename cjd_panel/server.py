@@ -544,6 +544,8 @@ class Application:
         if path == "/api/commands" and method == "POST":
             if not isinstance(data, dict):
                 raise ValueError("Se esperaba una orden JSON.")
+            if data.get('operation') in ('apply_configuration', 'save_configuration', 'delete_configuration') and not settings_allowed:
+                return self.error(403, 'Acceso de configuración no permitido.')
             return self.json(self._worker_result(data.get("operation"), data))
         if path == "/api/firings" and method == "GET":
             return self.json(self.store.firings())

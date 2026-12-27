@@ -60,6 +60,9 @@ class Store:
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript('''
+        CREATE TABLE IF NOT EXISTS controller_presets (
+          id TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
+          registers TEXT NOT NULL, captured TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS profiles (
           id TEXT PRIMARY KEY, name TEXT NOT NULL, notes TEXT NOT NULL,
           segments TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -121,6 +124,24 @@ class Store:
             self.db.execute("UPDATE firings SET ended_at=?, status='interrupted' WHERE ended_at IS NULL", (stamp,))
             for row in active:
                 self._queue_firing_end(row['id'], stamp, confirmed=False, reason='servicio_reiniciado')
+
+    def controller_presets(self, source):
+        with self.lock:
+            rows = self.db.execute('SELECT * FROM controller_presets WHERE source=? ORDER BY rowid DESC', (source,))
+            return [dict(id=r['id'], name=r['name'], kind=r['kind'], timestamp=r['captured'],
+                         registers=json.loads(r['registers'])) for r in rows]
+
+    def save_controller_preset(self, source, kind, name, registers, timestamp):
+        with self.lock, self.db:
+            if kind == 'profile' and any(r['kind'] == kind and r['name'].casefold() == name.casefold()
+                                         for r in self.controller_presets(source)):
+                raise ValueError('Ya existe un perfil con ese nombre.')
+            self.db.execute('INSERT INTO controller_presets VALUES (?,?,?,?,?,?)',
+                            (uuid.uuid4().hex, source, kind, name, json.dumps(registers), timestamp))
+
+    def remove_controller_preset(self, source, ident):
+        with self.lock, self.db:
+            self.db.execute('DELETE FROM controller_presets WHERE source=? AND id=?', (source, ident))
 
     def simulator_memories(self):
         with self.lock:
@@ -690,6 +711,17 @@ class Store:
                     raise ValueError('La copia debe usar la misma versión del esquema SQLite que el panel.')
                 source_tables = {row[0] for row in source.execute(
                     "SELECT name FROM sqlite_schema WHERE type='table'")}
+                # Optional extension of schema 6. Older copies preserve local controller profiles.
+                if 'controller_presets' in source_tables:
+                    tables += ('controller_presets',)
+                    for raw, in source.execute('SELECT registers FROM controller_presets'):
+                        try:
+                            regs = json.loads(raw)
+                            if not isinstance(regs, dict) or not {'B7', 'C2'} <= regs.keys() or any(
+                                    type(v) is not int or not -32768 <= v <= 32767 for v in regs.values()):
+                                raise ValueError()
+                        except (TypeError, ValueError):
+                            raise ValueError('Perfil del programador no válido.') from None
                 if any(table not in source_tables for table in tables):
                     raise ValueError('La copia no contiene todas las tablas del panel.')
                 if source.execute('PRAGMA quick_check').fetchall() != [('ok',)]:

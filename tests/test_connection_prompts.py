@@ -155,6 +155,36 @@ class ConnectionPromptTest(unittest.TestCase):
         self.assertEqual(requests, [(0xA0, 36)])
         self.assertFalse(adapter.writes)
 
+    def test_configuration_partial_failure_keeps_backup_and_never_retries(self):
+        adapter = self.start_worker('physical')
+        normal = adapter.read
+        block = [0] * 36
+        block[9], block[35] = 2, 712
+
+        def read(address, count=1):
+            if (address, count) == (0xA0, 36):
+                return block.copy()
+            if address in (0xB7, 0xC2):
+                return [block[address-0xA0]]
+            return normal(address, count)
+
+        def write(address, values):
+            adapter.writes.append((address, values))
+            if address == 0xC2:
+                raise CommunicationError('Fallo simulado')
+            block[address-0xA0] = values[0]
+
+        adapter.read, adapter.write = read, write
+        view = self.worker.submit('read_configuration', {'mode_generation': 0}).result(2)
+        data = dict(mode_generation=0, token=view['token'], confirmed=True, al4=4, run=3111)
+        with self.assertRaises(CommunicationError):
+            self.worker.submit('apply_configuration', data).result(2)
+        self.assertEqual(adapter.writes, [(0xB7, [4]), (0xC2, [3111])])
+        backup = self.store.controller_presets(self.worker._memory_source())[0]
+        self.assertEqual(backup['registers'], view['registers'])
+        self.assertEqual(len(backup['registers']), 36)
+        self.assertEqual((block[0x17], block[0x22]), (4, 0))
+
     def test_available_prompt_uses_preferred_port_and_can_rearm_after_loss(self):
         # A selected port may have a stable symlink even when the enumerator reports the target.
         selected = self.directory / 'stable'

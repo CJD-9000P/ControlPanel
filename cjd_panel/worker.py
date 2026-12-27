@@ -34,6 +34,7 @@ class Worker:
         self.settings_path = Path(settings_path) if settings_path else None
         self.mode = getattr(adapter, 'mode', 'simulator')
         self.generation = 0
+        self.configuration_reads = {}
         self.command_adapter_epoch = None
         self.queue = queue.Queue(maxsize=32)
         self.stop_event = threading.Event()
@@ -123,6 +124,8 @@ class Worker:
     def submit(self, operation, payload=None, *, origin="app", deadline=None, guard=None):
         if self.stop_event.is_set():
             raise ValueError('Servicio detenido; no se admiten órdenes.')
+        if operation == 'apply_configuration' and deadline is None:
+            deadline = time.monotonic() + 10
         future = Future()
         with self.lock:
             generation = self.generation
@@ -235,7 +238,7 @@ class Worker:
                 finally:
                     self.command_origin, self.command_deadline, self.command_guard = 'app', None, None
                     self.command_adapter_epoch = None
-                if operation != 'read_configuration':
+                if operation not in ('read_configuration', 'save_configuration', 'delete_configuration'):
                     next_poll = 0
         finally:
             self._close_connection_probe()
@@ -784,19 +787,97 @@ class Worker:
         creation_id = body.get('creation_id') if data['id'] is None else None
         return self.store.save_profile(body, data['id'], creation_id=creation_id, sync=sync)
 
-    def _execute(self, operation, data, *, origin="app", deadline=None, guard=None, scheduled=None):
+    def _configuration_block(self):
+        # One FC03 request for SPC through Loc, excluding the command register C4.
+        values = self.adapter.read(0xA0, 36)
+        if len(values) != 36:
+            raise CommunicationError('Lectura de configuración incompleta.')
+        return {f'{i:02X}': value for i, value in enumerate(values, 0xA0)
+                if self.mode == 'physical' or i in (0xA0, 0xA1, 0xA3, 0xB7, 0xC2)}
+
+    def _configuration_view(self, registers):
+        token = uuid.uuid4().hex
+        stamp = utcnow()
+        source = self._memory_source()
+        if len(self.configuration_reads) >= 32:
+            self.configuration_reads.pop(next(iter(self.configuration_reads)))
+        self.configuration_reads[token] = (source, self.generation, getattr(self.adapter, 'epoch', 0),
+                                           registers.copy(), stamp)
+        return dict(registers=registers, timestamp=stamp, mode=self.mode, token=token,
+                    presets=self.store.controller_presets(source))
+
+    @staticmethod
+    def _configuration_target(data):
+        al4 = integer(data.get('al4'), 'AL4', 0, 9999)
+        run = integer(data.get('run'), 'run', 0, 4212)
+        if any(int(d) > limit for d, limit in zip(f'{run:04d}', (4, 2, 1, 2))):
+            raise ValueError('Combinación de dígitos de run no válida.')
+        return {'B7': al4, 'C2': run}
+
+    def _configuration(self, operation, data):
+        if data.get('mode_generation') != self.generation:
+            raise ValueError('Ha cambiado la conexión. Vuelve a abrir la configuración.')
         if operation == 'read_configuration':
-            if data.get('mode_generation') != self.generation:
-                raise ValueError('Ha cambiado la conexión. Vuelve a abrir la configuración.')
             if not self.snapshot(compact=True)['online']:
                 raise ValueError('Sin comunicación con el programador.')
-            # One FC03 request for SPC through Loc. C4 (commands) is outside the block.
-            values = self.adapter.read(0xA0, 0xC4 - 0xA0)
-            if len(values) != 36:
-                raise CommunicationError('Lectura de configuración incompleta.')
-            registers = {f'{0xA0+i:02X}': value for i, value in enumerate(values)
-                         if self.mode == 'physical' or i in (0, 1, 3)}
-            return {'registers': registers, 'timestamp': utcnow(), 'mode': self.mode}
+            return self._configuration_view(self._configuration_block())
+        token = data.get('token')
+        saved = self.configuration_reads.get(token) if isinstance(token, str) else None
+        source = self._memory_source()
+        epoch = getattr(self.adapter, 'epoch', 0)
+        if not saved or saved[:3] != (source, self.generation, epoch):
+            raise ValueError('La lectura ya no es válida. Vuelve a abrir la configuración.')
+        registers, stamp = saved[3:]
+        if operation == 'delete_configuration':
+            ident = data.get('id')
+            if not isinstance(ident, str):
+                raise ValueError('Selecciona un perfil o una copia.')
+            self.store.remove_controller_preset(source, ident)
+            return self.store.controller_presets(source)
+        if operation == 'save_configuration':
+            kind = data.get('kind')
+            name = data.get('name')
+            if kind == 'profile' and isinstance(name, str) and 1 <= len(name.strip()) <= 60:
+                self.store.save_controller_preset(source, kind, name.strip(), self._configuration_target(data), utcnow())
+            elif kind == 'backup':
+                self.store.save_controller_preset(source, kind, 'Copia manual', registers, stamp)
+            else:
+                raise ValueError('Escribe un nombre de perfil de hasta 60 caracteres.')
+            return self.store.controller_presets(source)
+
+        target = self._configuration_target(data)
+        if data.get('confirmed') is not True or not self.snapshot(compact=True)['update_idle']:
+            raise ValueError('Confirma los cambios con el horno parado, comunicado y sin programación.')
+        if self.mode == 'physical' and (registers['C3'] not in (1, 712) or registers['A9'] != 2):
+            raise ValueError('Revisa el bloqueo Loc y el modo de curvas CtrL en el programador.')
+        self.command_adapter_epoch = epoch
+        changes = {key: value for key, value in target.items() if registers[key] != value}
+        if not changes:
+            raise ValueError('No hay cambios que aplicar.')
+        if self._configuration_block() != registers:
+            raise ValueError('La configuración cambió. Vuelve a abrirla antes de aplicar cambios.')
+        self._stopped()
+        self._guard_command()
+        self.store.save_controller_preset(source, 'automatic', 'Antes del cambio', registers, utcnow())
+        self.configuration_reads.clear()
+        for key, value in changes.items():
+            address = int(key, 16)
+            label = 'AL4' if key == 'B7' else 'run'
+            if self.adapter.read(address) != [registers[key]]:
+                raise ValueError('Ha cambiado el ajuste. Revisa la configuración antes de continuar.')
+            self._stopped()
+            self._write_verified(address, [value])
+            self.store.event('configuration', 'app', f'{label} verificado: {registers[key]} → {value}.')
+        final = self._configuration_block()
+        if any(final[k] != v for k, v in target.items()):
+            raise CommunicationError('La lectura final no coincide. Comprueba los dos ajustes.')
+        return self._configuration_view(final)
+
+    def _execute(self, operation, data, *, origin="app", deadline=None, guard=None, scheduled=None):
+        if operation in ('read_configuration', 'save_configuration', 'delete_configuration', 'apply_configuration'):
+            if origin != 'app' or time.monotonic() < self.update_until:
+                raise ValueError('Configuración no disponible.')
+            return self._configuration(operation, data)
         saved_program_run = operation in ('run_library', 'repeat_firing')
         if saved_program_run:
             historical = data.get('firing_id') is not None

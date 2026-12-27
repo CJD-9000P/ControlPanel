@@ -59,3 +59,18 @@ El protocolo lista **run** como un ajuste del programador. **C4H** es un registr
 - [Manual de comunicación RS485 del CJD‑9000P](../fuentes_referencia/Manual%20comunicacion%20RS485%20CJD_9000_P.pdf)
 - [Protocolo RS485 completo](../fuentes_referencia/RS485%20communication%20protocol_completo.pdf)
 - [Manual histórico para artesanos basado en Home Assistant](../ui_reference/CJD9000P_Manual_de_usuario_para_artesanos.pdf)
+
+### Las cuatro posiciones de run
+
+En **Configuración del programador** se presentan por separado. Comprueba que coinciden con el manual de tu revisión antes de aplicar cambios.
+
+| Posición | Opciones |
+| --- | --- |
+| Millares | 0 desactiva ambas funciones, 1 inicia desde la medida, 2 activa la preparación, 3 usa ambas y 4 inicia desde la medida con preparación solo en el primer tramo. |
+| Centenas | 0 bloquea el autoajuste desde el teclado, 1 permite repetirlo y 2 lo permite una vez. |
+| Decenas | 0 impide el control manual y 1 lo permite. |
+| Unidades | 0 queda parado al recibir corriente, 1 arranca el primer tramo y 2 continúa desde el corte. |
+
+El ajuste de unidades puede causar un arranque sin pulsar Iniciar. Comprueba el comportamiento al restablecer la alimentación antes de dejar el horno en servicio. El panel limita AL4 a márgenes enteros no negativos, con dP igual a cero.
+
+Referencias: [manual del CJD-9000P, parámetros 4 y 35](https://www.scribd.com/document/836817557/traduzir) y [protocolo RS485](../fuentes_referencia/Manual%20comunicacion%20RS485%20CJD_9000_P.pdf). Consulta también la [guía de perfiles y restauración](USO_PYTHON.md#perfiles-y-restauración).
