@@ -7,10 +7,12 @@
 | CSV de cocción | Las lecturas de una cocción, su programa si se guardó y un resumen de tiempos si está disponible. | Compartir o recuperar una sola cocción. |
 | Configuración privada | Ajustes del servicio, conexión USB y MQTT, contraseña web y catálogo. | Reconstruir el entorno donde se ejecutaba el panel. |
 
+La importación desde el panel omite los inicios programados. La recuperación de horarios se aplica al reiniciar con la propia base de datos y exige confirmación.
+
 ## Guardar una copia
 
 1. En el pie del panel, abre **Copia de seguridad → Exportar copia** y guárdala fuera del equipo Linux.
-2. Guarda por separado, con acceso restringido, los archivos que uses: `.panel.json`, `.modbus.json`, `.mqtt.json`, `.web-auth.json` y, si usas catálogo compartido, `data/oven-directory.json` y `data/oven-directory-member.json`. Algunos contienen credenciales. Evita subirlos a GitHub.
+2. Guarda por separado, con acceso restringido, los archivos que uses: `.panel.json`, `.modbus.json`, `.mqtt.json`, `.web-auth.json`, `data/.action-auth.json` y, si usas catálogo compartido, `data/oven-directory.json` y `data/oven-directory-member.json`. Algunos contienen credenciales. Evita subirlos a GitHub.
 3. En instalaciones dedicadas exporta una copia SQLite de **cada panel**. Cada base corresponde a un único panel. Los perfiles de Android se configuran en el móvil.
 
 ## Restaurar o trasladar a otro equipo

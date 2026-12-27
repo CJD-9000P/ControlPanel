@@ -270,6 +270,8 @@ async function runModeMemoryUITests(source) {
  check(!$('start-summary').textContent.includes('/dev/')&&$('start-countdown').textContent.startsWith('Faltan'),'Resumen corto y cuenta atrás en su propia línea');
  await receiveState({...physical,scheduled_start:{...scheduled,start_at:new Date(Date.now()+45000).toISOString()}});
  check($('start-countdown').textContent==='Faltan 1 min','Cuenta atrás sin cero horas');
+ await receiveState({...physical,scheduled_start:{...scheduled,needs_confirmation:true}});
+ check($('state-text').textContent==='POR CONFIRMAR'&&$('start-countdown').textContent.includes('Confirma'),'Reinicio pendiente de confirmación, sin cuenta atrás');
  const completion={id:'ensayo',memory:4,program:physicalCurve};
  await receiveState(running);
  $('program-chart').onclick();

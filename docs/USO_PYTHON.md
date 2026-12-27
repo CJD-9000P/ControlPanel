@@ -17,7 +17,17 @@ Si se pierde Modbus antes de un inicio programado, el panel conserva la hora y l
 
 Mientras haya una cocción programada, pulsa **Gestionar programación** para abrir sus opciones. Puedes conservarla, cancelarla o elegir **Modificar hora**. El formulario abre con la fecha y hora vigentes en la zona horaria del dispositivo. Al guardar se cambia el momento de inicio y se mantiene la memoria programada.
 
-En un panel con modos intercambiables, el panel asocia cada programación al simulador o al puerto USB de origen. En instalaciones dedicadas, cada panel conserva su propia programación. Si cambias de origen, verás un aviso con su fecha y hora. Vuelve al mismo origen para gestionarla o permitir el arranque a la hora prevista. Si llega la hora mientras ese origen sigue inactivo, el panel registra el vencimiento en **Actividad reciente**. Las programaciones se guardan en memoria mientras el servicio está en marcha.
+En un panel con modos intercambiables, el panel asocia cada programación al simulador o al puerto USB de origen. En instalaciones dedicadas, cada panel conserva su propia programación. Si cambias de origen, verás un aviso con su fecha y hora. Vuelve al mismo origen para gestionarla o permitir el arranque a la hora prevista. Si llega la hora mientras ese origen sigue inactivo, el panel registra el vencimiento en **Actividad reciente**. Las programaciones se guardan en SQLite, por origen.
+
+### Cortes eléctricos y reinicios
+
+Si se reinicia el servidor, un inicio futuro aparece **Por confirmar**. Abre **Gestionar programación**, verifica la curva y pulsa **Confirmar inicio a esta hora** o **Modificar hora**. La autorización física requiere la clave. Si vence el plazo, cambia el contenido de la memoria o el programador ya está en marcha, la programación se cancela. No se recuperan inicios de versiones anteriores que solo existían en RAM.
+
+El servidor consulta cada cinco segundos los sensores de alimentación de Linux. En **Actividad reciente** registra pérdida y recuperación de la alimentación externa, así como batería al 20 % y al 10 % cuando falta alimentación. Puede perder cortes inferiores al intervalo de consulta. Si el ordenador se apaga, deja de observar. La alimentación del cargador no garantiza tensión en el circuito del horno. En equipos sin sensores el estado queda desconocido.
+
+Si se pierde Modbus durante una cocción, se conservan las lecturas. Si al volver se observa un retroceso del tramo o del contador, otra memoria o un cambio del programa, se indica un posible reinicio y se abre otro registro si el CJD está funcionando o en pausa. Un salto de programa también puede producir ese comportamiento. Si los datos siguen siendo compatibles se conserva la sesión y se registra el hueco. Tras reiniciar el servicio se cierra el registro interrumpido en la última lectura y se registra por separado cualquier cocción que se encuentre en marcha.
+
+**El CJD puede arrancar por sí solo cuando vuelve la corriente.** La confirmación del panel solo afecta a las órdenes del servidor. Consulta la cifra de unidades de run en el programador y comprueba el comportamiento de tu instalación.
 
 **Exportar biblioteca** guarda todas las curvas en un CSV. **Importar** acepta ese archivo o un CSV individual. Omite las curvas que coinciden por nombre, programa y descripción. Si el mismo nombre tiene otro contenido, puedes reemplazar la guardada, conservar ambas con un nombre distinto o saltar los conflictos pendientes. Al conservar ambas, el panel propone un número libre, como **Templado (1)**, que puedes editar antes de guardar. Pulsa **Intro** en el campo del nombre para elegir **Conservar las dos**. Crear, duplicar o renombrar una curva también requiere un nombre libre.
 

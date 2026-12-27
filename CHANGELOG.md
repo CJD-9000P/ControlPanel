@@ -1,5 +1,11 @@
 # Cambios del producto
 
+## 0.7.119
+
+- El servidor observa la alimentación externa y registra avisos de batería baja en equipos Linux con sensores.
+- Se recuperan los horarios futuros desde SQLite tras reiniciar. Hay que volver a confirmarlos antes de la hora elegida.
+- El historial indica posibles reinicios al reconectar Modbus y cierra las sesiones interrumpidas en la última lectura disponible.
+
 ## 0.7.118
 
 - Configuración de 27 ajustes con validación en pantalla y en el servidor, copia previa y comprobación por lectura. dP, Addr, bAud y dF3 siguen en consulta.

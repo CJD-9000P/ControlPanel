@@ -51,6 +51,8 @@ El indicador MQTT aparece cuando está habilitado. Su estado es independiente de
 
 `state` se publica sin retención; una muestra antigua no convierte una desconexión en comunicación válida. Los sensores descubiertos expiran si dejan de recibir estado. Las memorias y configuración retenidas se acompañan siempre de disponibilidad; no sustituyen las relecturas RTU ni SQLite.
 
+El tema `event` también publica los eventos del servidor `power_lost`, `power_restored`, `battery_low`, `connection_gap`, `possible_restart` y `schedule_recovered` cuando el puente está conectado. No se garantiza entrega si cae la red. Puedes consultar el último estado de alimentación en `/api/state?view=monitor`, campo `server_power`, con `external` y `battery_percent`. Un valor nulo indica falta de datos.
+
 ## Órdenes recibidas
 
 **En el horno físico**, el panel rechaza `run` y `resume` por MQTT y publica ambos mandos como no disponibles. Para estas acciones usa el panel y confirma con la [clave de órdenes](USO_PYTHON.md#clave-de-órdenes). Nunca incluyas esa clave en un mensaje del broker. Se mantienen los datos, la pausa y la parada. En el simulador siguen disponibles las órdenes de inicio y reanudación.

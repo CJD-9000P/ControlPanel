@@ -46,7 +46,8 @@ class Worker:
         self.state = {"online": False, "mode": self.mode, "error": "Conectando con el programador…"}
         self.memories = {}
         self.next_memory_observation = 0
-        self._schedules = {}
+        self.power = None
+        self._schedules = store.recover_starts(time.time())
         self.recent = deque(maxlen=600)
         self.live_samples = deque(maxlen=MAX_LIVE_MINUTES * 60 + 1)
         self.live_group = 0
@@ -62,6 +63,7 @@ class Worker:
         self.command_guard = None
         self.previous = None
         self.last_success = None
+        self.last_sample_time = None
         self.offline_reported = False
         self.freshness_limit = max(10, interval * 3 + getattr(adapter, 'timeout', .8) * 10 + 6)
         self.thread = threading.Thread(target=self._run, name="modbus-worker", daemon=True)
@@ -105,6 +107,7 @@ class Worker:
     @scheduled.setter
     def scheduled(self, value):
         origin = self._schedule_origin()
+        self.store.save_start(origin, value)
         if value is None:
             self._schedules.pop(origin, None)
         else:
@@ -113,6 +116,8 @@ class Worker:
     @staticmethod
     def _schedule_summary(schedule, *, include_program=False):
         result = {key: schedule[key] for key in ('id', 'start_at', 'memory', 'source')}
+        if schedule.get('needs_confirmation'):
+            result['needs_confirmation'] = True
         if library := schedule.get('library'):
             result['profile_name'] = library['name']
             if include_program:
@@ -179,7 +184,7 @@ class Worker:
             if result['online'] and (not self.thread.is_alive() or age is None or age > self.freshness_limit):
                 result.update(online=False, error='Sin lecturas recientes confirmadas; control bloqueado.')
                 status = 'stale'
-            result.update(communication_status=status, last_success_age_seconds=age,
+            result.update(server_power=self.power, communication_status=status, last_success_age_seconds=age,
                           freshness_limit_seconds=self.freshness_limit, physical_usb_supported=self.adapter_factory is not None or self.mode=='physical',
                           dedicated_oven=self.dedicated,
                           simulator_enabled=self.mode == 'simulator', mode_generation=self.generation,
@@ -443,7 +448,9 @@ class Worker:
         s = {"online": True, "mode": self.mode, "timestamp": utcnow(), "pv": v[4], "sv": v[5],
              "step": v[0], "state": v[1], "minutes": v[3], "memory": memory, "cyc": cyc, "dp": dp, "error": None}
         memories = self.memories.copy()
-        reconnected = not self.state.get("online")
+        # CLOCK_MONOTONIC can exclude time in suspend. Recheck all memories after a long gap.
+        gap = self.last_sample_time is not None and time.time() - self.last_sample_time > self.freshness_limit
+        reconnected = not self.state.get("online") or gap
         observe_idle = s['state'] == 0 and self.scheduled is None and time.monotonic() >= self.next_memory_observation
         if refresh_memories or reconnected or observe_idle:
             to_read = MEMORIES
@@ -475,6 +482,18 @@ class Worker:
             if self.completed_memory is not None and (
                     self.memories.get(self.completed_memory) != memories.get(self.completed_memory)):
                 self.completed_memory = None
+            if reconnected and self.mode == 'physical' and self.active and s['state'] in (1, 2):
+                previous = self.state
+                if (memory != previous['memory'] or memories[memory] != self.active_program or
+                        (s['step'], s['minutes']) < (previous['step'], previous['minutes'])):
+                    self.store.interrupt(self.active,
+                        f"Posible reinicio o cambio de programa tras perder Modbus. "
+                        f"Memoria {previous['memory']} T{previous['step']} ({previous['minutes']} min) → "
+                        f"memoria {memory} T{s['step']} ({s['minutes']} min). Se abre un registro separado.")
+                    self.active = self.active_program = None
+                else:
+                    self.store.event('connection_gap', 'observed',
+                        'Lecturas recuperadas tras perder Modbus. La continuidad durante el intervalo no está confirmada.', self.active)
             if s["state"] in (1, 2) and not self.active:
                 self.segment_run_seconds.clear()
                 self.final_minute_since = None
@@ -527,7 +546,7 @@ class Worker:
             second = int(time.time())
             if self.live_samples and second < self.live_samples[-1]['second']:
                 self.live_samples.clear()
-            if not self.live_samples or self.offline_reported or now - self.last_success > 5:
+            if not self.live_samples or reconnected or now - self.last_success > 5:
                 self.live_group += 1
             sample = {'second': second, 'pv': s['pv'], 'sv': s['sv'], 'group': self.live_group}
             if self.live_samples and self.live_samples[-1]['second'] == second:
@@ -535,6 +554,7 @@ class Worker:
             else:
                 self.live_samples.append(sample)
             self.last_success = now
+            self.last_sample_time = time.time()
             self.offline_reported = False
             self.recent.append(s)
         return s
@@ -553,8 +573,11 @@ class Worker:
     def _expire_inactive_schedules(self):
         with self.lock:
             now, current = time.time(), self._schedule_origin()
-            expired = [self._schedules.pop(origin) for origin, schedule in list(self._schedules.items())
-                       if origin != current and schedule['timestamp'] <= now]
+            expired = []
+            for origin, schedule in list(self._schedules.items()):
+                if origin != current and schedule['timestamp'] <= now:
+                    self.store.save_start(origin, None)
+                    expired.append(self._schedules.pop(origin))
         for schedule in expired:
             self.store.event('schedule_cancelled', 'system',
                              f"Venció la cocción programada en {schedule['source']}: el origen estaba inactivo.")
@@ -574,6 +597,9 @@ class Worker:
             return
         remaining = scheduled["timestamp"] - time.time()
         if remaining > 0:
+            return
+        if scheduled.get('needs_confirmation'):
+            self._cancel_start('Inicio vencido sin confirmar tras reiniciar el servidor.')
             return
         if remaining < -30:
             self._cancel_start("Cancelada la próxima cocción: pasó la hora programada.")
@@ -963,6 +989,13 @@ class Worker:
                 if current is None or current['id'] != data.get('schedule_id') or current['timestamp'] <= time.time():
                     raise ValueError('La programación ha cambiado o ya llegó su hora de inicio.')
                 memory = current['memory']
+                if current.get('needs_confirmation'):
+                    self._poll()
+                    if (self.state['state'] != 0 or self.memories[memory] != current['segments']
+                            or self.scheduled is not current or current['timestamp'] <= time.time()):
+                        raise ValueError('Ha cambiado el estado o la memoria. Revisa la programación.')
+                    current = current.copy()
+                    del current['needs_confirmation']
             elif current is not None:
                 raise ValueError("Ya hay una cocción programada.")
             else:

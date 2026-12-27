@@ -60,6 +60,8 @@ class Store:
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript('''
+        CREATE TABLE IF NOT EXISTS scheduled_starts (
+          source TEXT PRIMARY KEY, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS controller_presets (
           id TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
           registers TEXT NOT NULL, captured TEXT NOT NULL);
@@ -117,13 +119,62 @@ class Store:
             self.db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
         # No asumir continuidad tras reiniciar la app; no se envía STOP ni RUN al CJD.
         with self.lock, self.db:
-            active = self.db.execute("SELECT id FROM firings WHERE ended_at IS NULL").fetchall()
+            active = self.db.execute("""SELECT id, COALESCE(
+                (SELECT timestamp FROM readings WHERE firing_id=firings.id ORDER BY id DESC LIMIT 1),
+                started_at) AS last_seen FROM firings WHERE ended_at IS NULL""").fetchall()
             for row in active:
                 self.event("interrupted", "system", "Servicio reiniciado: sesión anterior interrumpida; continuidad no confirmada.", row["id"])
+                self.db.execute("UPDATE firings SET ended_at=?, status='interrupted' WHERE id=?",
+                                (row["last_seen"], row["id"]))
+                self._queue_firing_end(row['id'], row['last_seen'], confirmed=False, reason='servicio_reiniciado')
+
+    def save_start(self, origin, schedule):
+        source = json.dumps(origin)
+        with self.lock, self.db:
+            if schedule is None:
+                self.db.execute('DELETE FROM scheduled_starts WHERE source=?', (source,))
+            else:
+                self.db.execute('INSERT OR REPLACE INTO scheduled_starts VALUES (?,?)',
+                                (source, json.dumps(schedule, allow_nan=False)))
+
+    def recover_starts(self, now):
+        # No se importa esta tabla al restaurar copias. Recuperar nunca autoriza RUN.
+        result = {}
+        with self.lock, self.db:
+            rows = self.db.execute('SELECT source,payload FROM scheduled_starts').fetchall()
+            for source, raw in rows:
+                try:
+                    data = json.loads(raw)
+                    mode, port = json.loads(source)
+                    origin = (mode, port)
+                    instant = datetime.fromisoformat(data['start_at'])
+                    if (mode not in ('simulator', 'physical') or (port is not None and not isinstance(port, str))
+                            or list(origin) != data['origin'] or instant.tzinfo is None
+                            or instant.timestamp() != data['timestamp'] or instant.timestamp() <= now
+                            or not isinstance(data['id'], str) or not isinstance(data['source'], str)
+                            or not isinstance(data['segments'], list) or len(data['segments']) != 20):
+                        raise ValueError()
+                    integer(data['memory'], 'Memoria', 1, 4)
+                    profile(data['library'] if 'library' in data else {'name':'Memoria', 'segments':data['segments']})
+                except (TypeError, KeyError, ValueError, OverflowError, OSError):
+                    self.db.execute('DELETE FROM scheduled_starts WHERE source=?', (source,))
+                    self.event('schedule_cancelled', 'system', 'Inicio vencido o inválido al reiniciar. No se enviará RUN.')
+                    continue
+                result[origin] = dict(data, origin=origin, needs_confirmation=True)
+                self.event('schedule_recovered', 'system',
+                           f"Inicio recuperado en {data['source']} · Memoria {data['memory']}. Confirma la hora para activarlo.")
+        return result
+
+    def interrupt(self, ident, message):
+        with self.lock, self.db:
             stamp = utcnow()
-            self.db.execute("UPDATE firings SET ended_at=?, status='interrupted' WHERE ended_at IS NULL", (stamp,))
-            for row in active:
-                self._queue_firing_end(row['id'], stamp, confirmed=False, reason='servicio_reiniciado')
+            last = self.db.execute('SELECT timestamp FROM readings WHERE firing_id=? ORDER BY id DESC LIMIT 1',
+                                   (ident,)).fetchone()
+            end = last['timestamp'] if last else stamp
+            self.db.execute("UPDATE firings SET ended_at=?,status='interrupted' WHERE id=?", (end, ident))
+            self.db.execute("INSERT INTO events(firing_id,timestamp,kind,origin,message) VALUES(?,?,?,?,?)",
+                            (ident, stamp, 'possible_restart', 'observed', message))
+            self._queue_firing_end(ident, end, confirmed=False, reason='continuidad_no_confirmada')
 
     def controller_presets(self, source):
         with self.lock:

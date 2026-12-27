@@ -771,7 +771,7 @@ function renderState(){
  const scheduled=state.scheduled_start;
  const pendingStart=online&&state.state===0&&!!scheduled;
  const label=online?['PARADO','FUNCIONANDO','PAUSADO'][state.state]:'SIN COMUNICACIÓN';
- $('state-text').textContent=completion?'FINALIZADO':pendingStart?'INICIO PROGRAMADO':label;
+ $('state-text').textContent=completion?'FINALIZADO':pendingStart?(scheduled.needs_confirmation?'POR CONFIRMAR':'INICIO PROGRAMADO'):label;
  const stateClass=online?({0:'stopped',1:'running',2:'paused'}[state.state]||''):'';
  $('programmer-state').className='state-metric '+(completion?'finished':pendingStart?'scheduled':stateClass);
  const updated=$('updated');
@@ -800,7 +800,7 @@ function renderState(){
   const source=scheduled.source||(physical?state.port:'Simulador');
   $('start-summary').textContent=`${scheduleSourceLabel(source,ports)} · ${scheduled.profile_name||'Memoria '+scheduled.memory} · ${scheduleDisplayTime(scheduled.start_at)}`;
   const hours=Math.floor(minutes/60);
-  $('start-countdown').textContent=`Faltan ${hours?hours+' h ':''}${minutes%60} min${waiting}`;
+  $('start-countdown').textContent=scheduled.needs_confirmation?'Servidor reiniciado. Confirma la programación para que pueda arrancar.':`Faltan ${hours?hours+' h ':''}${minutes%60} min${waiting}`;
  }
  $('control-library').hidden=[1,2].includes(state.state)||!!completion||!!scheduled;
  $('control-curve').disabled=busy||!profiles.length;
@@ -2563,12 +2563,19 @@ $('cancel-start').onclick=safe(async()=>{
  const current=state.scheduled_start;
  if(!current||$('cancel-start').disabled||manageScheduleDialog.open)return;
  $('manage-schedule-time').textContent=`Memoria ${current.memory} · ${date(current.start_at)}`;
+ $('confirm-recovered').hidden=!current.needs_confirmation;
+ $('keep-schedule').textContent=current.needs_confirmation?'Decidir más tarde':'Conservar programación';
+ if(current.needs_confirmation){
+  const overwrite=current.program&&!sameProgram(current.program,state.memories?.[current.memory]||[]);
+  $('manage-schedule-time').textContent+=' · '+(current.profile_name||'Programa en memoria')+
+   (overwrite?'. Se sustituirá el contenido de esta memoria al arrancar.':'. Comprueba la curva antes de autorizar el inicio.');
+ }
  const action=await scheduleDialogChoice(manageScheduleDialog);
- if(action!=='cancel-firing'&&action!=='edit')return;
+ if(action!=='cancel-firing'&&action!=='edit'&&action!=='recover')return;
  if(state.scheduled_start?.id!==current.id)throw Error('La programación ha cambiado. Consulta la hora actual.');
  const selection={schedule_id:current.id};
  if(action==='cancel-firing'){await command('cancel_start',selection);return;}
- const time=await chooseFiringTime(current);
+ const time=action==='recover'?new Date(current.start_at):await chooseFiringTime(current);
  if(time)await command('reschedule_start',{...selection,start_at:time.toISOString()});
 });
 async function prepareFiring(firing=null){

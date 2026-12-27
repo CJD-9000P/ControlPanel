@@ -15,6 +15,7 @@ from .modbus import SimulatedRTU
 from .serial_adapter import PhysicalRTU, SerialConfig, available_serial_ports, serial_dependencies_available
 from .store import Store
 from .worker import Worker
+from .power import PowerMonitor
 from .server import Application, serve, serve_tailscale_proxy
 from .updater import ProgramUpdater
 
@@ -112,6 +113,7 @@ def main():
                         probe_factory=probe_factory if not settings.dedicated_mode and serial_dependencies_available() else None,
                         dedicated=bool(settings.dedicated_mode))
         updater = ProgramUpdater.for_service(base, args.data_dir.resolve(), args.port, worker, host=args.host, service=settings.service_unit)
+        power = PowerMonitor(worker)
         bridge = proxy = proxy_thread = None
         try:
             if mqtt_config:
@@ -133,6 +135,7 @@ def main():
                     proxy_thread = Thread(target=proxy.serve_forever, name='tailscale-proxy')
                     proxy_thread.start()
             worker.start()
+            power.start()
             if bridge:
                 bridge.start()
                 print(f'MQTT opcional: {mqtt_config.host}:{mqtt_config.port} · {mqtt_config.topic_prefix}', flush=True)
@@ -150,6 +153,9 @@ def main():
                 server.server_close()
                 store.event('panel_closed', 'system', f'Panel cerrado · versión {__version__}.')
         finally:
+            power.stop_event.set()
+            if power.is_alive():
+                power.join(3)
             if proxy_thread:
                 proxy.shutdown()
                 proxy.server_close()
