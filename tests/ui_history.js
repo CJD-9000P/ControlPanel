@@ -124,6 +124,9 @@ async function runHistoryUITests(source) {
  check($('deviation-chart').innerHTML.includes('viewBox="0 0 336 220"'),'El trazado se adapta al cambiar el ancho');
  details=[live,{...live,id:'f2',points:[[0,20,20,0],[90*60,40,45,0]]}];renderHistoryChart();
  check(+domain()($('deviation-chart'))===90,'Una comparación usa la mayor duración registrada en las series superpuestas');
+ const starts=$('history-marker-key').innerHTML;
+ check(starts.indexOf('Tramo 1</strong>')>=0&&starts.indexOf('series-1')>starts.indexOf('series-0')&&
+  starts.indexOf('series-1')<starts.indexOf('Tramo 2</strong>'),'Los inicios de ambas cocciones se agrupan por tramo');
  const closed={...live,ended_at:'2026-11-16T00:02:26Z',points:[[0,20,20,0],[50546,40,45,0]]};
  details=[closed];renderHistoryChart();
  check(Math.abs(+domain()($('history-chart'))-50546/60)<1e-8,'Cocción cerrada termina en la última lectura');

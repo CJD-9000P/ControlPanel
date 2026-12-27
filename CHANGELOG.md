@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.114
+
+- En las comparativas, los inicios observados se agrupan por tramo y mantienen el orden de las cocciones dentro de cada grupo.
+- La columna «Tramo» se ajusta al ancho del encabezado para dejar más espacio a los tiempos y desviaciones.
+
 ## 0.7.113
 
 - Cabecera móvil más compacta, con menos espacio vertical entre las pestañas y el selector de horno.

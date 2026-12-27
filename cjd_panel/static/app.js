@@ -1594,7 +1594,12 @@ function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];
  deviations.push({color,points:dev});
  if($('show-events').checked){markers.push(...eventMarkers(f,color));for(const p of f.timeline?.pauses||[])bands.push({start:minute(p.start),end:minute(p.end),kind:'pause',label:`${f.name}: PAUSA observada${p.open?' sin reanudación observada':''}`});}
  for(const gap of f.timeline?.gaps||[]){if(gap.seconds>5)bands.push({start:minute(gap.start),end:minute(gap.end),kind:'gap',label:`${f.name}: hueco de ${duration(gap.seconds)}`});}
- {const marks=f.timeline?.segments||(f.readings||[]).filter((r,n,rs)=>[1,2].includes(r.state)&&r.step<=19&&(!n||r.step!==rs[n-1].step||r.memory!==rs[n-1].memory));for(const r of marks){const label=`${f.name} · memoria ${r.memory} · inicio observado del tramo ${r.step}`;if($('show-segments').checked)markers.push({minute:minute(r.timestamp),tag:`T${r.step}${details.length>1?' · '+(i+1):''}`,label,color});key.push(`<span class="series-${i}">T${r.step} · ${elapsedLabel(Math.max(0,(Date.parse(r.timestamp)-origin)/1000))}${details.length>1?' · '+escapeHTML(comparisonName(f,i)):''}</span>`);}}
+ const marks=f.timeline?.segments||(f.readings||[]).filter((r,n,rs)=>[1,2].includes(r.state)&&r.step<=19&&(!n||r.step!==rs[n-1].step||r.memory!==rs[n-1].memory));
+ for(const r of marks){
+  const label=`${f.name} · memoria ${r.memory} · inicio observado del tramo ${r.step}`;
+  if($('show-segments').checked)markers.push({minute:minute(r.timestamp),tag:`T${r.step}${details.length>1?' · '+(i+1):''}`,label,color});
+  key.push({step:r.step,index:i,time:elapsedLabel(Math.max(0,(Date.parse(r.timestamp)-origin)/1000))});
+ }
  }
  const inProgress=details.some(f=>!f.ended_at);
  const observedScale=timeScale(observedEnd,{roundUp:inProgress,exactEnd:!inProgress});
@@ -1612,8 +1617,14 @@ function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];
  }
  const legend=details.map((f,i)=>hiddenSeries.has(i)?'':`<span class="series-${i}">${escapeHTML(details.length>1?comparisonName(f,i):'1. '+f.name)}${!f.snapshot.length?' · sin programa guardado':''}</span>`).join('');$('history-legend').innerHTML=legend;$('deviation-legend').innerHTML=legend;
  if(enlargedChart&&enlargedChart!=='program-chart')renderEnlargedChart();
+ if(comparing)key.sort((a,b)=>a.step-b.step||a.index-b.index);
+ const starts=key.map(({step,index,time},n)=>{
+  const heading=comparing&&key[n-1]?.step!==step?`<strong>Tramo ${escapeHTML(String(step))}</strong>`:'';
+  const text=comparing?`<b>${time}</b> · ${escapeHTML(comparisonName(details[index],index))}`:`T${escapeHTML(String(step))} · ${time}`;
+  return heading+`<span class="series-${index}">${text}</span>`;
+ });
  $('history-marker-key').hidden=!key.length;
- $('history-marker-key').innerHTML=key.length?'<summary>Inicios observados de tramo ('+key.length+')</summary><p class="helper">Cada marca indica cuándo se vio comenzar un tramo, contando desde el inicio de la cocción. Las duraciones de cada tramo están en la tabla.</p><div class="segment-key">'+key.join('')+'</div>':'';
+ $('history-marker-key').innerHTML=key.length?'<summary>Inicios observados de tramo ('+key.length+')</summary><p class="helper">Cada marca indica cuándo se vio comenzar un tramo, contando desde el inicio de la cocción. Las duraciones de cada tramo están en la tabla.</p><div class="segment-key">'+starts.join('')+'</div>':'';
 }
 let enlargedChart=null,chartWasFullscreen=false;
 let zoom=1,chartLeft=0,chartTop=0,chartSize=[],chartGesture=null;
