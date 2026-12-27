@@ -43,20 +43,17 @@
   </button>
   <div id="desktop-curve-options" class="desktop-curve-options" role="listbox" aria-labelledby="control-curve-label" hidden></div>
 </div><div id="control-library-help" class="curve-help-content" hidden><p id="control-curve-help"></p><p>Puedes elegir la curva aquí o al pulsar Iniciar. El panel comprueba qué memoria puede usar y te pide confirmación.</p></div><p id="control-empty-library" hidden>Guarda o importa una curva en <a href="#curves">Mis curvas</a> para iniciar una cocción.</p></div>
-  <div id="program-details" hidden>
-    <strong id="program-name" hidden></strong>
-    <div id="program-metrics"></div>
-    <span id="program-summary" class="helper" hidden></span>
-  </div>
+  <span id="program-summary" class="helper" hidden></span>
   <p id="progress-method" class="warning-text" hidden>Sin comunicación. El avance está pendiente de confirmar.</p>
 </article>
 <article id="program-card" class="card program-section" aria-labelledby="program-title" hidden>
   <div class="card-heading">
     <div class="curve-help-heading">
-      <h2 id="program-title">Gráfica del programa</h2>
+      <h2 id="program-title"></h2>
       <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre la gráfica del programa" aria-controls="program-chart-help-text" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
     </div>
-    <button id="toggle-program-chart" type="button" class="button secondary" aria-controls="program-chart-panel" aria-expanded="true">Ocultar gráfica</button>
+    <div id="program-metrics" class="profile-metrics"></div>
+    <button id="toggle-program-chart" type="button" class="section-toggle" aria-labelledby="program-title" aria-controls="program-chart-panel" aria-expanded="true"></button>
   </div>
   <div id="program-chart-help-text" class="curve-help-content" hidden>
     <p>La gráfica distingue los tramos recorridos, el avance y el programa pendiente. El avance se calcula con la temperatura objetivo en rampas y el contador de minutos en mesetas.</p>
@@ -72,7 +69,7 @@
       <h2 id="program-table-title">Tramos programados y observados</h2>
       <button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre los tiempos de los tramos" aria-controls="control-program-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
     </div>
-    <button id="toggle-program-table" type="button" class="button secondary" aria-controls="program-table" aria-expanded="true">Ocultar tabla</button>
+    <button id="toggle-program-table" type="button" class="section-toggle" aria-labelledby="program-table-title" aria-controls="program-table" aria-expanded="true"></button>
   </div>
   <div id="control-program-help" class="curve-help-content" hidden>
     <p>La tabla compara la duración programada de cada tramo con el tiempo real registrado durante la marcha. El tiempo real excluye las pausas.</p>
@@ -95,7 +92,7 @@
   <select id="live-minutes" aria-label="Minutos"><option value="3">3 min</option></select>
 </div>
 <div class="legend"><span class="legend-green">PV actual</span><span class="legend-orange">SV consigna</span></div><div id="live-chart" class="chart chart-mini"></div><p id="live-status" class="helper" role="status"></p></details>
-<article id="recent-activity" class="card"><div class="card-heading"><h2>Actividad reciente</h2><button id="toggle-activity" type="button" class="button secondary" aria-controls="activity-content" aria-expanded="false">Mostrar actividad reciente</button></div><div id="activity-content" hidden><div id="events" class="events"></div><button id="more-events" class="button secondary" type="button" aria-controls="events" hidden>Mostrar más eventos</button></div></article>
+<article id="recent-activity" class="card"><div class="card-heading"><h2 id="activity-title">Actividad reciente</h2><button id="toggle-activity" type="button" class="section-toggle" aria-labelledby="activity-title" aria-controls="activity-content" aria-expanded="false"></button></div><div id="activity-content" hidden><div id="events" class="events"></div><button id="more-events" class="button secondary" type="button" aria-controls="events" hidden>Mostrar más eventos</button></div></article>
 </section>
 <section id="page-curves" class="page" aria-label="Mis curvas" hidden>
   <div id="curves-list-view">
@@ -231,7 +228,7 @@
   <h2>Seguir y controlar la cocción</h2>
   <ul>
     <li><strong>Temperatura real (PV)</strong> es la lectura actual del sensor. <strong>Consigna (SV)</strong> es la temperatura que el programador está intentando alcanzar en ese momento.</li>
-    <li>Debajo del selector verás la temperatura máxima y la duración programada. Puedes ocultar y volver a mostrar por separado la <strong>Gráfica del programa</strong> y la tabla de <strong>Tramos programados y observados</strong>. <strong>Actividad reciente</strong> recoge los cambios de estado y las órdenes observadas. Puedes ocultar y volver a mostrar el registro.</li>
+    <li>A la derecha del nombre de la curva verás la temperatura máxima y, debajo, la duración programada. Pulsa la cabecera o la flecha para plegar o desplegar cada sección. <strong>Tramos programados y observados</strong> compara los tiempos de cada tramo. <strong>Actividad reciente</strong> recoge los cambios de estado y las órdenes observadas.</li>
     <li>Durante una cocción, pulsa <strong>Pausar</strong> para suspender el avance y <strong>Reanudar</strong> para continuar. Para terminarla, pulsa <strong>Parar</strong> y confirma.</li>
     <li>Pulsa la gráfica del programa durante una cocción para ampliarla. Verás PV, SV, el tramo actual, el tiempo real del tramo y el contador CJD (CCH).</li>
     <li>Con el estado <strong>Finalizado</strong> se conserva el avance. Pulsa <strong>OK</strong> para volver a <strong>Parado</strong>.</li>

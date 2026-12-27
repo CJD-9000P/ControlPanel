@@ -1,5 +1,12 @@
 # Cambios del producto
 
+## 0.7.109
+
+- En «Control del horno», la cabecera de la gráfica muestra el nombre de la curva y a la derecha la temperatura máxima y, debajo, la duración. Ambos datos siguen visibles al plegar la gráfica.
+- La gráfica, la tabla de tramos y la actividad reciente se pliegan con la misma flecha que «Lecturas en tiempo real». También puedes pulsar el título de cada sección.
+- El primer tramo muestra la temperatura inicial sin el prefijo C01.
+- «Mis curvas» reúne las cuatro acciones en una fila y omite las descripciones vacías. Intro recorre la tabla del editor manteniendo la cabecera visible.
+
 ## 0.7.108
 
 - «Mis curvas» reúne el contador de la biblioteca y los cuatro botones. «Buscar» despliega el filtro por nombre o descripción y lo limpia al cerrarlo.

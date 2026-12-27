@@ -163,7 +163,7 @@ function metricPills(segments){
  const hours=Math.floor(minutes/60),remaining=minutes%60;
  const programmed=hours?`${fmt(hours,0)} h ${remaining} min`:`${remaining} min`;
  return `<span class="metric-pill"><span aria-hidden="true">♨︎</span>${fmt(maximum,0)} °C máx.</span>
- <span class="metric-pill"><span aria-hidden="true">◷</span>${programmed} programados</span>`;
+ <span class="metric-pill"><span aria-hidden="true">◷</span><span>${programmed}<span class="duration-label"> programados</span></span></span>`;
 }
 function sameProgram(profile,segments){
  return segments?.length===20&&profile.length===20&&profile.every((s,i)=>s.minutes===segments[i].minutes&&(i===0||s.temperature===segments[i].temperature));
@@ -897,12 +897,10 @@ function renderProgram(){
  if(!running&&!completion&&enlargedChart==='program-chart')chartDialog.close();
  $('program-card').hidden=!source;
  $('program-table-card').hidden=!source;
- $('program-details').hidden=!source&&!running&&!scheduled;
- const programName=$('program-name'),summary=$('program-summary');
+ const programName=$('program-title'),summary=$('program-summary');
  $('progress-method').hidden=!source||state.online;
  if(!source){
   stepLabel.textContent=confirmedStep?rawStep:'—';
-  programName.hidden=true;
   programName.textContent='';
   $('program-metrics').innerHTML='';
   summary.hidden=!running&&!scheduled;
@@ -924,10 +922,9 @@ function renderProgram(){
  const programmedSteps=Math.max(0,points.length-1);
  const currentStep=confirmedStep&&rawStep<=programmedSteps;
  stepLabel.textContent=currentStep?`${rawStep} / ${programmedSteps}`:'—';
- // The picker and the scheduled start already identify the curve.
- const names=observed?matchingNames(matches(source)):[];
- programName.textContent=names.length===1?names[0]:'';
- programName.hidden=!programName.textContent;
+ const selectedName=scheduled?.profile_name||(!observed&&!scheduled?selectedLibraryCurve()?.name:null);
+ const names=selectedName?[]:matchingNames(matches(source));
+ programName.textContent=selectedName||(names.length===1?names[0]:memory?'Memoria '+memory:'Programa');
  $('program-metrics').innerHTML=metricPills(source);
  summary.hidden=observed||confirmedPV()!==null;
  summary.textContent=summary.hidden?'':`C01 de referencia · ${previewReference} °C`;
@@ -984,7 +981,7 @@ function renderProgram(){
  const key=JSON.stringify([memory,source]);
  if(key!==lastTableKey){
   $('control-segments').innerHTML=source.slice(0,programmedSteps).map((s,i)=>
-   `<tr data-control-step="${i+1}"><td>${i+1}</td><td>${i===0?'C01 · ':''}<span data-control-start="${i}">${fmt(segments[i].temperature,0)}</span>&nbsp;°C</td><td>${s.minutes} min</td><td data-run-duration>—</td><td>${source[i+1].temperature} °C</td></tr>`
+   `<tr data-control-step="${i+1}"><td>${i+1}</td><td><span data-control-start="${i}">${fmt(segments[i].temperature,0)}</span>&nbsp;°C</td><td>${s.minutes} min</td><td data-run-duration>—</td><td>${source[i+1].temperature} °C</td></tr>`
   ).join('')||'<tr><td colspan="5">Sin tramos programados.</td></tr>';
   lastTableKey=key;
  }
@@ -1188,7 +1185,7 @@ function renderProfileList(){
     </div>
     <div class="profile-metrics">${metricPills(p.segments)}</div>
    </div>
-   <p class="profile-description">${escapeHTML(p.notes||'Sin descripción')}</p>
+   ${p.notes?.trim()?`<p class="profile-description">${escapeHTML(p.notes)}</p>`:''}
    <p class="profile-meta">Modificada: ${date(p.updated_at)}</p>
   </div>
   <div id="mini-${p.id}" class="chart chart-mini"></div>
@@ -2163,6 +2160,37 @@ $('profile-list').onclick=safe(async e=>{const b=e.target.closest('[data-profile
  $('profile-'+p.id)?.querySelector('.favorite-curve')?.focus();}finally{b.disabled=false;}
  break;
  }case'edit':await editProfile(p,p.id);break;case'load':openLoad(p);break;case'duplicate':{const copy=await saveNamedProfile('profiles','POST',{...p});if(!copy)return;await loadProfiles();toast('Curva duplicada: '+copy.name);break;}case'delete':if(await confirmAction('Eliminar '+p.name,'Se eliminará la curva de la biblioteca.')){await api('profiles/'+p.id,{method:'DELETE'});await loadProfiles();toast('Curva eliminada.');}break;}});
+// Keep the table header and the focused row inside the area above the keyboard.
+function revealSegmentField(){
+ const field=document.activeElement;
+ if(!field?.matches('#segments input'))return;
+ const table=field.closest('.segments-scroll'),bar=document.querySelector('.topbar');
+ const viewport=window.visualViewport;
+ const top=(viewport?.offsetTop||0)+(getComputedStyle(bar).position==='sticky'?bar.offsetHeight:0)+6;
+ const bottom=(viewport?.offsetTop||0)+(viewport?.height||innerHeight)-6;
+ const header=table.querySelector('th').offsetHeight;
+ table.style.maxHeight=Math.min(450,Math.max(header+field.offsetHeight+12,bottom-top))+'px';
+ const bounds=table.getBoundingClientRect(),row=field.getBoundingClientRect();
+ const delta=row.top<bounds.top+header+4?row.top-bounds.top-header-4:Math.max(0,row.bottom-bounds.bottom+4);
+ if(delta)table.scrollTop+=delta;
+ if(row.right>bounds.right-5)table.scrollLeft+=row.right-bounds.right+5;
+ else if(row.left<bounds.left+5)table.scrollLeft+=row.left-bounds.left-5;
+ if(bounds.top<top)window.scrollBy(0,bounds.top-top);
+ else if(bounds.bottom>bottom)window.scrollBy(0,bounds.bottom-bottom);
+}
+$('segments').addEventListener('focusin',()=>requestAnimationFrame(revealSegmentField));
+window.visualViewport?.addEventListener('resize',()=>requestAnimationFrame(revealSegmentField));
+$('segments').addEventListener('focusout',event=>{
+ if(!event.relatedTarget?.matches('#segments input'))event.target.closest('.segments-scroll').style.maxHeight='';
+});
+$('segments').onkeydown=event=>{
+ if(event.key!=='Enter'||event.isComposing||!event.target.matches('input'))return;
+ event.preventDefault();
+ const fields=Array.from($('segments').querySelectorAll('input'));
+ const next=fields[fields.indexOf(event.target)+(event.shiftKey?-1:1)];
+ if(next){next.focus({preventScroll:true});next.select();}
+ else if(!event.shiftKey)$('save-profile').focus();
+};
 $('profile-form').oninput=()=>{dirty=true;previewCurve();};
 $('profile-form').onsubmit=safe(saveProfile);
 $('back-curves').onclick=safe(leaveEditor);$('cancel-editor').onclick=safe(leaveEditor);
@@ -2186,11 +2214,10 @@ $('delete-selected').onclick=safe(async()=>{
  if(!await confirmAction(`Eliminar ${ids.length} cocciones seleccionadas`,`Se eliminarán sus lecturas, eventos y observaciones.${firingDirty?' Se perderán las observaciones sin guardar.':''}`))return;
  let deleted=0;try{for(const id of ids){await api('firings/'+id,{method:'DELETE'});selectedFirings.delete(id);deleted++;if(details.some(f=>f.id===id)){details=[];detailID=null;firingDirty=false;$('history-detail').hidden=true;}}}catch(e){throw Error(`Eliminadas ${deleted} de ${ids.length}. ${e.message}`);}finally{await loadHistory();}toast(`Eliminadas ${deleted} cocciones.`);
 });
-for(const [button,target,label] of [['toggle-program-chart','program-chart-panel','gráfica'],['toggle-program-table','program-table','tabla'],['toggle-activity','activity-content','actividad reciente']]){
+for(const [button,target] of [['toggle-program-chart','program-chart-panel'],['toggle-program-table','program-table'],['toggle-activity','activity-content']]){
  $(button).onclick=()=>{
   const el=$(target);
   el.hidden=!el.hidden;
-  $(button).textContent=(el.hidden?'Mostrar ':'Ocultar ')+label;
   $(button).setAttribute('aria-expanded',String(!el.hidden));
   if(target==='program-chart-panel')renderProgram();
   if(target==='activity-content'&&!el.hidden)void refreshActivity();

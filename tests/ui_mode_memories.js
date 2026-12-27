@@ -93,7 +93,7 @@ async function runModeMemoryUITests(source) {
  profiles=[simProfile,physicalProfile];state=simulator;renderProfileList();renderCurveSelect();
  checkGrids('Curva del simulador','Curva del programador');
  function checkProgramEmpty(){
-  check($('program-card').hidden&&$('program-table-card').hidden&&$('program-details').hidden&&!$('program-chart').innerHTML
+  check($('program-card').hidden&&$('program-table-card').hidden&&!$('program-chart').innerHTML
    &&!$('control-segments').innerHTML&&!$('program-metrics').innerHTML,'Sin curva seleccionada, la vista de programa está vacía');
  }
  checkProgramEmpty();
@@ -101,6 +101,7 @@ async function runModeMemoryUITests(source) {
  check($('control-library').dataset.awaitingCurve==='true','El selector vacío queda resaltado');
  check(startsAt('mini-sim',34),'PV inicial confirmada en la biblioteca');
  const savedLibrary=$('profile-list').innerHTML;
+ check(!savedLibrary.includes('Sin descripción'),'Las descripciones vacías se omiten');
  check($('profile-count').textContent==='2 curvas en la biblioteca','El contador indica el total de la biblioteca');
  $('profile-search').hidden=true;
  $('toggle-profile-search').onclick();
@@ -128,7 +129,7 @@ async function runModeMemoryUITests(source) {
  checkGrids('Esperando lectura','Curva del simulador');
  check($('control-curve').value==='','Se borra la selección de arranque del otro origen');
  check(!$('load-dialog').open,'Se cierra la carga de memoria del origen anterior');
- check(!$('program-name').textContent,'Se retira el título anterior mientras se lee USB');
+ check(!$('program-title').textContent,'Se retira el título anterior mientras se lee USB');
  check(!$('program-summary').textContent.includes('130 °C'),'Se retira el resumen anterior mientras se lee USB');
  check(!$('program-chart').innerHTML.includes('130 °C')&&!$('control-segments').innerHTML,'Se retiran la gráfica y la tabla anteriores');
  check(startsAt('mini-sim',25)&&!startsAt('mini-sim',34),'La miniatura vuelve a una referencia de 25 °C mientras espera USB');
@@ -138,21 +139,21 @@ async function runModeMemoryUITests(source) {
  checkGrids('Curva del programador','Curva del simulador');
  checkProgramEmpty();
  $('control-curve').value='physical';$('control-curve').onchange();
- check(!$('program-card').hidden&&!$('program-table-card').hidden&&!$('program-details').hidden,'La selección hace visible la vista de programa');
+ check(!$('program-card').hidden&&!$('program-table-card').hidden,'La selección hace visible la vista de programa');
  check($('control-library').dataset.awaitingCurve==='false','El resaltado se retira al seleccionar');
- check($('program-name').hidden&&!$('program-name').textContent,'El selector ya identifica la curva');
+ check($('program-title').textContent===physicalProfile.name&&!$('control-segments').innerHTML.includes('C01 ·'),'El título identifica la curva y el primer tramo solo muestra temperatura');
  $('toggle-program-chart').onclick();
- check($('program-chart-panel').hidden&&!$('program-table').hidden&&$('toggle-program-chart').textContent==='Mostrar gráfica',
+ check($('program-chart-panel').hidden&&!$('program-table').hidden&&$('toggle-program-chart').getAttribute('aria-expanded')==='false',
   'Ocultar la gráfica mantiene la tabla visible');
  $('toggle-program-table').onclick();
- check($('program-table').hidden&&$('program-chart-panel').hidden&&!$('program-details').hidden,
+ check($('program-table').hidden&&$('program-chart-panel').hidden&&$('program-metrics').innerHTML.includes('780 °C'),
   'Las métricas siguen visibles con las dos secciones cerradas');
  $('toggle-program-chart').onclick();
  check(!$('program-chart-panel').hidden&&$('program-table').hidden&&$('toggle-program-chart').getAttribute('aria-expanded')==='true',
   'La gráfica se vuelve a abrir por separado');
  $('toggle-program-table').onclick();
  check($('program-metrics').innerHTML.includes('♨︎')&&$('program-metrics').innerHTML.includes('◷')
-  &&$('program-metrics').innerHTML.includes('780 °C máx.')&&$('program-metrics').innerHTML.includes('42 min programados'),
+  &&$('program-metrics').innerHTML.includes('780 °C máx.')&&$('program-metrics').innerHTML.includes('42 min'),
  'Usa las mismas píldoras de temperatura y duración que Mis curvas');
  check(/viewBox="0 0 [0-9]+ 200"/.test($('program-chart').innerHTML),'La gráfica de control usa la altura de Mis curvas');
  check($('program-chart').innerHTML.includes('780 °C')&&!$('program-chart').innerHTML.includes('130 °C'),'La gráfica contiene el programa físico');
@@ -189,8 +190,8 @@ async function runModeMemoryUITests(source) {
  check(!$('run').hidden&&$('pause').hidden&&$('resume').hidden&&$('stop').hidden,'Parado solo muestra Iniciar');
  const running={...physical,state:1,active_firing:'ensayo',active_program:physicalCurve,pv:89,sv:130};
  await receiveState(running);
- check($('control-library').hidden&&!$('program-name').hidden&&$('program-name').textContent==='Curva del programador'
-  &&!$('program-details').hidden,'Al ocultar el selector se conserva el nombre de la curva activa con sus métricas');
+ check($('control-library').hidden&&$('program-title').textContent==='Curva del programador'
+  &&$('program-metrics').innerHTML.includes('780 °C'),'Al ocultar el selector se conserva el nombre de la curva activa con sus métricas');
  check($('run').hidden&&!$('pause').hidden&&$('resume').hidden&&!$('stop').hidden,'En marcha solo muestra Pausar y Parar');
  check(startsAt('program-chart',88)&&!startsAt('program-chart',89),'La cocción activa mantiene la C01 registrada');
  check(startsAt('mini-physical',88)&&$('mini-physical').innerHTML.includes('C01 registrada'),'La biblioteca muestra la C01 guardada en la sesión');

@@ -2,7 +2,7 @@
    DOM simulado: comprueba datos y SVG; no sustituye la aceptación visual. */
 async function runHistoryUITests(source) {
  const elements=new Map(),resizes=new Map();
- function element(id){if(!elements.has(id))elements.set(id,{id,value:'',hidden:id==='activity-content',checked:true,disabled:false,innerHTML:'',textContent:'',dataset:{},options:[{},{}],parentElement:{},classList:{toggle(){}},add(){},replaceChildren(){},querySelector(){return null;},querySelectorAll(){return [];},addEventListener(){},setAttribute(){},scrollIntoView(){},focus(){}});return elements.get(id);}
+ function element(id){if(!elements.has(id))elements.set(id,{id,value:'',hidden:id==='activity-content',checked:true,disabled:false,innerHTML:'',textContent:'',dataset:{},options:[{},{}],parentElement:{},classList:{toggle(){}},add(){},replaceChildren(){},querySelector(){return null;},querySelectorAll(){return [];},addEventListener(){},setAttribute(name,value){this[name]=value;},scrollIntoView(){},focus(){}});return elements.get(id);}
  const document={getElementById:element,querySelectorAll:()=>[],querySelector:()=>element('query')},window={addEventListener(){}};
  const sessionStorage={getItem:()=>''};
  class AbortController{constructor(){this.signal={};}abort(){}}
@@ -144,12 +144,12 @@ async function runHistoryUITests(source) {
  await setData(state);await setEventFailure(true);page='control';await refresh();
  check($('activity-content').hidden&&countActivityRequests()===0,'Panel plegado al abrir, sin consultar eventos');
  $('toggle-activity').onclick();
- check(!$('activity-content').hidden&&$('toggle-activity').textContent==='Ocultar actividad reciente','Vuelve a mostrar los eventos');
+ check(!$('activity-content').hidden&&$('toggle-activity')['aria-expanded']==='true','Vuelve a mostrar los eventos');
  check(countActivityRequests()===1,'Consulta los eventos en cuanto se abre la actividad');
  check(state.online,'fallo de eventos no falsea conexión RTU');
  check($('connection').textContent.includes('SIMULADOR'),'modo simulado explícito');
  $('toggle-activity').onclick();
- check($('activity-content').hidden&&$('toggle-activity').textContent==='Mostrar actividad reciente','Oculta el contenido y deja el botón disponible');
+ check($('activity-content').hidden&&$('toggle-activity')['aria-expanded']==='false','Oculta el contenido y deja el botón disponible');
  await refresh();
  check(countActivityRequests()===1,'Se omite la consulta de actividad mientras está oculta');
  check(segmentDuration(3660)==='61 min'&&segmentDuration(3667)==='61 min 7 s'&&segmentDuration(35)==='35 s','Duración real en minutos y segundos, incluidas las cocciones largas');

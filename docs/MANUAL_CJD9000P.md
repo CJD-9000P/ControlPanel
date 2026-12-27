@@ -18,7 +18,7 @@ Los círculos verdes con una **i** abren ayuda en la sección donde aparecen. Vu
 
 ## 1. Preparar una curva
 
-Abre **Mis curvas → Nueva curva**. Escribe su nombre y el tiempo y temperatura final de cada tramo. La temperatura final de un tramo se convierte en la inicial del siguiente. La gráfica responde a los cambios. **Guardar curva** añade la curva a la biblioteca del panel.
+Abre **Mis curvas → Nueva curva**. Escribe su nombre y el tiempo y temperatura final de cada tramo. La temperatura final de un tramo se convierte en la inicial del siguiente. Pulsa **Intro** para avanzar al siguiente campo de la tabla y **Mayús + Intro** para volver al anterior. La gráfica responde a los cambios. **Guardar curva** añade la curva a la biblioteca del panel.
 
 El CJD tiene cuatro memorias. Puedes revisar su contenido, copiar una curva del programador a la biblioteca o cargar una curva de la biblioteca en una memoria concreta. Si editas una curva vinculada, el panel permite guardar solo en la biblioteca o gestionar la actualización de la memoria por separado.
 
@@ -28,7 +28,7 @@ El CJD tiene cuatro memorias. Puedes revisar su contenido, copiar una curva del 
 
 En **Control del horno**, elige una curva, revisa su gráfica y pulsa **Iniciar**. Si ya está cargada en una memoria se reutiliza esa posición. En caso contrario, el panel avisa en la confirmación de que usará la memoria 4. Puedes iniciar ahora o programar una hora. **Gestionar programación** permite conservar, modificar o cancelar un inicio pendiente.
 
-Debajo del selector verás la temperatura máxima y la duración programada. **Gráfica del programa** y **Tramos programados y observados** se pueden ocultar por separado. Utiliza el botón a la derecha de cada título para volver a abrir la sección.
+A la derecha del nombre de la curva verás la temperatura máxima y, debajo, la duración programada. Pulsa la flecha o la cabecera para plegar la gráfica sin perder de vista estos datos. Puedes abrir y cerrar **Tramos programados y observados**, **Lecturas en tiempo real** y **Actividad reciente** de forma independiente.
 
 En escritorio, el selector se abre hacia arriba y destaca una sola opción en verde. Puedes recorrer la lista con el ratón o el teclado. En el móvil se abre el selector del dispositivo.
 
@@ -46,7 +46,7 @@ Para ver cómo se guarda la información y cómo recuperarla, consulta [Copias y
 
 ![Detalle de una cocción simulada en el historial](capturas/cocciones.png)
 
-Las capturas de **Control del horno** corresponden a la versión **0.7.107**. La de **Mis curvas** se tomó en la versión **0.7.108** y la de **Mis cocciones** en la **0.7.98**. Todas se hicieron en un simulador dedicado con datos ficticios y tiempos acelerados. La captura del historial muestra las lecturas registradas con **Programa original** desmarcado para apreciar el recorrido de la simulación.
+Las capturas de **Control del horno** corresponden a la versión **0.7.109**. La de **Mis curvas** también corresponde a esta versión y la de **Mis cocciones** a la **0.7.98**. Todas se hicieron en un simulador dedicado con datos ficticios y tiempos acelerados. La captura del historial muestra las lecturas registradas con **Programa original** desmarcado para apreciar el recorrido de la simulación.
 
 ## Buscar un parámetro en el manual
 
