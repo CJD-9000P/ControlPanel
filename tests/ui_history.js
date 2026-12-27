@@ -173,12 +173,18 @@ async function runHistoryUITests(source) {
  await failedList.catch(()=>{});
  check($('history-loading').hidden&&!$('history-load-error').hidden
    &&$('history-load-error').textContent.includes('Actualizar'),'Tras un fallo se ofrece actualizar en lugar de dejar visible la carga');
+ window.scrollY=245;
+ window.scrollTo=(x,y)=>{window.scrollY=y;};
+ $('history-list').hidden=false;
  const delayedDetail=delayHistoryResponse();
  const loadingDetail=showFiring(['f1']);
  check(!$('firing-loading').hidden&&$('firing-loading-text').textContent.includes('detalle'),'El detalle anuncia su carga');
  delayedDetail.resolve(f);
  await loadingDetail;
  check($('firing-loading').hidden,'El indicador del detalle se retira cuando aparece la gráfica');
+ check($('history-list').hidden&&!$('back-history').hidden&&window.scrollY===0,'El detalle individual se abre en una vista propia');
+ await $('back-history').onclick();
+ check(!$('history-list').hidden&&$('history-detail').hidden&&window.scrollY===245,'Volver del detalle recupera la posición');
  await setData(f);
  selectedFirings=new Set(['f1','f2']);
  await showFiring(['f1','f2']);

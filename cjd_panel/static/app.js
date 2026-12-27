@@ -1963,11 +1963,12 @@ function handlePanelBack(){
  $('back-history').onclick();
  return true;
 }
-function configureHistoryView(comparing){
+function configureHistoryView(){
+ const comparing=details.length>1;
  hiddenSeries.clear();
  $('show-segments').checked=false;
- $('history-list').hidden=comparing;
- $('back-history').hidden=!comparing;
+ $('history-list').hidden=details.length>0;
+ $('back-history').hidden=!details.length;
  $('history-detail').classList.toggle('comparing',comparing);
  $('notes-section').hidden=!comparing;
  $('history-marker-key').open=false;
@@ -1982,15 +1983,20 @@ for(const id of ['temperature-section','deviation-section']){
   if($(id).open&&details.length>1&&page==='history')renderHistoryChart();
  };
 }
-$('back-history').onclick=()=>{
+$('back-history').onclick=async()=>{
+ if(firingDirty&&!await confirmAction('¿Volver a Mis cocciones?','Se perderán los cambios sin guardar en el nombre y las observaciones.'))return;
+ returnToHistory();
+};
+function returnToHistory(){
+ firingDirty=false;
  detailRequest++;
  details=[];detailID=null;
  $('history-detail').hidden=true;
- configureHistoryView(false);
+ configureHistoryView();
  renderFiringPhotos();
  $('compare').focus({preventScroll:true});
  window.scrollTo?.(0,historyListScroll);
-};
+}
 async function showFiring(ids){
  if(firingDirty&&!await confirmAction('¿Cambiar de cocción?','Las observaciones sin guardar se perderán.'))return;
  const request=++detailRequest;
@@ -1999,12 +2005,14 @@ async function showFiring(ids){
  try{
   const loaded=await Promise.all(ids.map(fetchFiringDetail));
   if(request!==detailRequest||page!=='history')return;
+  const entering=!$('history-list').hidden||ids.length!==1||detailID!==ids[0];
   details=loaded;firingDirty=false;detailID=ids.length===1?ids[0]:null;
-  if(!detailID)historyListScroll=window.scrollY||0;
-  configureHistoryView(!detailID);
+  if(entering){
+   if(!$('history-list').hidden)historyListScroll=window.scrollY||0;
+   configureHistoryView();
+  }
   renderFiringDetail();
-  if(detailID)$('history-detail').scrollIntoView({behavior:'smooth',block:'start'});
-  else{
+  if(entering){
    window.scrollTo?.(0,0);
    $('back-history').focus({preventScroll:true});
   }
@@ -2361,7 +2369,7 @@ $('repeat-firing').onclick=safe(async()=>{
 $('export-firing').onclick=safe(()=>download('firings/'+detailID+'/csv',firingFilename(details[0])));
 $('firing-form').oninput=()=>{firingDirty=true;};
 $('firing-form').onsubmit=safe(async e=>{e.preventDefault();const id=detailID;await api('firings/'+id,{method:'PUT',body:{name:$('firing-name').value,notes:$('firing-notes').value}});pendingFiringDetails.delete(id);if(detailID===id)firingDirty=false;await loadHistory();if(detailID===id)await showFiring([id]);toast('Nombre y observaciones guardados.');});
-$('delete-firing').onclick=safe(async()=>{if(await confirmAction('Eliminar esta cocción','Se eliminarán sus lecturas, eventos y observaciones. Los perfiles y las memorias no se modifican.')){await api('firings/'+detailID,{method:'DELETE'});selectedFirings.delete(detailID);detailID=null;details=[];firingDirty=false;$('history-detail').hidden=true;await loadHistory();toast('Cocción eliminada.');}});
+$('delete-firing').onclick=safe(async()=>{if(await confirmAction('Eliminar esta cocción','Se eliminarán sus lecturas, eventos y observaciones. Los perfiles y las memorias no se modifican.')){await api('firings/'+detailID,{method:'DELETE'});selectedFirings.delete(detailID);returnToHistory();await loadHistory();toast('Cocción eliminada.');}});
 let restoringBackup=false;
 $('backup').onclick=safe(async()=>{
  const allowed=!!state.update_idle&&!restoringBackup;

@@ -571,7 +571,17 @@ footer > a {
 
 .oven-switcher {flex:0 0 auto;align-self:center}
 .oven-switcher select {width:auto;min-height:34px;padding:4px 8px;max-width:min(64vw,16rem)}
-.compact-panel .topbar {flex-wrap:wrap}
+.compact-panel .topbar {
+  flex-wrap:wrap;
+  min-height:0;
+  padding-block:4px;
+  row-gap:4px;
+}
+.compact-panel .topbar .nav {padding:3px 4px;line-height:1.2}
+@media(max-width:750px){
+  .topbar {min-height:0;padding-block:4px}
+  .topbar .nav {padding:3px 4px;line-height:1.2}
+}
 #oven-settings-form .dialog-actions {flex-wrap:wrap}
 
 .history-loading {
@@ -625,11 +635,11 @@ footer > a {
 .comparing > details > summary::-webkit-details-marker {display:none}
 .comparing > details[open] > summary {margin-bottom:8px}
 
-.comparing .chart-options {gap:4px 16px}
-.comparing .chart-options label {min-height:36px;white-space:normal}
+#history-detail .chart-options {gap:4px 16px}
+#history-detail .chart-options label {min-height:36px;white-space:normal}
 @media(max-width:600px){
- .comparing .chart-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}
- .comparing .chart-options label {gap:6px;line-height:1.35}
+ #history-detail .chart-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}
+ #history-detail .chart-options label {gap:6px;line-height:1.35}
 }
 
 #firing-chart-fullscreen {position:relative}

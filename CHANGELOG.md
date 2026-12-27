@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.113
+
+- Cabecera móvil más compacta, con menos espacio vertical entre las pestañas y el selector de horno.
+- El detalle de una cocción se abre en una vista independiente. Al volver se conservan filtros, selección y posición del listado. Se pide confirmación si hay cambios sin guardar.
+
 ## 0.7.112
 
 - «Control del horno» muestra un aviso estable cuando falla Modbus. La «i» roja explica el último fallo y las posibles causas. El aviso desaparece al recuperar la comunicación.
