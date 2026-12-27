@@ -3,7 +3,8 @@
 async function runHistoryUITests(source) {
  const elements=new Map(),resizes=new Map();
  function element(id){if(!elements.has(id))elements.set(id,{id,value:'',hidden:id==='activity-content',checked:true,disabled:false,innerHTML:'',textContent:'',dataset:{},options:[{},{}],parentElement:{},classList:{toggle(){}},add(){},replaceChildren(){},querySelector(){return null;},querySelectorAll(){return [];},addEventListener(){},setAttribute(name,value){this[name]=value;},scrollIntoView(){},focus(){}});return elements.get(id);}
- const document={getElementById:element,querySelectorAll:()=>[],querySelector:()=>element('query')},window={addEventListener(){}};
+ const document={getElementById:element,querySelectorAll:selector=>selector==='#history-detail .history-section'
+  ?['temperature-section','deviation-section','segments-section','results-section'].map(element):[],querySelector:()=>element('query')},window={addEventListener(){}};
  const sessionStorage={getItem:()=>''};
  class AbortController{constructor(){this.signal={};}abort(){}}
  let responseData=null,failEvents=false,activityRequests=0;
@@ -172,6 +173,17 @@ async function runHistoryUITests(source) {
  delayedDetail.resolve(f);
  await loadingDetail;
  check($('firing-loading').hidden,'El indicador del detalle se retira cuando aparece la gráfica');
+ await setData(f);
+ selectedFirings=new Set(['f1','f2']);
+ await showFiring(['f1','f2']);
+ check($('history-list').hidden&&!$('back-history').hidden&&$('temperature-section').open
+  &&!$('deviation-section').open&&!$('results-section').open&&!$('segments-section').open,'La comparación abre solo la temperatura');
+ $('deviation-section').open=true;
+ $('deviation-section').ontoggle();
+ $('back-history').onclick();
+ check(!$('history-list').hidden&&$('history-detail').hidden&&selectedFirings.size===2,'Volver conserva las cocciones seleccionadas');
+ await showFiring(['f1','f2']);
+ check(!$('deviation-section').open,'Una nueva comparación restablece los desplegables');
  return 'Comprobaciones del historial, escala registrada y ancho adaptable superadas';`;
  const stubs={document,window,sessionStorage,AbortController,fetch,delayHistoryResponse,
   ResizeObserver:class{constructor(callback){this.callback=callback;}observe(el){resizes.set(el.id,this.callback);}},

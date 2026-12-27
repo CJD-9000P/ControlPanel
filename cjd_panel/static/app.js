@@ -129,7 +129,15 @@ function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[
  let svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${deviation?'Desviación registrada PV menos SV':'Temperatura'} en grados Celsius frente a tiempo" data-time-max="${maxX}"><text x="8" y="16" fill="#a0aaa5" font-size="11">${deviation?'PV − SV · °C':'°C'}</text>`;
  for(const band of bands){const start=Math.max(0,Math.min(maxX,band.start)),end=Math.max(0,Math.min(maxX,band.end));if(end>start)svg+=`<rect x="${x(start)}" y="${T}" width="${x(end)-x(start)}" height="${H-B-T}" fill="${band.kind==='pause'?'#60a5fa':'#a0aaa5'}" opacity=".13"><title>${escapeHTML(band.label)}</title></rect>`;}
  for(let i=0;i<=4;i++){const v=minY+(maxY-minY)*i/4;svg+=`<line x1="${L}" y1="${y(v)}" x2="${W-R}" y2="${y(v)}" stroke="${deviation&&v===0?'#c4d0c8':'#343a37'}" stroke-dasharray="3 5"/><text x="${L-10}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="#a0aaa5">${fmt(v)}</text>`;}
- for(const v of domain.ticks)svg+=`<text x="${x(v)}" y="${H-16}" text-anchor="${v===maxX?'end':'middle'}" fill="#a0aaa5" font-size="11">${domain.format(v)}</text>`;
+ // Reserve space for the right-aligned last label on narrow screens.
+ let previousTick=0;
+ const ticks=domain.ticks.filter(v=>{
+  if(v===0||v===maxX)return true;
+  if(x(v)-x(previousTick)<55||x(maxX)-x(v)<Math.max(76,domain.format(maxX).length*7+25))return false;
+  previousTick=v;
+  return true;
+ });
+ for(const v of ticks)svg+=`<text x="${x(v)}" y="${H-16}" text-anchor="${v===maxX?'end':'middle'}" fill="#a0aaa5" font-size="11">${domain.format(v)}</text>`;
  for(const [i,m] of markers.entries()){if(!Number.isFinite(m.minute)||m.minute<0||m.minute>maxX)continue;const lane=28+(i%3)*14;svg+=`<line x1="${x(m.minute)}" y1="${T}" x2="${x(m.minute)}" y2="${H-B}" stroke="${m.color}" stroke-dasharray="4 5" opacity=".5"><title>${escapeHTML(m.label)}</title></line>${m.tag?`<text x="${Math.min(W-R-25,x(m.minute)+3)}" y="${lane}" fill="${m.color}" font-size="11">${escapeHTML(m.tag)}<title>${escapeHTML(m.label)}</title></text>`:`<circle cx="${x(m.minute)}" cy="${lane}" r="4" fill="${m.color}"><title>${escapeHTML(m.label)}</title></circle>`}`;}
  for(const s of series){let runs=[],run=[];for(const p of s.points){if(p.every(Number.isFinite))run.push(p);else if(run.length){runs.push(run);run=[];}}if(run.length)runs.push(run);
  for(const points of runs){if(s.nodes)svg+=points.map((p,i)=>`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="${s.color}" stroke="#151718" stroke-width="1.5"><title>${i===0?'Inicio C01':'Fin del tramo '+i} · ${fmt(p[0])} min · ${fmt(p[1])} °C</title></circle>`).join('');svg+=`<polyline fill="none" stroke="${s.color}" stroke-width="${s.width||2.5}" stroke-linecap="round" stroke-linejoin="round" ${s.dotted?'stroke-dasharray="2 5"':s.dashed?'stroke-dasharray="7 4"':''} points="${points.map(p=>`${x(p[0]).toFixed(2)},${y(p[1]).toFixed(2)}`).join(' ')}"/>`;if(points.length===1||s.dot){const p=points.at(-1);svg+=`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="${s.dot?5:2.5}" fill="${s.dot||s.color}"/>`;}}
@@ -952,15 +960,6 @@ function renderProgram(){
   const chartKey=JSON.stringify([plotWidth,series]);
   if(chartKey!==lastProgramChart){
    const scale=timeScale(points.at(-1)?.[0]);
-   // Keep both endpoints and leave space for the right-aligned final label.
-   const pixelsPerMinute=(plotWidth-70)/scale.max;
-   let lastTick=0;
-   scale.ticks=scale.ticks.filter(tick=>{
-    if(tick===0||tick===scale.max)return true;
-    if((tick-lastTick)*pixelsPerMinute<55||(scale.max-tick)*pixelsPerMinute<76)return false;
-    lastTick=tick;
-    return true;
-   });
    drawChart(chart,series,{...options,scale,plotWidth,plotHeight:compactChartHeight});
    lastProgramChart=chartKey;
   }
@@ -1268,7 +1267,10 @@ async function editProfile(p,ident=null,origin=null){
    ?` · Sin lectura confirmada. Última lectura guardada el ${date(origin.read_at)}.`:'');
  }
  $('profile-name').value=p.name;$('profile-notes').value=p.notes||'';$('export-profile').disabled=!ident;
- $('segments').innerHTML=p.segments.slice(0,19).map((s,i)=>`<tr><td>${i+1}</td><td>${i===0?'<strong class="initial-pv" id="initial-pv">PV · —</strong>':`<span data-start="${i}"></span>`}</td><td><input type="number" min="0" max="32767" step="1" required value="${s.minutes}" data-minutes="${i}" aria-label="Duración del tramo ${i+1}"><small class="unprogrammed-segment" data-unprogrammed="${i}" hidden>Sin programar</small></td><td><input type="number" min="0" max="1200" step="1" required value="${p.segments[i+1].temperature}" data-temperature="${i+1}" aria-label="Temperatura final C${i+2}"></td></tr>`).join('');previewCurve();$('profile-name').focus();}
+ $('segments').innerHTML=p.segments.slice(0,19).map((s,i)=>`<tr><td>${i+1}</td><td>${i===0?'<strong class="initial-pv" id="initial-pv">PV · —</strong>':`<span data-start="${i}"></span>`}</td><td><input type="number" min="0" max="32767" step="1" required value="${s.minutes}" data-minutes="${i}" aria-label="Duración del tramo ${i+1}"><small class="unprogrammed-segment" data-unprogrammed="${i}" hidden>Sin programar</small></td><td><input type="number" min="0" max="1200" step="1" required value="${p.segments[i+1].temperature}" data-temperature="${i+1}" aria-label="Temperatura final C${i+2}"></td></tr>`).join('');previewCurve();
+ if(ident||origin)window.scrollTo?.(0,0);
+ else $('profile-name').focus();
+}
 function formProfile(){
  const fallback=draft?.segments?.[0]?.temperature??0;
  const initial=state.active_firing?fallback:(confirmedPV()??fallback);
@@ -1553,14 +1555,17 @@ function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];
  chartPlots['history-chart']={series,options:{markers,bands,scale:historyScale,axis:'Tiempo desde el inicio'}};
  chartPlots['deviation-chart']={series:deviations,options:{bands,scale:observedScale,
   deviation:true,axis:'Tiempo registrado desde el inicio'}};
- $('deviation-panel').hidden=!$('show-deviation').checked;
+ const comparing=details.length>1;
+ $('deviation-panel').hidden=!comparing&&!$('show-deviation').checked;
  for(const id of ['history-chart','deviation-chart']){
   const chart=$(id),plot=chartPlots[id];
   if(id==='deviation-chart'&&$('deviation-panel').hidden)continue;
+  if(comparing&&$(id==='history-chart'?'temperature-section':'deviation-section').open===false)continue;
   drawChart(chart,plot.series,{...plot.options,plotWidth:chartContentWidth(chart),plotHeight:220});
  }
  const legend=details.map((f,i)=>`<span class="series-${i}">${i+1}. ${escapeHTML(f.name)}${!f.snapshot.length?' · sin programa guardado':''}</span>`).join('');$('history-legend').innerHTML=legend;$('deviation-legend').innerHTML=legend;
  if(enlargedChart&&enlargedChart!=='program-chart')renderEnlargedChart();
+ $('history-marker-key').hidden=!key.length;
  $('history-marker-key').innerHTML=key.length?'<summary>Inicios observados de tramo ('+key.length+')</summary><p class="helper">Cada marca indica cuándo se vio comenzar un tramo, contando desde el inicio de la cocción. Las duraciones de cada tramo están en la tabla.</p><div class="segment-key">'+key.join('')+'</div>':'';
 }
 let enlargedChart=null,chartWasFullscreen=false;
@@ -1748,9 +1753,10 @@ function renderStatistics(){
  }else{
  const comparable=details[0].curve_key&&details.every(f=>f.curve_key===details[0].curve_key);
  $('history-statistics-help').textContent=comparable?'Para comparar los programas se excluye la temperatura inicial C01. Los demás puntos coinciden.':'Los programas son diferentes o están incompletos. Compara los resultados teniendo en cuenta esas diferencias.';
- $('history-statistics').innerHTML=`<h3>Comparación de resultados</h3>`+metricRows.map(([label,key,format])=>{const max=Math.max(0,...details.map(f=>f.statistics[key]).filter(Number.isFinite));return `<section class="comparison-metric"><h4>${label}</h4>${details.map((f,i)=>{const v=f.statistics[key],width=Number.isFinite(v)&&max>0?Math.max(0,Math.min(100,key==='continuity_percent'?v:v/max*100)):0;return `<div class="comparison-bar-row">${seriesHeading(f,i)}<svg class="metric-track" viewBox="0 0 100 7" preserveAspectRatio="none" role="img" aria-label="${escapeHTML(label)}: ${format(v)}"><rect class="fill-${i}" width="${width}" height="7" rx="3"/></svg><strong>${format(v)}${i?`<small class="metric-delta">${metricDelta(v,details[0].statistics[key],key)}</small>`:''}</strong></div>`;}).join('')}</section>`;}).join('')+`<h3>Observaciones y resultados registrados</h3><div class="comparison-notes">${details.map((f,i)=>`<div class="note-preview">${seriesHeading(f,i)}<p>${escapeHTML(f.notes||'Sin observaciones personales.')}</p></div>`).join('')}</div>`;
+ $('history-statistics').innerHTML=metricRows.map(([label,key,format])=>{const max=Math.max(0,...details.map(f=>f.statistics[key]).filter(Number.isFinite));return `<section class="comparison-metric"><h4>${label}</h4>${details.map((f,i)=>{const v=f.statistics[key],width=Number.isFinite(v)&&max>0?Math.max(0,Math.min(100,key==='continuity_percent'?v:v/max*100)):0;return `<div class="comparison-bar-row">${seriesHeading(f,i)}<svg class="metric-track" viewBox="0 0 100 7" preserveAspectRatio="none" role="img" aria-label="${escapeHTML(label)}: ${format(v)}"><rect class="fill-${i}" width="${width}" height="7" rx="3"/></svg><strong>${format(v)}${i?`<small class="metric-delta">${metricDelta(v,details[0].statistics[key],key)}</small>`:''}</strong></div>`;}).join('')}</section>`;}).join('');
+ $('comparison-notes').innerHTML=details.map((f,i)=>`<div class="note-preview">${seriesHeading(f,i)}<p>${escapeHTML(f.notes||'Sin observaciones personales.')}</p></div>`).join('');
  const numbers=[...new Set(details.flatMap(f=>f.statistics.segments.map(s=>s.step)))].sort((a,b)=>a-b);
- $('history-segments').innerHTML='<h3>Comparar tramos, tiempos observados y desviación PV − SV</h3><table class="comparison-table"><thead><tr><th>Tramo</th>'+details.map((f,i)=>`<th>${seriesHeading(f,i)}</th>`).join('')+'</tr></thead><tbody>'+numbers.map(n=>`<tr><td>${n}</td>${details.map(f=>`<td>${observedCell(f,n)}</td>`).join('')}</tr>`).join('')+'</tbody></table>';
+ $('history-segments').innerHTML='<table class="comparison-table"><thead><tr><th>Tramo</th>'+details.map((f,i)=>`<th>${seriesHeading(f,i)}</th>`).join('')+'</tr></thead><tbody>'+numbers.map(n=>`<tr><td>${n}</td>${details.map(f=>`<td>${observedCell(f,n)}</td>`).join('')}</tr>`).join('')+'</tbody></table>';
  }
 }
 function metricDelta(value,baseline,key){if(!Number.isFinite(value)||!Number.isFinite(baseline))return 'Δ —';const delta=value-baseline,sign=delta>=0?'+':'−';return `Δ ${sign}${key==='duration_seconds'?duration(Math.abs(delta)):fmt(Math.abs(delta))+(key==='continuity_percent'?' puntos porcentuales':' °C')}`;}
@@ -1760,7 +1766,7 @@ function renderFiringPhotos(){
  for(const url of firingPhotoUrls)URL.revokeObjectURL(url);
  firingPhotoUrls.clear();
  const entries=details.filter(f=>f.has_photo||detailID===f.id&&f.ended_at);
- $('firing-photos').hidden=!entries.length;
+ $('photos-section').hidden=$('firing-photos').hidden=!entries.length;
  $('firing-photo-list').innerHTML=entries.map(f=>`<article class="note-preview" data-photo-card="${escapeHTML(f.id)}">
   <strong>${escapeHTML(f.name)}</strong>
   <div class="tool-buttons">
@@ -1868,6 +1874,33 @@ function setFiringLoading(loading){
  $('firing-loading').hidden=!loading;
  $('history-detail').setAttribute('aria-busy',String(loading));
 }
+let historyListScroll=0;
+function configureHistoryView(comparing){
+ $('history-list').hidden=comparing;
+ $('back-history').hidden=!comparing;
+ $('history-detail').classList.toggle('comparing',comparing);
+ $('notes-section').hidden=!comparing;
+ $('history-marker-key').open=false;
+ $('history-chart-help').hidden=true;
+ document.querySelector('[aria-controls="history-chart-help"]')?.setAttribute('aria-expanded','false');
+ for(const section of document.querySelectorAll('#history-detail .history-section')){
+  section.open=!comparing||section.id==='temperature-section';
+ }
+}
+for(const id of ['temperature-section','deviation-section']){
+ $(id).ontoggle=()=>{
+  if($(id).open&&details.length>1&&page==='history')renderHistoryChart();
+ };
+}
+$('back-history').onclick=()=>{
+ detailRequest++;
+ details=[];detailID=null;
+ $('history-detail').hidden=true;
+ configureHistoryView(false);
+ renderFiringPhotos();
+ $('compare').focus({preventScroll:true});
+ window.scrollTo?.(0,historyListScroll);
+};
 async function showFiring(ids){
  if(firingDirty&&!await confirmAction('¿Cambiar de cocción?','Las observaciones sin guardar se perderán.'))return;
  const request=++detailRequest;
@@ -1877,8 +1910,14 @@ async function showFiring(ids){
   const loaded=await Promise.all(ids.map(fetchFiringDetail));
   if(request!==detailRequest||page!=='history')return;
   details=loaded;firingDirty=false;detailID=ids.length===1?ids[0]:null;
+  if(!detailID)historyListScroll=window.scrollY||0;
+  configureHistoryView(!detailID);
   renderFiringDetail();
-  $('history-detail').scrollIntoView({behavior:'smooth',block:'start'});
+  if(detailID)$('history-detail').scrollIntoView({behavior:'smooth',block:'start'});
+  else{
+   window.scrollTo?.(0,0);
+   $('back-history').focus({preventScroll:true});
+  }
  }catch(error){
   if(request===detailRequest&&page==='history')throw error;
  }finally{

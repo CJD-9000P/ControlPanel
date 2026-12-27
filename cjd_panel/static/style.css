@@ -50,8 +50,8 @@
   display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;
 }
 #live-readings > summary::-webkit-details-marker {display:none}
-#live-readings > summary::after,.section-toggle::after {content:"›";font-size:20px;line-height:1;color:var(--muted)}
-#live-readings[open] > summary::after,.section-toggle[aria-expanded="true"]::after {transform:rotate(90deg)}
+#live-readings > summary::after,.section-toggle::after,.comparing details > summary::after {content:"›";font-size:20px;line-height:1;color:var(--muted)}
+#live-readings[open] > summary::after,.comparing details[open] > summary::after,.section-toggle[aria-expanded="true"]::after {transform:rotate(90deg)}
 .section-actions {display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
 .section-actions > strong {color:var(--ink);font-size:13px;font-weight:650}
 .section-actions .tool-buttons {gap:6px}
@@ -608,3 +608,21 @@ footer > a {
 @media (min-width:751px){body:not(.compact-panel) .topbar nav {flex:0 1 auto}
  body:not(.compact-panel) .topbar .connection-statuses {margin-left:auto}}
 #import-profile-conflict p {overflow-wrap:anywhere;white-space:pre-wrap}
+
+#history-detail:not(.comparing) > .history-section > summary,
+.comparing :is(.single-only,#detail-update-status,#deviation-panel > h3,#firing-photos > h3,#events-section > h3) {display:none}
+#history-detail.comparing {padding:0;background:transparent;border:none}
+#back-history {margin-bottom:12px}
+.comparing > .card-heading {margin-bottom:12px}
+.comparing > details {min-width:0;margin:12px 0;padding:6px 16px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius)}
+.comparing > details[open] {padding-bottom:14px}
+.comparing > details > summary {display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none;min-height:36px;font-size:16px;font-weight:650;line-height:1.35}
+.comparing > details > summary::-webkit-details-marker {display:none}
+.comparing > details[open] > summary {margin-bottom:8px}
+
+.comparing .chart-options {gap:4px 16px}
+.comparing .chart-options label {min-height:36px;white-space:normal}
+@media(max-width:600px){
+ .comparing .chart-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}
+ .comparing .chart-options label {gap:6px;line-height:1.35}
+}

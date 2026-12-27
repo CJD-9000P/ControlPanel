@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.110
+
+- Al editar una curva, el nombre deja de recibir el foco automático para evitar que el teclado tape el editor.
+- La comparativa abre una vista propia con la gráfica de temperatura desplegada. Puedes abrir el resto de secciones por separado y volver al listado con la selección y los filtros intactos.
+
 ## 0.7.109
 
 - En «Control del horno», la cabecera de la gráfica muestra el nombre de la curva y a la derecha la temperatura máxima y, debajo, la duración. Ambos datos siguen visibles al plegar la gráfica.
