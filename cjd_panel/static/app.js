@@ -138,7 +138,21 @@ function drawChart(target,series,{empty='No hay lecturas disponibles.',markers=[
   return true;
  });
  for(const v of ticks)svg+=`<text x="${x(v)}" y="${H-16}" text-anchor="${v===maxX?'end':'middle'}" fill="#a0aaa5" font-size="11">${domain.format(v)}</text>`;
- for(const [i,m] of markers.entries()){if(!Number.isFinite(m.minute)||m.minute<0||m.minute>maxX)continue;const lane=28+(i%3)*14;svg+=`<line x1="${x(m.minute)}" y1="${T}" x2="${x(m.minute)}" y2="${H-B}" stroke="${m.color}" stroke-dasharray="4 5" opacity=".5"><title>${escapeHTML(m.label)}</title></line>${m.tag?`<text x="${Math.min(W-R-25,x(m.minute)+3)}" y="${lane}" fill="${m.color}" font-size="11">${escapeHTML(m.tag)}<title>${escapeHTML(m.label)}</title></text>`:`<circle cx="${x(m.minute)}" cy="${lane}" r="4" fill="${m.color}"><title>${escapeHTML(m.label)}</title></circle>`}`;}
+ // Keep all marker lines, but only draw labels that fit in a free lane.
+ const laneEnds=[-Infinity,-Infinity,-Infinity];
+ for(const m of [...markers].sort((a,b)=>a.minute-b.minute)){
+  if(!Number.isFinite(m.minute)||m.minute<0||m.minute>maxX)continue;
+  const px=x(m.minute),width=m.tag?m.tag.length*7+4:10;
+  const left=m.tag?Math.min(W-R-width,px+3):px-5;
+  const lane=laneEnds.findIndex(end=>end+2<=left);
+  const title=`<title>${escapeHTML(m.label)}</title>`;
+  svg+=`<line x1="${px}" y1="${T}" x2="${px}" y2="${H-B}" stroke="${m.color}" stroke-dasharray="4 5" opacity=".5">${title}</line>`;
+  if(lane<0)continue;
+  laneEnds[lane]=left+width;
+  const yLabel=28+lane*14;
+  svg+=m.tag?`<text x="${left}" y="${yLabel}" fill="${m.color}" font-size="11">${escapeHTML(m.tag)}${title}</text>`
+   :`<circle cx="${px}" cy="${yLabel}" r="4" fill="${m.color}">${title}</circle>`;
+ }
  for(const s of series){let runs=[],run=[];for(const p of s.points){if(p.every(Number.isFinite))run.push(p);else if(run.length){runs.push(run);run=[];}}if(run.length)runs.push(run);
  for(const points of runs){if(s.nodes)svg+=points.map((p,i)=>`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="${s.color}" stroke="#151718" stroke-width="1.5"><title>${i===0?'Inicio C01':'Fin del tramo '+i} · ${fmt(p[0])} min · ${fmt(p[1])} °C</title></circle>`).join('');svg+=`<polyline fill="none" stroke="${s.color}" stroke-width="${s.width||2.5}" stroke-linecap="round" stroke-linejoin="round" ${s.dotted?'stroke-dasharray="2 5"':s.dashed?'stroke-dasharray="7 4"':''} points="${points.map(p=>`${x(p[0]).toFixed(2)},${y(p[1]).toFixed(2)}`).join(' ')}"/>`;if(points.length===1||s.dot){const p=points.at(-1);svg+=`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="${s.dot?5:2.5}" fill="${s.dot||s.color}"/>`;}}
  }
@@ -1533,10 +1547,22 @@ function historyDeviation({pv,sv}){
  return Number.isFinite(pv)&&Number.isFinite(sv)?pv-sv:NaN;
 }
 const chartPlots={};
+const hiddenSeries=new Set();
+function comparisonName(f,i){
+ return (i+1)+'. '+f.name+' · '+date(f.started_at);
+}
+function firingFilename(f){
+ const t=new Date(f.started_at);
+ if(!Number.isFinite(t.getTime()))return 'coccion-'+f.id+'.csv';
+ const pad=n=>String(n).padStart(2,'0');
+ return 'coccion-'+[t.getFullYear(),pad(t.getMonth()+1),pad(t.getDate())].join('-')+'_'+
+  [t.getHours(),t.getMinutes(),t.getSeconds()].map(pad).join('-')+'-'+f.id.slice(0,10)+'.csv';
+}
 function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];let observedEnd=0,programEnd=0;const key=[];
  for(const [i,f] of details.entries()){
+ if(hiddenSeries.has(i))continue;
  const origin=new Date(f.started_at),color=colors[i],minute=stamp=>(new Date(stamp)-origin)/60000;
- const pv=historyPoints(f,r=>r.pv),sv=historyPoints(f,r=>r.sv),dev=historyPoints(f,historyDeviation);
+ const pv=historyPoints(f,r=>r.pv),sv=historyPoints(f,r=>r.sv??NaN),dev=historyPoints(f,historyDeviation);
  for(const [elapsed] of pv)if(Number.isFinite(elapsed))observedEnd=Math.max(observedEnd,elapsed);
  series.push({color,points:pv});if($('show-sv').checked)series.push({color,dashed:true,points:sv});
  if($('show-program').checked&&f.snapshot.length){
@@ -1547,7 +1573,7 @@ function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];
  deviations.push({color,points:dev});
  if($('show-events').checked){markers.push(...eventMarkers(f,color));for(const p of f.timeline?.pauses||[])bands.push({start:minute(p.start),end:minute(p.end),kind:'pause',label:`${f.name}: PAUSA observada${p.open?' sin reanudación observada':''}`});}
  for(const gap of f.timeline?.gaps||[]){if(gap.seconds>5)bands.push({start:minute(gap.start),end:minute(gap.end),kind:'gap',label:`${f.name}: hueco de ${duration(gap.seconds)}`});}
- if($('show-segments').checked){const marks=f.timeline?.segments||(f.readings||[]).filter((r,n,rs)=>[1,2].includes(r.state)&&r.step<=19&&(!n||r.step!==rs[n-1].step||r.memory!==rs[n-1].memory));for(const r of marks){const label=`${f.name} · memoria ${r.memory} · inicio observado del tramo ${r.step}`;markers.push({minute:minute(r.timestamp),tag:`T${r.step}${details.length>1?' · '+(i+1):''}`,label,color});key.push(`<span class="series-${i}">T${r.step} · ${elapsedLabel(Math.max(0,(Date.parse(r.timestamp)-origin)/1000))}${details.length>1?' · '+escapeHTML(f.name):''}</span>`);}}
+ {const marks=f.timeline?.segments||(f.readings||[]).filter((r,n,rs)=>[1,2].includes(r.state)&&r.step<=19&&(!n||r.step!==rs[n-1].step||r.memory!==rs[n-1].memory));for(const r of marks){const label=`${f.name} · memoria ${r.memory} · inicio observado del tramo ${r.step}`;if($('show-segments').checked)markers.push({minute:minute(r.timestamp),tag:`T${r.step}${details.length>1?' · '+(i+1):''}`,label,color});key.push(`<span class="series-${i}">T${r.step} · ${elapsedLabel(Math.max(0,(Date.parse(r.timestamp)-origin)/1000))}${details.length>1?' · '+escapeHTML(comparisonName(f,i)):''}</span>`);}}
  }
  const inProgress=details.some(f=>!f.ended_at);
  const observedScale=timeScale(observedEnd,{roundUp:inProgress,exactEnd:!inProgress});
@@ -1563,7 +1589,7 @@ function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];
   if(comparing&&$(id==='history-chart'?'temperature-section':'deviation-section').open===false)continue;
   drawChart(chart,plot.series,{...plot.options,plotWidth:chartContentWidth(chart),plotHeight:220});
  }
- const legend=details.map((f,i)=>`<span class="series-${i}">${i+1}. ${escapeHTML(f.name)}${!f.snapshot.length?' · sin programa guardado':''}</span>`).join('');$('history-legend').innerHTML=legend;$('deviation-legend').innerHTML=legend;
+ const legend=details.map((f,i)=>hiddenSeries.has(i)?'':`<span class="series-${i}">${escapeHTML(details.length>1?comparisonName(f,i):'1. '+f.name)}${!f.snapshot.length?' · sin programa guardado':''}</span>`).join('');$('history-legend').innerHTML=legend;$('deviation-legend').innerHTML=legend;
  if(enlargedChart&&enlargedChart!=='program-chart')renderEnlargedChart();
  $('history-marker-key').hidden=!key.length;
  $('history-marker-key').innerHTML=key.length?'<summary>Inicios observados de tramo ('+key.length+')</summary><p class="helper">Cada marca indica cuándo se vio comenzar un tramo, contando desde el inicio de la cocción. Las duraciones de cada tramo están en la tabla.</p><div class="segment-key">'+key.join('')+'</div>':'';
@@ -1664,7 +1690,10 @@ function renderEnlargedChart(){
   chartSize=[width,height];zoom=1;chartLeft=chartTop=0;
  }
  const live=enlargedChart==='program-chart';
- if(!live)$('firing-chart-legend').innerHTML=$(plot.options.deviation?'deviation-legend':'history-legend').innerHTML;
+ if(!live){
+  const legend=$(plot.options.deviation?'deviation-legend':'history-legend').innerHTML;
+  if($('firing-chart-legend').innerHTML!==legend)$('firing-chart-legend').innerHTML=legend;
+ }
  const deviation=!!plot.options.deviation;
  const firing=!live&&details.length===1?details[0]:null;
  const data=firing?historyCursorData(firing,deviation):null;
@@ -1675,6 +1704,32 @@ function renderEnlargedChart(){
  $('firing-chart-history').hidden=!historyCursor;
  setChartView(zoom,chartLeft,chartTop);
 }
+function setComparisonOptions(open){
+ $('comparison-options').hidden=!open;
+ $('chart-options-toggle').setAttribute('aria-expanded',String(open));
+ if(!open)return;
+ $('comparison-layers').hidden=enlargedChart==='deviation-chart';
+ for(const input of document.querySelectorAll('#comparison-layers input'))input.checked=$(input.dataset.layer).checked;
+ $('comparison-series').innerHTML=details.map((f,i)=>
+  `<label class="check-label series-${i}"><input type="checkbox" data-series="${i}" ${hiddenSeries.has(i)?'':'checked'}>${escapeHTML(comparisonName(f,i))}</label>`).join('');
+ lockLastSeries();
+}
+function lockLastSeries(){
+ for(const input of document.querySelectorAll('#comparison-series input')){
+  input.disabled=input.checked&&hiddenSeries.size===details.length-1;
+ }
+}
+$('chart-options-toggle').onclick=()=>setComparisonOptions($('comparison-options').hidden);
+$('comparison-options').onchange=event=>{
+ const {layer,series}=event.target.dataset;
+ if(layer)$(layer).checked=event.target.checked;
+ else if(series!==undefined){
+  if(event.target.checked)hiddenSeries.delete(Number(series));
+  else hiddenSeries.add(Number(series));
+  lockLastSeries();
+ }
+ renderHistoryChart();
+};
 function openEnlargedChart(id){
  const chart=$(id),live=id==='program-chart';
  if(chartDialog.open||!chartPlots[id]||!chart.querySelector('svg')
@@ -1683,6 +1738,8 @@ function openEnlargedChart(id){
  $('firing-chart-title').textContent=live?'Programa del horno':id==='history-chart'?'Temperatura de la cocción':'Desviación PV − SV';
  $('firing-chart-live').hidden=!live;
  $('firing-chart-legend').hidden=live;
+ $('chart-options-toggle').hidden=live||details.length<2;
+ setComparisonOptions(false);
  chartDialog.showModal();
  renderEnlargedProgramStatus();
  renderEnlargedChart();
@@ -1742,7 +1799,7 @@ for(const id of ['history-chart','deviation-chart','program-chart']){
   if(event.key==='Enter'||event.key===' '){event.preventDefault();openEnlargedChart(id);}
  };
 }
-function seriesHeading(f,i){return `<span class="series-heading series-${i}">${escapeHTML(f.name)}</span>`;}
+function seriesHeading(f,i){return `<span class="series-heading series-${i}">${escapeHTML(comparisonName(f,i))}</span>`;}
 function observedCell(f,number){const groups=f.statistics.segments.filter(s=>s.step===number);return groups.length?groups.map(s=>`<div class="segment-observation"><strong>${Number.isFinite(s.observed_seconds)?escapeHTML(segmentDuration(s.observed_seconds)):'—'}</strong><small>Memoria ${s.memory||'desconocida'} · |PV − SV| ${fmt(s.mean_abs_deviation)} °C</small><small>${s.samples} muestras · PV ${fmt(s.pv_min)}–${fmt(s.pv_max)} °C</small><small>Media firmada PV − SV: ${fmt(s.mean_deviation)} °C</small></div>`).join(''):'—';}
 function renderStatistics(){
  const metricRows=[['Máxima PV','pv_max',v=>fmt(v)+' °C'],['Duración entre lecturas','duration_seconds',duration],['Desviación media |PV − SV|','mean_abs_deviation',v=>fmt(v)+' °C'],['Continuidad temporal (intervalos ≤ 5 s)','continuity_percent',v=>fmt(v)+' %']];
@@ -1768,7 +1825,7 @@ function renderFiringPhotos(){
  const entries=details.filter(f=>f.has_photo||detailID===f.id&&f.ended_at);
  $('photos-section').hidden=$('firing-photos').hidden=!entries.length;
  $('firing-photo-list').innerHTML=entries.map(f=>`<article class="note-preview" data-photo-card="${escapeHTML(f.id)}">
-  <strong>${escapeHTML(f.name)}</strong>
+  <strong>${escapeHTML(details.length>1?comparisonName(f,details.indexOf(f)):f.name)}</strong>
   <div class="tool-buttons">
    ${f.has_photo?'<button type="button" class="button secondary" data-photo-action="view" aria-expanded="false">Ver foto</button>':''}
    ${detailID===f.id&&f.ended_at?`<button type="button" class="button secondary" data-photo-action="upload">${f.has_photo?'Sustituir foto':'Añadir foto'}</button>
@@ -1856,7 +1913,7 @@ function renderFiringDetail(updateForms=true){
   `<span class="comparison-row"><strong>${i+1}-</strong> <span>${escapeHTML(text)}</span></span>`).join('\n');
  renderHistoryChart();renderStatistics();if(updateForms)renderFiringPhotos();$('history-snapshot').textContent=(detailID?(f.snapshot.length?'Programa guardado: C01 inicial conservada.':'Cocción importada desde CSV.'):'Cada cocción comienza en su propio inicio.')+' La desviación se ajusta al tiempo registrado. PV usa línea continua, SV a rayas y el programa teórico punteado. Las franjas azules indican pausas registradas y las grises indican huecos de comunicación.';
  if(detailID){if(updateForms){$('firing-name').value=f.name;$('firing-notes').value=f.notes||'';}$('delete-firing').disabled=!f.ended_at;}
- renderEvents($('history-events'),details.flatMap(f=>f.events.map(e=>({...e,message:details.length>1?f.name+': '+e.message:e.message}))).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)),10000);
+ renderEvents($('history-events'),details.flatMap(f=>f.events.map(e=>({...e,message:details.length>1?comparisonName(f,details.indexOf(f))+': '+e.message:e.message}))).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)),10000);
  $('detail-update-status').textContent=details.some(f=>!f.ended_at)?'Cocción abierta · actualización automática de lecturas y eventos':'Cocción cerrada';
 }
 let detailRequest=0;
@@ -1875,7 +1932,19 @@ function setFiringLoading(loading){
  $('history-detail').setAttribute('aria-busy',String(loading));
 }
 let historyListScroll=0;
+function handlePanelBack(){
+ if(chartDialog.open){
+  if(!$('comparison-options').hidden)setComparisonOptions(false);
+  else chartDialog.close();
+  return true;
+ }
+ if(page!=='history'||$('back-history').hidden||document.querySelector('dialog[open]'))return false;
+ $('back-history').onclick();
+ return true;
+}
 function configureHistoryView(comparing){
+ hiddenSeries.clear();
+ $('show-segments').checked=false;
  $('history-list').hidden=comparing;
  $('back-history').hidden=!comparing;
  $('history-detail').classList.toggle('comparing',comparing);
@@ -2268,7 +2337,7 @@ $('repeat-firing').onclick=safe(async()=>{
  const firing=details[0];
  if(detailID===firing?.id&&canRepeatFiring(firing)&&canStartFiring())await prepareFiring(firing);
 });
-$('export-firing').onclick=safe(()=>download('firings/'+detailID+'/csv','coccion-'+detailID+'.csv'));
+$('export-firing').onclick=safe(()=>download('firings/'+detailID+'/csv',firingFilename(details[0])));
 $('firing-form').oninput=()=>{firingDirty=true;};
 $('firing-form').onsubmit=safe(async e=>{e.preventDefault();const id=detailID;await api('firings/'+id,{method:'PUT',body:{name:$('firing-name').value,notes:$('firing-notes').value}});pendingFiringDetails.delete(id);if(detailID===id)firingDirty=false;await loadHistory();if(detailID===id)await showFiring([id]);toast('Nombre y observaciones guardados.');});
 $('delete-firing').onclick=safe(async()=>{if(await confirmAction('Eliminar esta cocción','Se eliminarán sus lecturas, eventos y observaciones. Los perfiles y las memorias no se modifican.')){await api('firings/'+detailID,{method:'DELETE'});selectedFirings.delete(detailID);detailID=null;details=[];firingDirty=false;$('history-detail').hidden=true;await loadHistory();toast('Cocción eliminada.');}});

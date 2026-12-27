@@ -1,5 +1,12 @@
 # Cambios del producto
 
+## 0.7.111
+
+- Las comparativas identifican cada cocción por número, nombre y fecha de inicio. El CSV exportado incluye la fecha y hora en el nombre del archivo.
+- Los inicios de tramo se ocultan por defecto. En pantalla completa, «Opciones» permite elegir cocciones y capas. Las etiquetas que se solapan se omiten sin perder la lista de tramos.
+- La gráfica conserva la última consigna activa y deja de unirla con las lecturas de reposo tras la parada.
+- Con Android 0.4.25, Atrás permite volver desde la comparativa al listado con la selección intacta.
+
 ## 0.7.110
 
 - Al editar una curva, el nombre deja de recibir el foco automático para evitar que el teclado tape el editor.

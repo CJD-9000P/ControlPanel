@@ -40,6 +40,12 @@ async function runHistoryUITests(source) {
  details=[metadata];detailID=metadata.id;page='history';renderFiringDetail();
  check($('history-subtitle').textContent.includes('ID 0123456789 · Memoria 2 · 544 lecturas'),'El detalle conserva los datos técnicos');
  details=[metadata,{...metadata,id:'abcdef0123456789',samples:325}];detailID=null;renderFiringDetail();
+ check($('history-legend').innerHTML.includes(date(metadata.started_at)),'La leyenda identifica el inicio de la cocción');
+ check(firingFilename(metadata).endsWith('-0123456789.csv')&&firingFilename(metadata).includes('2026-'),'El CSV incluye la fecha y una referencia única');
+ hiddenSeries.add(0);renderHistoryChart();
+ check(!$('history-legend').innerHTML.includes('series-0')&&$('history-legend').innerHTML.includes('series-1')
+  &&chartPlots['history-chart'].series.every(line=>line.color===colors[1]),'Ocultar la primera cocción conserva el color de la segunda');
+ hiddenSeries.clear();
  const rows=$('history-subtitle').innerHTML.split('\\n');
  check(rows.length===2&&rows.every((row,i)=>row.includes('<strong>'+(i+1)+'-</strong>')&&row.includes('Cocción &lt;uno&gt;')),'La comparación separa y numera cocciones con el mismo nombre');
  check(rows[0].includes('ID 0123456789')&&rows[1].includes('ID abcdef0123')&&rows[1].includes('325 lecturas'),'Los datos siguen el orden de la leyenda');
@@ -178,6 +184,7 @@ async function runHistoryUITests(source) {
  await showFiring(['f1','f2']);
  check($('history-list').hidden&&!$('back-history').hidden&&$('temperature-section').open
   &&!$('deviation-section').open&&!$('results-section').open&&!$('segments-section').open,'La comparación abre solo la temperatura');
+ check(!$('show-segments').checked,'La comparación comienza sin marcas de tramo');
  $('deviation-section').open=true;
  $('deviation-section').ontoggle();
  $('back-history').onclick();

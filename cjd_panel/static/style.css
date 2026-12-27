@@ -626,3 +626,19 @@ footer > a {
  .comparing .chart-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}
  .comparing .chart-options label {gap:6px;line-height:1.35}
 }
+
+#firing-chart-fullscreen {position:relative}
+#firing-chart-legend {max-height:18%;overflow:auto;flex-shrink:0;gap:4px 14px}
+#firing-chart-legend span {overflow-wrap:anywhere;white-space:normal}
+#comparison-options {position:absolute;z-index:2;right:10px;top:58px;max-height:calc(100% - 68px);
+ width:min(440px,calc(100% - 20px));overflow:auto;padding:10px 14px;border:1px solid var(--line);
+ background:var(--card);border-radius:12px;box-shadow:0 6px 24px #0008}
+#comparison-layers {display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line)}
+#comparison-options label {min-height:36px;white-space:normal;overflow-wrap:anywhere}
+#comparison-series input {accent-color:var(--series-color);flex:none}
+#chart-options-toggle[aria-expanded="true"] {color:var(--green);border-color:var(--green)}
+@media(max-width:520px){
+ .firing-chart-toolbar {gap:4px;padding:6px;min-height:50px}
+ .firing-chart-toolbar h2 {font-size:12px}
+ .firing-chart-toolbar .button {padding-inline:6px;font-size:11px}
+}

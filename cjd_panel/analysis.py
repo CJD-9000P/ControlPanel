@@ -152,10 +152,19 @@ def chart_data(rows, reduced=False, *, origin=None):
         indices.update((i-1, i))
     if rows:
         indices.add(len(rows)-1)
+    if origin is not None:
+        # Keep the last active sample. A stopped controller can reset SV to its idle value.
+        idle_start = len(rows)
+        while idle_start and rows[idle_start - 1]['state'] == 0:
+            idle_start -= 1
+        if not idle_start or rows[idle_start - 1]['state'] not in (1, 2):
+            idle_start = len(rows)
+        elif idle_start < len(rows):
+            indices.add(idle_start - 1)
     indices = sorted(indices)
     if origin is not None:
         readings = [
-            [offsets[i], rows[i]['pv'], rows[i]['sv'], groups[i], rows[i]['minutes']]
+            [offsets[i], rows[i]['pv'], rows[i]['sv'] if i < idle_start else None, groups[i], rows[i]['minutes']]
             for i in indices
         ]
     else:

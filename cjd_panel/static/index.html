@@ -195,7 +195,7 @@
 <div class="card-heading"><div><div class="curve-help-heading"><h2 id="history-title"></h2><button type="button" class="button secondary curve-help-button" aria-label="Ayuda para leer la gráfica y los tiempos" aria-controls="history-chart-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button></div><p id="history-subtitle"></p></div><div class="tool-buttons"><button id="repeat-firing" type="button" class="button secondary" hidden>↻ Repetir cocción</button><button id="export-firing" class="button secondary">↓ Exportar CSV</button></div></div><div id="history-chart-help" class="curve-help-content" hidden><p id="history-snapshot"></p><p id="history-statistics-help"></p><p>Abre la gráfica de desviación a pantalla completa y arrastra el punto naranja para consultar PV − SV en cada lectura de una cocción. Un valor positivo indica que la temperatura real supera la consigna. En las comparaciones, Δ indica la diferencia respecto a la primera cocción y la continuidad se expresa de 0 a 100 %.</p><p>El tiempo observado suma intervalos consecutivos de hasta cinco segundos en el mismo tramo y memoria. El mismo número de tramo puede corresponder a temperaturas distintas en programas diferentes.</p></div>
 <details class="history-section" id="temperature-section" open>
 <summary>Gráfica de temperatura</summary>
-<div class="chart-options"><label class="check-label"><input type="checkbox" id="show-program" checked> Programa original</label><label class="check-label"><input type="checkbox" id="show-segments" checked> Marcar inicios de tramo</label><label class="check-label"><input type="checkbox" id="show-events" checked> Marcar eventos</label><label class="check-label"><input type="checkbox" id="show-sv" checked> Mostrar SV</label><label class="check-label single-only"><input type="checkbox" id="show-deviation" checked> Desviación PV − SV</label></div><div id="history-legend" class="legend"></div><div id="history-chart" class="chart history-chart-open" role="button" tabindex="0" aria-label="Ampliar gráfica de temperatura"></div>
+<div class="chart-options"><label class="check-label"><input type="checkbox" id="show-program" checked> Programa original</label><label class="check-label"><input type="checkbox" id="show-segments"> Marcar inicios de tramo</label><label class="check-label"><input type="checkbox" id="show-events" checked> Marcar eventos</label><label class="check-label"><input type="checkbox" id="show-sv" checked> Mostrar SV</label><label class="check-label single-only"><input type="checkbox" id="show-deviation" checked> Desviación PV − SV</label></div><div id="history-legend" class="legend"></div><div id="history-chart" class="chart history-chart-open" role="button" tabindex="0" aria-label="Ampliar gráfica de temperatura"></div>
 </details>
 
 <details class="history-section" id="deviation-section" open>
@@ -283,7 +283,7 @@
   </ol>
   <h2>Comparar y guardar resultados</h2>
   <ul>
-    <li>Marca entre dos y siete cocciones terminadas y pulsa <strong>Comparar gráficas</strong>. Pulsa las cabeceras para abrir las secciones que quieras consultar. Con <strong>← Mis cocciones</strong> volverás a la lista sin perder los filtros ni la selección.</li>
+    <li>Marca entre dos y siete cocciones terminadas y pulsa <strong>Comparar gráficas</strong>. Pulsa las cabeceras para abrir las secciones que quieras consultar. En pantalla completa pulsa <strong>Opciones</strong> para elegir qué cocciones y líneas ver. Los inicios de tramo están ocultos al abrir la gráfica. Con <strong>← Mis cocciones</strong> volverás a la lista sin perder los filtros ni la selección.</li>
     <li>Al abrir una sola cocción, puedes cambiar su nombre y dejar observaciones sobre el material, la técnica o el resultado. Pulsa <strong>Guardar nombre y observaciones</strong>.</li>
     <li>Abre la gráfica a pantalla completa y arrastra el punto naranja sobre la curva para consultar las lecturas registradas. El tiempo real se calcula con el reloj del servidor. CCH se lee del programador.</li>
     <li>Si la cocción cerrada conserva su programa, <strong>Repetir cocción</strong> te permite revisarlo e iniciar o programar una nueva.</li>
@@ -372,9 +372,19 @@
     </div>
     <header class="firing-chart-toolbar">
       <h2 id="firing-chart-title"></h2>
+      <button id="chart-options-toggle" class="button secondary" type="button" aria-expanded="false" aria-controls="comparison-options" hidden>Opciones</button>
       <button id="reset-firing-chart" type="button" class="button secondary">Ajustar</button>
       <button id="close-firing-chart" type="button" class="button secondary" autofocus>Cerrar</button>
     </header>
+    <div id="comparison-options" hidden>
+      <div id="comparison-layers">
+        <label class="check-label"><input type="checkbox" data-layer="show-program"> Programa original</label>
+        <label class="check-label"><input type="checkbox" data-layer="show-sv"> Mostrar SV</label>
+        <label class="check-label"><input type="checkbox" data-layer="show-segments"> Inicios de tramo</label>
+        <label class="check-label"><input type="checkbox" data-layer="show-events"> Eventos</label>
+      </div>
+      <div id="comparison-series"></div>
+    </div>
     <div id="firing-chart-legend" class="legend"></div>
     <div id="firing-chart-history" hidden>
       <div><span>Tramo</span><strong id="firing-chart-history-step">—</strong></div>

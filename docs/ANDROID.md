@@ -35,3 +35,7 @@ Pulsa el nombre del horno para elegir o añadir un perfil. Cada perfil guarda su
 | Android dice que no hay actualización del panel web | Comprueba en el navegador la versión del servidor y su estado. El servidor necesita poder consultar GitHub. |
 
 [Direcciones y Tailscale](ACCESO_RED.md) · [Diagnóstico del panel](DIAGNOSTICO.md)
+
+## Volver desde una comparativa
+
+En Android 0.4.25 con el panel 0.7.111, **Atrás** cierra primero las opciones abiertas o la gráfica ampliada. Desde la comparativa vuelve a **Mis cocciones** con los filtros y la selección que tenías.
