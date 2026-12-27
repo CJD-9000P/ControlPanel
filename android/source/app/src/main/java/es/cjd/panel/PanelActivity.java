@@ -323,6 +323,7 @@ public final class PanelActivity extends Activity {
                 + "Cada perfil guarda su propia dirección, contraseña y avisos. "
                 + "Permite las notificaciones en Android para recibir los avisos de una cocción activa.<br><br>"
                 + "<b>Pestañas y actualizaciones</b><br>"
+                + "En una comparativa, Atrás cierra primero las opciones o la gráfica ampliada y después vuelve a Mis cocciones.<br><br>"
                 + "Desliza hacia un lado para cambiar de pestaña. En el menú puedes actualizar la app Android "
                 + "o el panel web por separado.<br><br>"
                 + "<a href=\"https://github.com/CJD-9000P/ControlPanel/blob/main/docs/ANDROID.md\">"
@@ -785,6 +786,18 @@ public final class PanelActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        WebView current = page;
+        if (current == null || !panelRendered) {
+            finishBackAction();
+            return;
+        }
+        // Give the open comparison or chart the first opportunity to handle Back.
+        current.evaluateJavascript("typeof handlePanelBack === 'function' && handlePanelBack()", handled -> {
+            if (page == current && !isFinishing() && !"true".equals(handled)) finishBackAction();
+        });
+    }
+
+    private void finishBackAction() {
         if (fullscreenView != null) hideFullscreen(true);
         else super.onBackPressed();
     }
@@ -887,6 +900,11 @@ public final class PanelActivity extends Activity {
                 if (request.isForMainFrame() && "GET".equals(request.getMethod())) {
                     String filename = exportFilename(url.getPath());
                     if (filename != null) {
+                        String dated = url.getFragment();
+                        if (filename.startsWith("coccion-") && dated != null
+                                && dated.matches("coccion-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-f0-9]{10}[.]csv")) {
+                            filename = dated;
+                        }
                         prepareExport(url, filename);
                         return true;
                     }
@@ -965,7 +983,7 @@ public final class PanelActivity extends Activity {
                     + "sessionStorage.setItem('cjd-token',new TextDecoder().decode(Uint8Array.from(atob('"
                     + encoded + "'),c=>c.charCodeAt(0))));\n"
                     + new String(PanelHttp.read(connection, 2_000_000), StandardCharsets.UTF_8)
-                    + "\nif (typeof download === 'function') download = path => { location.assign('/api/' + path); };\n"
+                    + "\nif (typeof download === 'function') download = (path,name) => { location.assign('/api/' + path + (path.startsWith('firings/') && name ? '#' + encodeURIComponent(name) : '')); };\n"
                     + "if (typeof navigate === 'function' && typeof pages !== 'undefined') {\n"
                     + "    const initialTab = location.hash.slice(1);\n"
                     + "    if (pages.includes(initialTab)) safe(navigate)(initialTab);\n"
