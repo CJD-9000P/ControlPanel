@@ -647,6 +647,27 @@ $('oven-settings-form').onsubmit=async event=>{
   save.disabled=pair.disabled=cancel.disabled=false;
  }
 };
+function renderConnectionError(online,physical){
+ const box=$('connection-error'),message=$('connection-message'),info=$('modbus-info');
+ const modbus=physical&&!online&&!state.server_unavailable;
+ box.hidden=online;
+ info.hidden=!modbus;
+ const text=online?'':modbus?'Sin comunicación con el programador':state.error||'Esperando respuesta.';
+ if(message.textContent!==text)message.textContent=text;
+ if(!modbus){
+  $('modbus-help').hidden=true;
+  info.setAttribute('aria-expanded','false');
+  return;
+ }
+ const diagnosis=state.modbus_diagnosis;
+ $('modbus-detail').textContent=diagnosis?.detail||state.error||'Aún no se ha recibido una lectura válida por Modbus.';
+ const reason=diagnosis?.reason;
+ const generic='Comprueba que el programador esté encendido y que el adaptador USB y el cable RS485 estén conectados.';
+ const settings='Revisa que la dirección Modbus y la velocidad de comunicación coincidan en el panel y el programador.';
+ $('modbus-causes').textContent=reason==='invalid_response'?settings:
+  reason==='no_response'?connectionPromptReasons.no_response+' '+settings:
+  connectionPromptReasons[reason]||generic;
+}
 function renderState(){
  renderOven(state.oven,state.oven_settings_allowed);
 
@@ -751,7 +772,7 @@ function renderState(){
  updated.dateTime=state.timestamp||'';
  updated.title=state.timestamp?date(state.timestamp):'Esperando sincronización';
  updated.textContent=state.timestamp?new Date(state.timestamp).toLocaleTimeString('es-ES'):'—';
- $('connection-error').hidden=online;$('connection-error').textContent=state.error||'Esperando respuesta.';
+ renderConnectionError(online,physical);
  if(online&&state.state===0&&lastState!==null&&lastState!==0)$('control-curve').value='';
  if(online)lastState=state.state;
  const controlsLocked=busy||!!state.server_unavailable||!online;
@@ -920,7 +941,7 @@ function renderProgram(){
  $('program-card').hidden=!source;
  $('program-table-card').hidden=!source;
  const programName=$('program-title'),summary=$('program-summary');
- $('progress-method').hidden=!source||state.online;
+ $('progress-method').hidden=!source||state.online||!running;
  if(!source){
   stepLabel.textContent=confirmedStep?rawStep:'—';
   programName.textContent='';
@@ -948,8 +969,8 @@ function renderProgram(){
  const names=selectedName?[]:matchingNames(matches(source));
  programName.textContent=selectedName||(names.length===1?names[0]:memory?'Memoria '+memory:'Programa');
  $('program-metrics').innerHTML=metricPills(source);
- summary.hidden=observed||confirmedPV()!==null;
- summary.textContent=summary.hidden?'':`C01 de referencia · ${previewReference} °C`;
+ summary.hidden=true;
+ summary.textContent='';
  let fraction=0;
  if(currentStep){const start=source[rawStep-1].temperature,end=source[rawStep].temperature,t=source[rawStep-1].minutes;fraction=end!==start?(state.sv-start)/(end-start):t>0?state.minutes/t:0;fraction=Math.max(0,Math.min(1,fraction));
   if(journey.active!==state.active_firing||journey.memory!==memory)journey={memory,step:rawStep,fraction,active:state.active_firing};else journey={...journey,step:rawStep,fraction};

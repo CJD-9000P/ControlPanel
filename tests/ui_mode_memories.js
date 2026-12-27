@@ -181,9 +181,18 @@ async function runModeMemoryUITests(source) {
 
  await receiveState({...physical,online:false});
  check(startsAt('program-chart',25)&&!startsAt('program-chart',88),'Con memoria conocida y sin conexión, Control parte de 25 °C');
- check(/referencia/i.test($('program-summary').textContent+' '+$('program-chart').innerHTML),'Control distingue la referencia de una medición');
+ check($('program-summary').hidden&&!$('program-summary').textContent,'Control omite la etiqueta de referencia');
+ check(!$('modbus-info').hidden&&$('connection-message').textContent==='Sin comunicación con el programador','Aviso breve de Modbus');
+ $('modbus-help').hidden=false;
+ await receiveState({...physical,online:false,error:'Sincronizando',modbus_diagnosis:{reason:'usb_missing',detail:'Puerto ausente'}});
+ check(!$('modbus-help').hidden&&$('modbus-detail').textContent==='Puerto ausente'&&$('modbus-causes').textContent.includes('USB'),
+  'Los reintentos mantienen el diagnóstico abierto');
+ await receiveState({...physical,online:false,modbus_diagnosis:{reason:'no_response',detail:'Sin respuesta'}});
+ check($('connection-message').textContent==='Sin comunicación con el programador'&&$('modbus-causes').textContent.includes('RS485'),
+  'Si cambia la causa se actualiza solo el detalle');
  check($('pv').textContent==='—','La referencia no se muestra como lectura de PV');
  await receiveState({...physical,pv:0,sv:0});
+ check($('connection-error').hidden&&$('modbus-help').hidden,'La reconexión cierra el aviso y el detalle');
  check(startsAt('program-chart',0)&&startsAt('mini-sim',0),'Una lectura confirmada de 0 °C sustituye la referencia');
  await receiveState({...physical,pv:73,sv:73});
  check(startsAt('program-chart',73)&&startsAt('mini-sim',73),'Una nueva PV actualiza ambas vistas en la misma conexión');

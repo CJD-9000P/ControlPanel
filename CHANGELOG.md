@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.112
+
+- «Control del horno» muestra un aviso estable cuando falla Modbus. La «i» roja explica el último fallo y las posibles causas. El aviso desaparece al recuperar la comunicación.
+- Al seleccionar una curva sin lectura de temperatura se mantiene el punto de partida de 25 °C y se retira la etiqueta de referencia.
+
 ## 0.7.111
 
 - Las comparativas identifican cada cocción por número, nombre y fecha de inicio. El CSV exportado incluye la fecha y hora en el nombre del archivo.

@@ -6,7 +6,7 @@ Empieza por comprobar en qué parte se interrumpe el recorrido: navegador o Andr
 |---|---|
 | El navegador no abre el panel ni en el Linux que lo aloja | Abre la URL que indicó el instalador y comprueba `/healthz`. Revisa el servicio y su registro. |
 | Abre en el Linux, pero falla en otro dispositivo | Comprueba IP, puerto, red local o Tailscale y cortafuegos. En Android escribe la IP o la URL, según tu configuración. |
-| El panel abre, pero muestra **Modbus · Sin comunicación** | Confirma que has elegido el horno físico. Comprueba que el programador está encendido y que Linux detecta el adaptador USB. Consulta el detalle de **Actividad reciente**. |
+| El panel abre, pero muestra **Modbus · Sin comunicación** | Pulsa la **i roja** junto a **Sin comunicación con el programador** para ver el último diagnóstico y las posibles causas. Confirma que has elegido el horno físico. Comprueba que el programador está encendido y que Linux detecta el adaptador USB. Consulta el detalle de **Actividad reciente**. |
 | El adaptador aparece pero el CJD no responde | Comprueba el puerto asignado, los permisos, que solo haya un proceso usando el bus y que la configuración serie coincida con la del programador. |
 | **Iniciar** aparece deshabilitado | Comprueba si hay curvas en la biblioteca, si el panel está comunicado y en reposo, o si ya hay una cocción programada. Si figura **Finalizado**, confirma con **OK**. |
 | Cambié una temperatura y la gráfica no cambia | Revisa la duración del tramo. Las filas finales de **0 min** aparecen como **Sin programar**. Cambia la temperatura final del último tramo con duración o asigna tiempo a un nuevo tramo. |

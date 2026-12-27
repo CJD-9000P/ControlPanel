@@ -35,16 +35,26 @@
     </div>
   </div>
   <p id="inactive-schedules" class="helper" hidden></p>
-  <div id="connection-error" class="inline-error" hidden></div>
+  <div id="connection-error" class="inline-error" hidden>
+    <div class="curve-help-heading">
+      <span id="connection-message" role="status"></span>
+      <button id="modbus-info" type="button" class="button secondary curve-help-button" aria-label="Ver detalle y posibles causas del fallo Modbus" aria-controls="modbus-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
+    </div>
+    <div id="modbus-help" hidden>
+      <p id="modbus-detail"></p>
+      <p id="modbus-causes"></p>
+      <p>El panel seguirá intentando conectar. Hasta recibir una lectura válida, los mandos permanecerán bloqueados.</p>
+    </div>
+  </div>
 <div id="control-library"><div class="curve-help-heading"><label id="control-curve-label" for="control-curve">Curva de la biblioteca</label><button type="button" class="button secondary curve-help-button" aria-label="Ayuda para seleccionar una curva" aria-controls="control-library-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button></div><select id="control-curve" aria-describedby="control-curve-help"><option value="">Selecciona una curva</option></select>
 <div id="desktop-curve-picker" class="desktop-curve-picker">
   <button id="desktop-curve-button" type="button" class="desktop-curve-button" aria-haspopup="listbox" aria-expanded="false" aria-controls="desktop-curve-options" aria-labelledby="control-curve-label desktop-curve-value" aria-describedby="control-curve-help" disabled>
     <span id="desktop-curve-value">Selecciona una curva</span><span aria-hidden="true">▴</span>
   </button>
   <div id="desktop-curve-options" class="desktop-curve-options" role="listbox" aria-labelledby="control-curve-label" hidden></div>
-</div><div id="control-library-help" class="curve-help-content" hidden><p id="control-curve-help"></p><p>Puedes elegir la curva aquí o al pulsar Iniciar. El panel comprueba qué memoria puede usar y te pide confirmación.</p></div><p id="control-empty-library" hidden>Guarda o importa una curva en <a href="#curves">Mis curvas</a> para iniciar una cocción.</p></div>
+</div><div id="control-library-help" class="curve-help-content" hidden><p id="control-curve-help"></p><p>Sin una lectura de temperatura, la vista previa parte de 25 °C. Puedes elegir la curva aquí o al pulsar Iniciar. El panel comprueba qué memoria puede usar y te pide confirmación.</p></div><p id="control-empty-library" hidden>Guarda o importa una curva en <a href="#curves">Mis curvas</a> para iniciar una cocción.</p></div>
   <span id="program-summary" class="helper" hidden></span>
-  <p id="progress-method" class="warning-text" hidden>Sin comunicación. El avance está pendiente de confirmar.</p>
+  <p id="progress-method" class="warning-text" hidden>El avance está pendiente de confirmar.</p>
 </article>
 <article id="program-card" class="card program-section" aria-labelledby="program-title" hidden>
   <div class="card-heading">

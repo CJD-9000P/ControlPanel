@@ -248,11 +248,13 @@ class Worker:
         with self.lock:
             was_online = self.state.get("online")
             self.state = {**self.state, "online": False, "error": str(exc)}
-            if self.mode == 'physical' and not self._physical_confirmed:
-                issue = getattr(self.adapter, 'connection_issue', None)
+            if self.mode == 'physical':
+                issue = getattr(self.adapter, 'connection_issue', None) or 'invalid_response'
                 # Reopening the USB port does not change the outcome of the last read.
                 if issue != 'settling':
-                    self._last_usb_diagnosis = issue or 'invalid_response'
+                    self.state['modbus_diagnosis'] = {'reason': issue, 'detail': str(exc)}
+                    if not self._physical_confirmed:
+                        self._last_usb_diagnosis = issue
         if was_online or not self.offline_reported:
             self.store.event("offline", "observed", str(exc), self.active)
         self.offline_reported = True

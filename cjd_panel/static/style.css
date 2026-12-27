@@ -78,6 +78,11 @@
 .help-icon::before {content:"";width:18px;height:18px;background:currentColor;
   clip-path:path("M 9.5 0.8 A 2.2 2.2 0 1 1 9.5 5.2 A 2.2 2.2 0 1 1 9.5 0.8 Z M 5.4 6.7 L 11.4 6.1 L 9.6 13.6 C 9.3 14.8 9.8 15.1 10.8 14.9 Q 12 14.6 13.1 13.7 C 12.3 16.3 10.3 17.4 8.6 17.3 C 6.2 17.2 5.5 16 6 14.1 L 7.4 8.8 L 4.7 9.1 Z")}
 .curve-help-button:is(:hover,[aria-expanded="true"]) .help-icon {color:#60d791}
+#connection-error:has(#modbus-info:not([hidden])) {padding:4px 12px}
+#connection-error .curve-help-heading {justify-content:space-between}
+#connection-error #modbus-info .help-icon {color:#ff938a;background:#421d1b}
+#modbus-help {border-top:1px solid #884e49;overflow-wrap:anywhere;line-height:1.5}
+#modbus-help p {margin:8px 0}
 .memory-unconfirmed,
 .curve-help-button.memory-unconfirmed .help-icon {color:#ff938a}
 .memory-inventory-heading {display:flex;align-items:center;flex-wrap:wrap;gap:0 16px}

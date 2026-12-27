@@ -275,7 +275,9 @@ class ConnectionPromptTest(unittest.TestCase):
                     worker._poll(refresh_memories=False)
                 worker._offline(failure.exception)
                 worker._check_connection_prompt()
-                prompt = worker.snapshot()['connection_prompt']
+                snapshot = worker.snapshot()
+                prompt = snapshot['connection_prompt']
+                self.assertEqual(snapshot['modbus_diagnosis']['reason'], expected_reason or issue)
                 self.assertEqual(prompt and prompt['reason'], expected_reason)
                 if prompt:
                     prompt_id = prompt_id or prompt['id']
