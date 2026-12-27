@@ -126,6 +126,10 @@ Al pie del panel, pulsa **Configuración del programador** para consultar los aj
 
 La hora indica cuándo se tomó la lectura. Para obtener otra, sal de la pantalla y vuelve a entrar. Si no hay comunicación, no se muestran datos antiguos. El seguimiento ordinario de la cocción continúa.
 
+Pulsa la **i** verde de un ajuste para ver su rango y cómo interpretar el valor. La ayuda de **run** resalta las opciones del editor. La de **AL4** compara el margen elegido con un ejemplo de 10 °C de diferencia entre medida y consigna. Abrir la ayuda y editar el ejemplo no consulta ni modifica el CJD. Cuando la escala del registro o una opción depende de la revisión, compruébala en el equipo antes de cambiar nada.
+
+Referencias de los códigos y rangos en las [tablas de funciones del CJD-9000P](https://www.scribd.com/document/836817557/traduzir) y en esta [segunda transcripción del manual](https://manuals.plus/ae/1005006909585196). Hay diferencias en Sn y oPt y no se ha podido confirmar toda la tabla de velocidades bAud.
+
 ### Perfiles y restauración
 
 1. **Crear copia de la lectura** guarda en SQLite los registros leídos al abrir la pantalla, con su fecha. Si has editado algún campo, la copia sigue conservando los valores originales. Pulsa **Ver lectura guardada** para consultarla.

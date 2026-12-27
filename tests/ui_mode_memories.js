@@ -575,6 +575,11 @@ async function runModeMemoryUITests(source) {
  renderEditorPreview();
  check(labels[18].hidden&&$('editor-last-programmed').hidden&&curveMetrics(draftWithLastTemperature).maximum===810,
    'Al dar tiempo al tramo 19, se incluye su temperatura en la gráfica y en las métricas');
+  for(const [,fields] of configurationGroups)for(const [key] of fields){
+   check(settingGuide(key,0).includes('setting-'+key)&&settingHelp[key].length>=2,'Ayuda y rango para '+key);
+  }
+  check((runGuide('3111').match(/guide-selected/g)||[]).length===4&&runGuide('0000').includes('0000'),'Guía de run');
+  check(al4Example(4,'3').includes('supera')&&al4Example(10,'3').includes('igualdad')&&al4Example(12,'4').includes('primer tramo')&&al4Example(0,'2').includes('tolerancia')&&al4Example(4,'1').includes('desactivada'),'Ayuda contextual de AL4');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  class URL {
   constructor(value){

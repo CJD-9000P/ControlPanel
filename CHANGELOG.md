@@ -1,5 +1,9 @@
 # Cambios del producto
 
+## 0.7.117
+
+- Las ayudas de configuración explican rangos, opciones y precauciones. AL4 muestra un ejemplo según el margen elegido y run resalta las cuatro cifras del editor.
+
 ## 0.7.116
 
 - Configuración del programador con ayuda por parámetro, edición de AL4 y cuatro selectores para run.

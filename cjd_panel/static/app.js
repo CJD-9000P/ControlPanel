@@ -1198,38 +1198,59 @@ const configurationGroups=[
   ['AC','SF','Supresión del sobreimpulso'],['AD','oPL','Límite inferior de salida'],['AE','oPH','Límite superior de salida'],
   ['AF','P','Banda proporcional'],['B0','I','Tiempo integral'],['B1','d','Tiempo derivativo'],['B2','t','Ciclo de salida']]],
  ['Alarmas',[
-  ['B3','Alt','Modo de alarma'],['B4','AL1','Alarma 1'],['B6','AL3','Alarma 3'],['B8','ALP','Puerto de salida'],
-  ['B9','ALr','Supresión de alarmas'],['BA','dF1','Diferencial de alarma 1'],['BC','dF3','Diferencial de alarma 3']]],
+  ['B3','Alt','Modo de alarma'],['B4','AL1','Alarma 1'],['B6','AL3','Umbral de potencia por zonas'],['B8','ALP','Puerto de salida'],
+  ['B9','ALr','Supresión de alarmas'],['BA','dF1','Diferencial de alarma 1'],['BC','dF3','Diferencial 3 · según revisión']]],
  ['Comunicaciones y sistema',[
   ['BF','Addr','Dirección Modbus'],['C0','bAud','Código de velocidad'],['C1','CF','Funciones del sistema'],['C3','Loc','Bloqueo del teclado']]]
 ];
 let configurationReturn='control',configurationRequest=0;
 $('configuration-back').onclick=safe(()=>navigate(configurationReturn));
+// Display ranges from the CJD-9000P function table (4.2.5), not raw RTU scaling.
 const settingHelp={
- B7:'Margen de la función de preparación rdY. Cuando está activa, el CJD puede esperar a que la temperatura real se acerque a la consigna antes de avanzar el contador. Un margen pequeño puede alargar la cocción.',
- C2:'Cada cifra tiene una función. Los millares combinan el inicio desde la temperatura medida y la espera de preparación. Las centenas permiten el autoajuste desde el teclado. Las decenas permiten el control manual. Las unidades determinan qué ocurre al recuperar la alimentación.',
- A0:'Número de la memoria interna seleccionada en el programador.',
- A1:'Repeticiones de la curva configuradas en el CJD.',
- A2:'Código del sensor conectado. Un tipo incorrecto puede dar temperaturas erróneas.',
- A3:'Número de decimales de la lectura. El panel trabaja con temperaturas enteras.',
- A4:'Valor mínimo de la escala de visualización.',A5:'Valor máximo de la escala de visualización.',
- A6:'Suaviza las oscilaciones de la medida. Un filtrado mayor puede retrasar la lectura.',
- A7:'Compensación de la lectura del sensor en el extremo inferior de la escala.',
- A9:'Selecciona el método de regulación. El modo 2 corresponde al control por curvas.',
- AA:'Código del tipo de salida que acciona el sistema de potencia.',
- AB:'Banda que separa las temperaturas de conexión y desconexión en el control todo o nada.',
- AC:'Ajuste para reducir cuánto se sobrepasa la temperatura objetivo.',
- AD:'Mínimo de salida permitido al regulador. Se muestra el valor del registro.',AE:'Máximo de salida permitido al regulador. Se muestra el valor del registro.',
- AF:'Determina cómo responde la potencia a la diferencia entre la medida y la consigna.',
- B0:'Ajusta la corrección del error que se acumula con el tiempo.',
- B1:'Ajusta la respuesta a la velocidad a la que cambia la medida.',
- B2:'Periodo usado para repartir el encendido y el apagado de la salida.',
- B3:'Código que determina cómo se activan las alarmas.',B4:'Umbral de la primera alarma. Su efecto depende del modo de alarma.',
- B6:'Valor de la tercera alarma. Su función depende de la configuración de salida.',
- B8:'Indica qué salida utiliza cada alarma.',B9:'Determina cuándo se inhiben las alarmas.',
- BA:'Diferencia entre activación y desactivación de la primera alarma.',BC:'Diferencia entre activación y desactivación de la tercera alarma.',
- BF:'Identificador del CJD en el bus RS485.',C0:'Código de velocidad del puerto serie. La velocidad debe coincidir con la del adaptador.',
- C1:'Combina funciones del sistema en un código numérico.',C3:'Nivel de bloqueo de los ajustes del teclado. El panel nunca lo cambia.'
+ B7:['Panel · 0 a 9999 °C, enteros',
+  'AL4 es la diferencia admisible durante la preparación (rdY). Se compara la temperatura medida (PV) con el objetivo (SV), tanto por encima como por debajo.',
+  'En modo de curvas (CtrL = 2), al iniciar, retomar tras un corte o cambiar el programa, el CJD puede esperar antes de avanzar el reloj. Un margen pequeño puede alargar la espera. Uno grande permite avanzar más lejos del objetivo.',
+  'El manual indica −1999 a 9999 para el registro. El panel excluye márgenes negativos. El límite de 9999 no es una temperatura recomendada ni un límite de protección del horno.',
+  'El manual no aclara el caso de igualdad exacta ni el efecto especial de cero. Para saber si se usa la preparación, mira los millares de run.'],
+ C2:['Cuatro cifras independientes · 0000 a 4212',
+  'Solo valen las combinaciones de las opciones siguientes. Conserva los ceros de la izquierda. Las cifras resaltadas corresponden al editor. El CJD conserva los valores anteriores hasta que confirmes los cambios.',
+  'Los millares indican cómo se incorpora el horno a la curva. Las unidades determinan si se pone en marcha al recibir corriente. Comprueba ambas antes de aplicar un perfil.'],
+ A0:['1 a 4','Cada número identifica una de las cuatro memorias físicas. Con CtrL en 2 se utiliza su curva. En los modos 0 y 1 se toma C01 como objetivo fijo. El número no indica que haya una cocción en marcha.'],
+ A1:['0 a 200','0 deja sin límite las repeticiones por salto hacia atrás. De 1 a 200 se carga ese número en el contador LC. Cada salto a un tramo anterior descuenta uno. Al agotarse, el programa se detiene. Una curva sin salto puede terminar normalmente con CYC en 0.'],
+ A2:['Códigos identificados · 0 a 16',
+  'Termopares: 0 K, 1 S, 2 R, 3 T, 4 E, 5 J, 6 B, 7 N, 8 WRe3–WRe25, 9 WRe5–WRe26, 10 F2 y 11 EA-2.',
+  'Entradas resistivas: 12 Cu50, 13 Pt100, 14 BA1, 15 BA2 y 16 de 30 a 350 Ω.',
+  'Una tabla amplía el rango hasta 29 sin identificar los códigos 17 a 29. Comprueba la referencia de la sonda y la revisión del CJD. Una selección incorrecta puede falsear la temperatura.'],
+ A3:['0 a 3 · El panel requiere 0',
+  'Con sonda de temperatura, 0 muestra grados enteros. Del 1 al 3 muestra décimas, con cambio a enteros por encima de 1000 °C. Con entrada lineal, el número indica cuántos decimales se muestran. Cambiarlo puede bloquear el control desde el panel.'],
+ A4:['−1999 a 9999','Extremo inferior de la escala. Por ejemplo, 0 fija el inicio en cero. Comprueba también dIH y el rango de la sonda. Este ajuste no sustituye una alarma.'],
+ A5:['−1999 a 9999','Extremo superior de la escala. Un valor de 1300 indica el extremo de visualización. La temperatura admisible del horno, de la sonda y de la pieza puede ser muy inferior.'],
+ A6:['0 a 20','0 ofrece el filtrado mínimo y 20 el máximo. Al subirlo, la medida oscila menos pero tarda más en reflejar un cambio real. No uses el filtro para ocultar saltos provocados por una conexión defectuosa.'],
+ A7:['−1999 a 9999','Corrección que se suma a la medida. Con dP en 0 y una lectura de 200 °C, +2 da 202 °C, 0 conserva 200 °C y −2 da 198 °C. Antes de corregir, contrasta la sonda con una referencia calibrada.'],
+ A9:['0 a 2','0 alterna encendido y apagado alrededor de C01. 1 regula mediante PID con objetivo fijo C01. 2 usa PID y sigue los objetivos de la curva. El panel exige el modo 2 para aplicar AL4 y run al equipo físico.'],
+ AA:['OUT1 · Códigos documentados 0 y 1','0 indica que no hay módulo. 1 corresponde a salida de conmutación por relé o mando para relé de estado sólido (SSR). El código no distingue esos dos tipos de hardware. Algunas tablas citan hasta 4488 sin explicar las demás combinaciones. Consulta la referencia del módulo.'],
+ AB:['1 a 2000 según tabla · Un decimal en el CJD','Separa los umbrales de encendido y apagado. Con calefacción, objetivo 300 °C y margen de 1,0 °C, se corta por encima de 301 y se reactiva por debajo de 299. Un margen mayor reduce las conmutaciones. Interviene en el autoajuste y en CtrL 0.'],
+ AC:['0,00 a 1,00','0 usa el PID convencional. Al aumentar SF se frena la acción integral, lo que puede reducir el exceso de temperatura y alargar la estabilización. Comprueba la escala decimal en el CJD.'],
+ AD:['0,0 a 100,0 %','En regulación normal fija el mínimo de salida. 0 permite bajar hasta cero. Un mínimo positivo puede mantener aporte de calor. Si la decena de CF vale 1, oPL actúa como límite superior por debajo de AL3.'],
+ AE:['0,0 a 100,0 %','Es el techo de la salida. 0 limita a cero y 100 permite todo el recorrido. Con potencia por zonas, este límite se usa por encima de AL3. Permitir el 100 % no obliga al regulador a entregar siempre esa potencia.'],
+ AF:['0,1 a 999,9 %','Anchura de la banda proporcional del PID. Una banda pequeña hace que el regulador reaccione con más intensidad al mismo error. Una banda grande suaviza la respuesta. Un cambio excesivo puede causar oscilaciones.'],
+ B0:['0 a 6000 s','0 desactiva la parte integral. De 1 a 6000, un tiempo más corto corrige más deprisa un error mantenido y puede aumentar el sobrepaso. Un tiempo mayor actúa más lentamente.'],
+ B1:['0 a 3600 s','0 desactiva la parte derivativa. De 1 a 3600, cuanto mayor sea el tiempo, más influye la rapidez con que cambia la medida. También puede aumentar la sensibilidad al ruido de la sonda.'],
+ B2:['1 a 120 s','Duración de un ciclo de la salida de potencia. A igual potencia media, un ciclo corto conmuta más veces y puede desgastar un relé mecánico. Un ciclo largo puede aumentar la oscilación térmica. Comprueba el tipo de salida instalado.'],
+ B3:['0 a 6','0 avisa cuando PV alcanza o supera AL1. 1 avisa cuando PV cae hasta AL1 o por debajo.',
+  '2 avisa desde SV + AL1 hacia arriba. 3 avisa desde SV − AL1 hacia abajo. 4 avisa al alcanzar o rebasar cualquiera de esos límites. 5 avisa dentro de la banda, incluidos los extremos.',
+  '6 avisa cuando la medida se sale de escala (HHHH o LLLL). Revisa también ALr, ALP y dF1 antes de interpretar una alarma.'],
+ B4:['−1999 a 9999','Con ALt 0 o 1 es un umbral absoluto. Con ALt 2 a 5 es un margen respecto a SV. Por ejemplo, si SV es 500 °C y AL1 vale 10, ALt 2 avisa desde 510 °C. ALt 6 vigila la salida de escala.'],
+ B6:['−1999 a 9999','Si la decena de CF es 1, este valor separa dos zonas de potencia. Por debajo de AL3 se limita con oPL y por encima con oPH. Con la decena en 0 esa división está desactivada. No lo interpretes como un corte de seguridad.'],
+ B8:['0 o 2','0 deshabilita la salida de alarma y 2 la habilita. Comprueba el relé instalado, su cableado y la función ALt. Una salida habilitada por sí sola no garantiza un corte de potencia.'],
+ B9:['0 a 2','0 permite avisar siempre que exista la condición. 1 suprime el primer aviso al encender hasta que se salga de la zona de alarma y se vuelva a entrar. 2 inhibe la alarma con HHHH o LLLL y puede ocultar un fallo de sonda.'],
+ BA:['1 a 2000','Margen para desactivar una alarma sin que oscile cerca del umbral. Con ALt 0, se activa al alcanzar AL1 y se borra al bajar de AL1 menos el diferencial. Con ALt 1 se borra al superar AL1 más el diferencial. Consulta en el CJD la escala del margen.'],
+ BC:['1 a 2000 según tabla · Función sin confirmar','El protocolo identifica este registro como diferencial de la tercera alarma, pero el manual de funcionamiento lo marca como reservado. No presupongas que modifica la alarma ni la limitación por zonas.'],
+ BF:['1 a 247','Es la dirección del CJD dentro del bus RS485. Cada equipo necesita una dirección distinta. El panel debe consultar esa misma dirección. Cambiar solo el CJD interrumpiría la comunicación.'],
+ C0:['0 a 4','0 desactiva la comunicación. Los códigos 1, 2, 3 y 4 seleccionan velocidades serie. La tabla disponible es ambigua sobre los bits por segundo de cada código. Verifica la correspondencia en tu revisión. El panel usa 9600 bit/s por defecto y ambos extremos deben coincidir.'],
+ C1:['Cuatro cifras · 0000 a 4111','Millares: 0 compensa automáticamente la unión fría del termopar. 1, 2, 3 y 4 suponen una referencia fija de 0, 20, 23 y 26 °C respectivamente.',
+  'Centenas: 0 mide los tramos en minutos y 1 en segundos. El panel de horno físico trabaja en minutos. Decenas: 0 usa límites normales y 1 divide la potencia según AL3. Unidades: 0 calefacción y 1 refrigeración. Cambiar esa última cifra invierte el sentido de regulación.'],
+ C3:['0 a 9999','1 permite editar parámetros. 2 permite editar el programa, el tramo y el contador de ciclos. 712 permite cambiar todos los ajustes. Los demás valores bloquean la edición salvo la del propio Loc. El panel admite 1 y 712 para aplicar cambios físicos.']
 };
 const runFields=[
  ['Millares · Inicio y preparación',['Sin inicio desde PV ni preparación','Inicio desde PV, sin preparación','Solo preparación','Inicio desde PV y preparación','Inicio desde PV y preparación solo en T1']],
@@ -1242,6 +1263,52 @@ function configurationHelp(key,code=key){
  return `<button type="button" class="button secondary curve-help-button" aria-label="Información sobre ${code}" aria-expanded="false" aria-controls="setting-${key}"><span class="help-icon" aria-hidden="true"></span></button>`;
 }
 function runCode(value){return String(value).padStart(4,'0');}
+function settingGuide(key,value){
+ const [range,...paragraphs]=settingHelp[key];
+ const scale=['AB','AC','AD','AE','AF','BA'].includes(key)
+  ?'<p class="guide-warning">El panel muestra el entero del registro. Comprueba los decimales en el programador antes de compararlo con la escala del manual.</p>':'';
+ const extra=key==='B7'?'<div id="al4-example"></div>':key==='C2'?'<div id="run-guide"></div>':'';
+ return `<div id="setting-${key}" class="setting-guide" hidden><b>${range}</b>
+  <p>Lectura del CJD · ${key==='C2'||key==='C1'?runCode(value):value}${['B7','C2'].includes(key)?'':' · Solo lectura'}</p>
+  ${key==='B7'?'<p>'+paragraphs.shift()+'</p>':''}${extra}${paragraphs.map(text=>'<p>'+text+'</p>').join('')}${scale}</div>`;
+}
+const runExplanations=[
+ 'El inicio desde PV busca el punto de la rampa equivalente a la temperatura medida. Puede empezar con minutos ya contados. Si encaja, puede evitar la espera rdY. T1 es el primer tramo.',
+ 'Permitir el autoajuste habilita su inicio desde el teclado. La opción de una vez pasa a 0 al completarlo. El autoajuste puede modificar los parámetros PID.',
+ 'Permitir el control manual habilita el ajuste directo de la salida desde el equipo. Seleccionar 1 por sí solo no activa el modo manual.',
+ 'Con 1 o 2, el horno puede volver a calentar sin que pulses Iniciar. Revisa esta cifra también al restaurar una copia.'
+];
+function runGuide(code){
+ const power=['Al volver la corriente, el CJD quedará parado.',
+  'Al volver la corriente, el CJD arrancará desde el primer tramo sin que pulses Iniciar.',
+  'Al volver la corriente, el CJD puede reanudar el programa sin que pulses Iniciar.'][code[3]];
+ return '<b>Selección · '+code+'</b><p class="guide-warning">'+power+'</p>'+runFields.map(([label,choices],i)=>
+  `<section><b>${label} · 0 a ${choices.length-1}</b><ul>${choices.map((text,n)=>
+    `<li${String(n)===code[i]?' class="guide-selected" aria-current="true"':''}>${n} · ${text}</li>`
+  ).join('')}</ul><p>${runExplanations[i]}</p></section>`).join('');
+}
+function al4Example(margin,first){
+ if(first==='0'||first==='1')return 'Con los millares en '+first+', la preparación está desactivada. Cambiar AL4 no activa rdY.';
+ const scope=first==='4'?'La preparación solo se usa en el primer tramo. ':'';
+ if(margin===0)return scope+'Un margen de 0 no deja tolerancia. No des por hecho que desactiva la espera.';
+ const example=margin<10?'La diferencia supera el margen y el reloj puede esperar.':
+  margin===10?'La diferencia coincide con el margen. Verifica cómo resuelve la igualdad tu revisión.':
+  'La diferencia es menor que el margen y no exigiría esperar por rdY.';
+ return scope+'Si durante la preparación el objetivo es 500 °C y la medida es 490 °C, la diferencia es de 10 °C. Has elegido un margen de '+margin+' °C. '+example;
+}
+function updateSettingGuides(draft){
+ const run=$('run-guide'),example=$('al4-example');
+ if(!run||!example)return;
+ const code=runFields.map((_,i)=>$('run-digit-'+i).value).join('');
+ if(!$('setting-C2').hidden&&run.dataset.code!==code){
+  run.dataset.code=code;
+  run.innerHTML=/^\d{4}$/.test(code)?runGuide(code):'Selecciona las cuatro cifras para ver su significado.';
+ }
+ if(!$('setting-B7').hidden){
+  const text=draft?al4Example(draft.al4,code[0]):'Revisa el margen y los cuatro dígitos de run.';
+  if(example.textContent!==text)example.textContent=text;
+ }
+}
 function configurationDraft(){
  const raw=$('setting-al4').value;
  const run=runFields.map((_,i)=>$('run-digit-'+i).value).join('');
@@ -1253,6 +1320,7 @@ function updateConfigurationControls(){
  const reg=configuration.registers;
  let draft;
  try{draft=configurationDraft();}catch{}
+ updateSettingGuides(draft);
  const changed=draft&&(draft.run!==reg.C2||draft.al4!==reg.B7);
  const locked=configuration.mode==='physical'&&(![1,712].includes(reg.C3)||reg.A9!==2);
  const blocked=locked||!state.update_idle||!state.online||state.server_unavailable;
@@ -1292,13 +1360,13 @@ function renderConfiguration(result){
  const run=runFields.map(([label,choices],i)=>`<label>${label}<select id="run-digit-${i}">${choices.map((choice,j)=>`<option value="${j}">${j} · ${choice}</option>`).join('')}</select></label>`).join('');
  const rows=configurationGroups.map(([title,fields])=>{
   const items=fields.filter(([k])=>!['B7','C2'].includes(k)&&Number.isInteger(reg[k])).map(([k,code,label])=>
-   `<div><dt><strong>${code}</strong>${label}${configurationHelp(k,code)}</dt><dd>${reg[k]}</dd></div><div class="helper" id="setting-${k}" hidden>${settingHelp[k]}</div>`).join('');
+   `<div><dt><strong>${code}</strong>${label}${configurationHelp(k,code)}</dt><dd>${reg[k]}</dd></div>${settingGuide(k,reg[k])}`).join('');
   return items?`<details class="card"><summary>${title}</summary><dl>${items}</dl></details>`:'';
  });
  values.innerHTML=`<article class="card" id="configuration-editor">
- <h2>AL4 · Preparación ${configurationHelp('B7','AL4')}</h2><p class="helper" hidden id="setting-B7">${settingHelp.B7}</p>
+ <h2>AL4 · Preparación ${configurationHelp('B7','AL4')}</h2>${settingGuide('B7',reg.B7)}
  <label>Margen en °C · Actual ${reg.B7}<input id="setting-al4" type="number" min="0" max="9999" step="1" inputmode="numeric"></label>
- <h2>run · Actual ${runCode(reg.C2)} ${configurationHelp('C2','run')}</h2><p class="helper" hidden id="setting-C2">${settingHelp.C2}</p>
+ <h2>run · Actual ${runCode(reg.C2)} ${configurationHelp('C2','run')}</h2>${settingGuide('C2',reg.C2)}
  ${run}<p>Valor resultante <strong id="run-result"></strong></p><p id="power-warning"></p>
  <div class="setting-actions"><button id="configuration-reset" class="button secondary">Deshacer edición</button>
  <button class="button accent" id="configuration-apply">Revisar cambios</button></div>
@@ -1319,7 +1387,7 @@ $('configuration-values').onclick=safe(async event=>{
  const button=event.target.closest('button');
  if(!button||configurationBusy||!configuration)return;
  const help=button.getAttribute('aria-controls');
- if(help){$(help).hidden=!$(help).hidden;button.setAttribute('aria-expanded',String(!$(help).hidden));return;}
+ if(help){$(help).hidden=!$(help).hidden;button.setAttribute('aria-expanded',String(!$(help).hidden));updateConfigurationControls();return;}
  const current=configuration,request=configurationRequest;
  const key=button.dataset.preset;
  if(key!==undefined||button.id==='configuration-reset'){
