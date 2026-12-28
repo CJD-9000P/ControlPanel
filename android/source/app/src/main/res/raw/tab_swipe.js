@@ -1,6 +1,30 @@
 (() => {
     const minimumDistance = 48;
-    const edgeInset = 24;
+    const edgeInset = 32;
+    const openOvens = () => location.assign('/__cjd_android_ovens');
+    const names = [];
+    for (const host of document.querySelectorAll('.oven-last-reading, #page-curves, #page-history, #page-configuration')) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        Object.assign(button.style, {
+            flex: '0 0 100%', width: '100%', minWidth: '0', minHeight: '0', height: 'auto',
+            border: 'none', background: 'transparent', color: '#29bc6c', fontSize: '11px',
+            textTransform: 'uppercase', fontWeight: '700', letterSpacing: '1px',
+            padding: '3px 0', lineHeight: '1.3', overflowWrap: 'anywhere', whiteSpace: 'normal',
+            textAlign: host.matches('.oven-last-reading') ? 'center' : 'left'
+        });
+        button.hidden = true;
+        button.addEventListener('click', openOvens);
+        host.prepend(button);
+        names.push(button);
+    }
+    window.cjdSetOvenName = name => {
+        for (const button of names) {
+            button.textContent = name;
+            button.setAttribute('aria-label', name + '. Abrir Mis hornos');
+            button.hidden = !name;
+        }
+    };
     let tracking;
 
     // Leave vertical scrolling and pinch zoom to the WebView, and detect horizontal gestures here.
@@ -24,7 +48,8 @@
         if (table && table.scrollWidth > table.clientWidth) return;
 
         const {clientX: startX, clientY: startY} = event.touches[0];
-        if (startX <= edgeInset || startX >= window.innerWidth - edgeInset) return;
+        const fromEdge = startX <= edgeInset;
+        if (startX >= window.innerWidth - edgeInset) return;
 
         const gesture = new AbortController();
         const {signal} = gesture;
@@ -43,6 +68,12 @@
 
             const tabs = Array.from(document.querySelectorAll('.topbar nav [data-page]'));
             const current = tabs.findIndex(tab => tab.classList.contains('active'));
+            if (horizontal > 0 && (fromEdge || current === 0)) {
+                if (event.cancelable) event.preventDefault();
+                openOvens();
+                return;
+            }
+            if (fromEdge) return;
             const next = tabs[current + (horizontal < 0 ? 1 : -1)];
             if (current < 0 || !next) return;
             if (event.cancelable) event.preventDefault();

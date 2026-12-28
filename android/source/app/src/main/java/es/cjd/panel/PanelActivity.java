@@ -89,7 +89,7 @@ public final class PanelActivity extends Activity {
     private PanelSettings settings;
     private LinearLayout layout;
     private String androidSession = UUID.randomUUID().toString().replace("-", "");
-    private Button ovenSelector;
+    private OvenDrawer ovenDrawer;
     private View fullscreenView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private int previousSystemUi;
@@ -141,9 +141,11 @@ public final class PanelActivity extends Activity {
         bar.setPadding(dp(4), 0, dp(4), 0);
         ImageView brand = new ImageView(this);
         brand.setImageResource(R.drawable.cjd_wordmark);
-        brand.setContentDescription("CJD Control Panel");
+        brand.setContentDescription("CJD Control Panel · Abrir Mis hornos");
+        brand.setOnClickListener(v -> chooseOven());
+        brand.setPadding(0, dp(10), 0, dp(10));
         brand.setScaleType(ImageView.ScaleType.FIT_START);
-        LinearLayout.LayoutParams brandSize = new LinearLayout.LayoutParams(0, dp(28), 1);
+        LinearLayout.LayoutParams brandSize = new LinearLayout.LayoutParams(0, dp(48), 1);
         brandSize.setMargins(dp(6), 0, dp(4), 0);
         bar.addView(brand, brandSize);
         modbusIndicator = icon(R.drawable.ic_modbus_on, "Modbus sin confirmar",
@@ -157,13 +159,6 @@ public final class PanelActivity extends Activity {
         bar.addView(icon(R.drawable.ic_more, "Menú del panel", this::showMenu),
                 new LinearLayout.LayoutParams(dp(48), dp(48)));
         layout.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
-        ovenSelector = new Button(this);
-        ovenSelector.setTextColor(0xff29bc6c);
-        ovenSelector.setSingleLine(true);
-        ovenSelector.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        ovenSelector.setOnClickListener(view -> chooseOven());
-        layout.addView(ovenSelector, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
-        updateOvenLabel();
         panelContent = new FrameLayout(this);
         panelMessage = new TextView(this);
         panelMessage.setGravity(Gravity.CENTER);
@@ -228,27 +223,24 @@ public final class PanelActivity extends Activity {
         super.onNewIntent(intent);
         PanelSettings profile = notificationProfile(intent);
         if (profile == null) return;
+        if (ovenDrawer != null) ovenDrawer.dismiss();
         String route = knownTab(intent.getStringExtra(EXTRA_ROUTE));
         intent.removeExtra(EXTRA_ROUTE);
         switchOven(profile, route);
     }
 
     private void updateOvenLabel() {
-        ovenSelector.setText(settings.configured() ? settings.name() + " ▾" : "Configurar horno ▾");
-        ovenSelector.setContentDescription("Seleccionar horno. " + settings.name());
+        if (page != null && panelRendered) {
+            page.evaluateJavascript("window.cjdSetOvenName?.(" + JSONObject.quote(settings.name()) + ")", null);
+        }
     }
 
     private void chooseOven() {
-        java.util.List<PanelSettings> profiles = PanelSettings.profiles(this);
-        if (profiles.isEmpty()) { editSettings(); return; }
-        java.util.List<String> labels = new java.util.ArrayList<>();
-        for (PanelSettings profile : profiles) labels.add(profile.name());
-        if (profiles.size() < PanelSettings.MAX_PROFILES) labels.add("Añadir horno");
-        new AlertDialog.Builder(this).setTitle("Hornos")
-                .setItems(labels.toArray(new String[0]), (dialog, index) -> {
-                    if (index == profiles.size()) editSettings(PanelSettings.newProfile(this));
-                    else switchOven(profiles.get(index), null);
-                }).setNegativeButton("Cancelar", null).show();
+        if (isFinishing() || isDestroyed() || fullscreenView != null || ovenDrawer != null) return;
+        if (!settings.configured()) { editSettings(); return; }
+        ovenDrawer = new OvenDrawer(this, settings, profile -> switchOven(profile, null), this::editSettings);
+        ovenDrawer.setOnDismissListener(dialog -> { if (ovenDrawer == dialog) ovenDrawer = null; });
+        ovenDrawer.show();
     }
 
     private void switchOven(PanelSettings profile, String route) {
@@ -310,13 +302,14 @@ public final class PanelActivity extends Activity {
     }
 
     private void showMenu() {
-        String[] items = {"Ajustes", "Ayuda", "Buscar actualización de Android", "Actualizar panel web", "Historial local", "Acerca de"};
+        String[] items = {"Ajustes", "Ayuda", "Buscar actualización de Android", "Actualizar panel web", "Historial local", "Mis hornos", "Acerca de"};
         new AlertDialog.Builder(this).setItems(items, (dialog, selected) -> {
             if (selected == 0) editSettings();
             else if (selected == 1) showHelp();
             else if (selected == 2) checkForUpdate();
             else if (selected == 3) updateWebPanel();
             else if (selected == 4) OfflineView.show(this, settings);
+            else if (selected == 5) chooseOven();
             else showUseNotice(false);
         }).show();
     }
@@ -337,7 +330,7 @@ public final class PanelActivity extends Activity {
                 + "Un posible corte eléctrico combina pérdida de alimentación del servidor y de Modbus. "
                 + "Si el móvil no llega al servidor no puede comprobar la causa.<br><br>"
                 + "<b>Hornos y avisos</b><br>"
-                + "Pulsa el nombre del horno para cambiar de perfil o añadir otro. "
+                + "Pulsa el logotipo o el nombre del horno, o desliza desde el borde izquierdo para ver Mis hornos. Allí puedes consultar las lecturas, cambiar de horno o gestionar perfiles. "
                 + "Cada perfil guarda su propia dirección, contraseña y avisos. "
                 + "Permite las notificaciones en Android para recibir los avisos de una cocción activa.<br><br>"
                 + "<b>Pestañas y actualizaciones</b><br>"
@@ -556,6 +549,7 @@ public final class PanelActivity extends Activity {
     }
 
     private void refreshIndicators() {
+        if (ovenDrawer != null) ovenDrawer.refresh();
         MonitorService.Connections current = MonitorService.connections(settings);
         boolean lost = current.panel == MonitorService.Link.LOST;
         if (page != null && panelGrace.showRetryScreen(panelRendered, lost, SystemClock.elapsedRealtime())) {
@@ -772,6 +766,7 @@ public final class PanelActivity extends Activity {
     }
 
     private void showPanelContent() {
+        updateOvenLabel();
         panelGrace.reset();
         panelUnavailable = false;
         panelHandler.removeCallbacks(retryPanel);
@@ -977,6 +972,10 @@ public final class PanelActivity extends Activity {
                 Uri url = request.getUrl();
                 if (!sameOrigin(Uri.parse(root), url)) return true;
                 if (request.isForMainFrame() && "GET".equals(request.getMethod())) {
+                    if ("/__cjd_android_ovens".equals(url.getPath())) {
+                        if (view == page) chooseOven();
+                        return true;
+                    }
                     String filename = exportFilename(url.getPath());
                     if (filename != null) {
                         String dated = url.getFragment();
@@ -1213,6 +1212,7 @@ public final class PanelActivity extends Activity {
     private void editSettings() { editSettings(settings); }
 
     private void editSettings(PanelSettings profile) {
+        boolean existingProfile = profile.configured();
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         int padding = Math.round(20 * getResources().getDisplayMetrics().density);
@@ -1307,7 +1307,7 @@ public final class PanelActivity extends Activity {
                         androidSession = UUID.randomUUID().toString().replace("-", "");
                         loadPanel();
                     }
-                } else {
+                } else if (!existingProfile) {
                     switchOven(profile, null);
                 }
                 if (!MonitorService.running) enableMonitoring();
@@ -1394,6 +1394,7 @@ public final class PanelActivity extends Activity {
     }
 
     @Override public void onDestroy() {
+        if (ovenDrawer != null) ovenDrawer.dismiss();
         hideFullscreen(true);
         panelHandler.removeCallbacks(retryPanel);
         panelHandler.removeCallbacks(finishSwitch);

@@ -11,6 +11,12 @@ La app enlaza con el servidor Python del CJD‑9000P. En Ajustes, introduce la I
 
 En **⋮ → Historial local** se guardan por perfil hasta 150 entradas y 2880 puntos de la última cocción observada. La vigilancia guarda PV y SV aproximadamente cada 30 segundos y al cambiar de tramo o de estado. Los huecos en la gráfica corresponden a periodos sin datos. El registro empieza a partir de la instalación de esta versión. Cambiar de servidor o borrar el perfil elimina su historial local.
 
+### Mis hornos
+
+Pulsa el logotipo CJD, el nombre verde del horno o **⋮ → Mis hornos**. También puedes deslizar hacia la derecha desde el borde izquierdo o desde el centro de **Mis curvas**. Toca una tarjeta para cambiar de horno. Para cerrar el menú sin cambiar, desliza hacia la izquierda, pulsa Atrás o toca fuera del menú.
+
+La marca verde identifica el horno seleccionado. Cada tarjeta indica la conexión al servidor, Modbus (o el símbolo azul del simulador), el estado, la temperatura real (PV) y la consigna (SV). Las tarjetas reutilizan las lecturas de la vigilancia. Si falta la confirmación o pasan más de 15 segundos sin datos, las temperaturas se muestran con guiones. Usa **Añadir horno** o **Gestionar hornos** para configurar los perfiles y sus direcciones.
+
 Al cambiar de horno, la vista anterior queda atenuada y sin controles activos hasta que se dibuja el nuevo panel. Si pasan dos segundos, se muestran los datos locales del horno elegido mientras se conecta.
 
 Al abrir sin conexión se muestran los datos guardados, con su fecha, y se reintenta automáticamente. Si se corta la conexión con el panel ya cargado se conserva la vista actual. No se envían órdenes desde la vista local.

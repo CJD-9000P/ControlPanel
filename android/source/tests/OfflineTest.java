@@ -11,6 +11,22 @@ public final class OfflineTest {
         JSONObject state = new JSONObject().put("mode","physical").put("online",true).put("state",1)
                 .put("active_firing","a").put("step",10).put("memory",1).put("minutes",15)
                 .put("pv",550).put("sv",555).put("server_power", power);
+        JSONObject snapshot = new JSONObject(state.toString());
+        OvenReading running = new OvenReading(snapshot, 1000);
+        assert !running.simulated && running.state.equals("Funcionando");
+        assert running.pv.equals("550 °C") && running.sv.equals("555 °C");
+        assert !running.stale(16000) && running.stale(16001);
+        OvenReading paused = new OvenReading(snapshot.put("mode","simulator").put("state",2), 0);
+        assert paused.simulated && paused.state.equals("En pausa");
+        assert new OvenReading(snapshot.put("state",0),0).state.equals("Parado");
+        JSONObject schedule = new JSONObject();
+        assert new OvenReading(snapshot.put("scheduled_start",schedule),0).state.equals("Inicio programado");
+        schedule.put("needs_confirmation",true);
+        assert new OvenReading(snapshot,0).state.equals("Por confirmar");
+        assert new OvenReading(snapshot.put("finish_pending",true),0).state.equals("Finalizado");
+        OvenReading offline = new OvenReading(snapshot.put("online",false).put("mode","physical"),0);
+        assert offline.state.equals("Sin Modbus") && offline.pv.equals("—") && offline.sv.equals("—");
+        assert new OvenReading(new JSONObject().put("online",true),0).sv.equals("—");
         log.sample(state, "550 °C", 100000);
         List<Integer> ids = new ArrayList<>();
         PowerAlerts.Sink sink = (id,title,body) -> { ids.add(id); log.event(title,body); };

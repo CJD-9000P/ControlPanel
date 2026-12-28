@@ -35,16 +35,18 @@ public final class MonitorService extends Service {
         final Link panel, modbus;
         final String detail;
         final boolean simulated;
+        final OvenReading reading;
 
         Connections(Link panel, Link modbus, String detail) {
-            this(panel, modbus, detail, false);
+            this(panel, modbus, detail, null);
         }
 
-        Connections(Link panel, Link modbus, String detail, boolean simulated) {
+        Connections(Link panel, Link modbus, String detail, OvenReading reading) {
             this.panel = panel;
             this.modbus = modbus;
             this.detail = detail;
-            this.simulated = simulated;
+            this.reading = reading;
+            this.simulated = reading != null && reading.simulated;
         }
     }
 
@@ -221,6 +223,7 @@ public final class MonitorService extends Service {
                     power = new PowerAlerts(history);
                     latestReading = null;
                     latestPV = null;
+                    connections = UNCONFIRMED;
                     lastUrl = url;
                     lastPassword = password;
                     nextReadingSave = 0;
@@ -229,7 +232,6 @@ public final class MonitorService extends Service {
                     hasReference = false;
                     previousReading = null;
                     pendingStart = "";
-                    connections = UNCONFIRMED;
                 }
                 connection = PanelHttp.open(url + "api/state?view=monitor");
                 PanelHttp.authenticate(connection, password);
@@ -341,7 +343,7 @@ public final class MonitorService extends Service {
             });
             connections = new Connections(Link.CONFIRMED,
                     online ? Link.CONFIRMED : "connecting".equals(link) ? Link.UNKNOWN : Link.LOST,
-                    "Panel accesible", simulated);
+                    "Panel accesible", new OvenReading(state, SystemClock.elapsedRealtime()));
             boolean active = !FiringObservation.active(state).isEmpty() && (state.optInt("state") == 1 || state.optInt("state") == 2);
             boolean notify = hasReference && active;
             hasReference = true;
