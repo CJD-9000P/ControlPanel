@@ -36,6 +36,7 @@ class MemoryProgrammer:
         self.writes = []
         self.on_memory_read = None
         self.registers = {
+            **dict.fromkeys(range(0xA0, 0xC4), 0),
             0xA0: 1, 0xA1: 0, 0xA3: 0,
             0xC9: 1, 0xCA: 0, 0xCB: 0, 0xCC: 0, 0xCD: 25, 0xCE: 25,
         }

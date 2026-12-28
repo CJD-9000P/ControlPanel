@@ -664,7 +664,15 @@ footer > a {
  .firing-chart-toolbar .button {padding-inline:6px;font-size:11px}
 }
 
-#configuration-link {display:flex;justify-content:center;margin:10px auto 0;width:fit-content}
+#configuration-link {display:grid;place-items:center;flex:0 0 40px;min-width:40px;padding:4px}
+#configuration-values [data-setting-note] {display:block;color:#ffbd66;font-size:13px;font-weight:500;line-height:1.4;margin-top:6px}
+#configuration-editor h2 {margin-top:16px}
+#recorded-settings small {display:block;color:var(--muted);font-weight:400;white-space:normal}
+#recorded-settings table {width:100%;min-width:0;table-layout:auto}
+#recorded-settings :is(td,th) {padding:9px 8px;white-space:normal}
+#recorded-settings th:first-child {position:sticky;left:0;background:var(--surface);width:40%;min-width:108px}
+.comparing #recorded-settings th:not(:first-child) {min-width:155px}
+#recorded-settings td {font-variant-numeric:tabular-nums}
 #page-configuration {max-width:980px;margin:auto}
 #configuration-title {font-size:clamp(20px,4vw,28px);margin:14px 0 6px}
 #configuration-values {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;align-items:start;margin-top:16px}

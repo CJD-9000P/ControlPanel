@@ -32,13 +32,13 @@ from .oven_directory import (DIRECTORY_PATH, MAX_DIRECTORY_BYTES, DirectoryConfl
                             OvenDirectory)
 from .model import integer, utcnow
 from .modbus import CommunicationError
-from .store import MAX_PHOTO_BYTES, ProfileNameConflict
+from .store import MAX_PHOTO_BYTES, ProfileNameConflict, validate_capture
 
 STATIC = Path(__file__).parent / "static"
 MAX_BODY = 32 * 1024 * 1024
 MAX_BACKUP_BODY = 512 * 1024 * 1024
 CSV_FIELDS = ["timestamp", "pv", "sv", "state", "step", "minutes", "memory"]
-CSV_FIRING_METADATA = ["cjd_program", "cjd_segment_times"]
+CSV_FIRING_METADATA = ["cjd_program", "cjd_segment_times", "cjd_configuration"]
 CSV_PROFILE_FIELDS = ["name", "notes", "segment", "temperature", "minutes"]
 LEGACY_FIRING_FIELDS = {"fecha", "hora", "PV", "SV", "segmento", "estado", "tiempo_CJD"}
 
@@ -647,15 +647,16 @@ class Application:
     def export_firing_csv(self, ident):
         file = tempfile.TemporaryFile("w+b")
         try:
-            with self.store.firing_csv_rows(ident) as (program, times, rows), io.TextIOWrapper(
+            with self.store.firing_csv_rows(ident) as (program, times, capture, rows), io.TextIOWrapper(
                     os.fdopen(os.dup(file.fileno()), "wb"), encoding="utf-8-sig", newline="") as out:
                 writer = csv.writer(out)
                 writer.writerow(CSV_FIELDS + CSV_FIRING_METADATA)
                 first = next(rows, None)
                 if first is not None:
                     writer.writerow([*first, json.dumps(program, separators=(",", ":")) if program else "",
-                                     json.dumps(times, separators=(",", ":"))])
-                    writer.writerows([*row, "", ""] for row in rows)
+                                     json.dumps(times, separators=(",", ":")),
+                                     json.dumps(capture, separators=(",", ":")) if capture else ""])
+                    writer.writerows([*row, "", "", ""] for row in rows)
             file.seek(0)
             return self.download(file, f"coccion-{ident}.csv", "text/csv; charset=utf-8")
         except BaseException:
@@ -672,8 +673,13 @@ class Application:
                 raise ValueError("CSV no compatible. Usa un histórico del comunicador CJD o un CSV exportado por el panel.")
         rows = []
         program = []
+        capture = None
         previous = None
         for r in reader:
+            if not legacy and r.get("cjd_configuration"):
+                if capture is not None:
+                    raise ValueError("El CSV contiene más de una configuración.")
+                capture = validate_capture(r["cjd_configuration"])
             if not legacy and r.get("cjd_program"):
                 if program:
                     raise ValueError("El CSV contiene más de un programa guardado.")
@@ -703,6 +709,8 @@ class Application:
         with self.store.lock, self.store.db:
             self.store.db.execute("INSERT INTO firings(id,name,started_at,ended_at,status,memory,snapshot,origin) VALUES(?,?,?,?,?,?,?,?)",
                 (ident, "Cocción importada", rows[0][0], rows[-1][0], "imported", rows[0][-1], json.dumps(program), "import"))
+            if capture:
+                self.store.db.execute('INSERT INTO firing_configurations VALUES (?,?)', (ident, json.dumps(capture)))
             self.store.db.executemany("INSERT INTO readings(firing_id,timestamp,pv,sv,state,step,minutes,memory) VALUES(?,?,?,?,?,?,?,?)",
                                      [(ident,*r) for r in rows])
             self.store.db.execute("INSERT INTO events(firing_id,timestamp,kind,origin,message) VALUES(?,?,?,?,?)",

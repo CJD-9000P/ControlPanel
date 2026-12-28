@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.122
+
+- Captura única de la configuración al detectar cada nueva cocción. Disponible en el detalle, las comparativas, la copia SQLite y el CSV.
+- Acceso al programador desde el engranaje de la cabecera. RUN y AL4 comparten un desplegable con avisos según los valores editados. Otros avisos explican dependencias de CtrL y CF.
+
 ## 0.7.121
 
 - En Android, Atrás vuelve del editor a Mis curvas y pide confirmación si se perderían cambios.

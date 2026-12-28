@@ -2,9 +2,9 @@
 
 | Archivo | Qué conserva | Para qué sirve |
 |---|---|---|
-| Copia SQLite del panel | Biblioteca, cocciones, lecturas, fotos, eventos, memorias del simulador y registros de memorias. | Restaurar los datos completos de un panel. |
+| Copia SQLite del panel | Biblioteca, cocciones, lecturas, configuraciones registradas por cocción, fotos, eventos, memorias del simulador y registros de memorias. | Restaurar los datos completos de un panel. |
 | CSV de curva | Una curva y sus puntos. | Pasar una curva a otra biblioteca. |
-| CSV de cocción | Las lecturas de una cocción, su programa si se guardó y un resumen de tiempos si está disponible. | Compartir o recuperar una sola cocción. |
+| CSV de cocción | Las lecturas de una cocción, su programa, la configuración registrada y el resumen de tiempos cuando estén disponibles. | Compartir o recuperar una sola cocción. |
 | Configuración privada | Ajustes del servicio, conexión USB y MQTT, contraseña web y catálogo. | Reconstruir el entorno donde se ejecutaba el panel. |
 
 La importación desde el panel omite los inicios programados. La recuperación de horarios se aplica al reiniciar con la propia base de datos y exige confirmación.

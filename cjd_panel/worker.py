@@ -469,6 +469,7 @@ class Worker:
                 raise CommunicationError('Estado o memoria cambiaron durante la sincronización; esperando nueva lectura.')
             s.update(timestamp=utcnow(), pv=latest[4], sv=latest[5], step=latest[0],
                      state=latest[1], minutes=latest[3])
+        capture_id = None
         if not self.state.get("online"):
             # A complete read after the deadline cannot establish availability at the scheduled time.
             self._cancel_due_start_without_communication()
@@ -501,6 +502,7 @@ class Worker:
                 self.completed_firing = None
                 self.completed_firing_id = None
                 self.active = self.store.start(name or f"Memoria {memory}", memory, memories[memory], origin, mode=self.mode)
+                capture_id = self.active
                 self.active_program = copy.deepcopy(memories[memory])
                 self.store.event("started", origin, "Cocción observada y registrada.", self.active)
             now = time.monotonic()
@@ -557,6 +559,17 @@ class Worker:
             self.last_sample_time = time.time()
             self.offline_reported = False
             self.recent.append(s)
+        # Once per observed firing, after recording its first sample and outside the state lock.
+        if capture_id:
+            try:
+                registers = self._configuration_block()
+                if registers.get('A0') != memory:
+                    raise CommunicationError('La memoria cambió durante la captura.')
+            except CommunicationError:
+                self.store.event('configuration_missing', 'system',
+                                 'No se pudo leer la configuración al detectar la cocción.', capture_id)
+            else:
+                self.store.capture_configuration(capture_id, registers)
         return s
 
     def _cancel_start(self, reason):

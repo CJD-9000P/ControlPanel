@@ -1225,6 +1225,7 @@ const configurationGroups=[
   ['BF','Addr','Dirección Modbus'],['C0','bAud','Código de velocidad'],['C1','CF','Funciones del sistema'],['C3','Loc','Bloqueo del teclado']]]
 ];
 let configurationReturn='control',configurationRequest=0;
+$('configuration-link').onclick=safe(()=>navigate('configuration'));
 $('configuration-back').onclick=safe(()=>navigate(configurationReturn));
 // Display ranges from the CJD-9000P function table (4.2.5), not raw RTU scaling.
 const settingHelp={
@@ -1361,12 +1362,39 @@ function configurationDraft(){
  const changes=Object.keys(settings).filter(k=>settings[k]!==r[k]);
  return {settings,changes,al4:settings.B7,run:settings.C2};
 }
+function settingDependencies(){
+ const field=k=>$('config-'+k)?.value;
+ const mode=field('A9'),cf=field('C1'),first=$('run-digit-0').value;
+ const code=runFields.map((_,i)=>$('run-digit-'+i).value).join('');
+ const notes={};
+ if(first==='0'||first==='1')notes.B7='Con RUN '+code+' la preparación está desactivada. AL4 no influye en la cocción.';
+ else if(mode==='0'||mode==='1')notes.B7='AL4 solo interviene en control por curva (CtrL 2).';
+ else if(first==='4')notes.B7='Con este RUN, AL4 solo interviene en el primer tramo.';
+ if(mode==='0'||mode==='1')notes.A1='Los ciclos de la curva solo se usan con CtrL 2.';
+ if(mode==='0')for(const k of ['AF','B0','B1'])notes[k]='Con CtrL 0 (todo o nada) no se utiliza la regulación PID.';
+ if(mode==='1'||mode==='2')notes.AB='Con PID, dFct solo interviene durante el autoajuste.';
+ if(/^\d{1,4}$/.test(cf)){
+  const zones=runCode(cf)[2];
+  if(zones==='0')notes.B6='La decena de CF es 0. AL3 no divide la potencia en zonas.';
+  if(zones==='1'){
+   notes.AD='Con la decena de CF en 1, oPL limita la potencia máxima por debajo de AL3.';
+   notes.AE='Con la decena de CF en 1, oPH limita la potencia máxima por encima de AL3.';
+  }
+ }
+ for(const node of document.querySelectorAll('[data-setting-note]')){
+  const text=notes[node.dataset.settingNote]||'';
+  if(node.textContent!==text)node.textContent=text;
+  node.hidden=!text;
+ }
+ return notes;
+}
 function updateConfigurationControls(){
  if(!configuration||page!=='configuration')return;
  const reg=configuration.registers;
  let draft,error='';
  try{draft=configurationDraft();}catch(e){error=e.message;}
  updateSettingGuides(draft);
+ settingDependencies();
  const changed=draft?.changes.length;
  if(changed>1&&draft.changes.some(k=>['C3','C1','A9','A2','AA'].includes(k)))
   error='Envía Sn, CtrL, oPt, CF y Loc de uno en uno, sin otros cambios.';
@@ -1413,15 +1441,16 @@ function renderConfiguration(result){
  const run=runFields.map(([label,choices],i)=>`<label>${label}<select id="run-digit-${i}">${choices.map((choice,j)=>`<option value="${j}">${j} · ${choice}</option>`).join('')}</select></label>`).join('');
  const rows=configurationGroups.map(([title,fields])=>{
   const items=fields.filter(([k])=>!['B7','C2'].includes(k)&&Number.isInteger(reg[k])).map(([k,code,label])=>
-   `<div><dt><strong>${code}</strong>${label}${configurationHelp(k,code)}</dt><dd>${settingInput(k,reg[k])}</dd></div>${settingGuide(k,reg[k])}`).join('');
+   `<div><dt><strong>${code}</strong>${label}${configurationHelp(k,code)}</dt><dd>${settingInput(k,reg[k])}<span data-setting-note="${k}" hidden></span></dd></div>${settingGuide(k,reg[k])}`).join('');
   return items?`<details class="card"><summary>${title}</summary><dl>${items}</dl></details>`:'';
  });
- values.innerHTML=`<article class="card" id="configuration-editor">
+ values.innerHTML=`<details class="card" id="configuration-editor"><summary>RUN y AL4 · Inicio y preparación</summary>
+ <h2>RUN · Actual ${runCode(reg.C2)} ${configurationHelp('C2','run')}</h2>${settingGuide('C2',reg.C2)}
+ ${run}<p>Valor resultante <strong id="run-result"></strong></p><p id="power-warning"></p>
  <h2>AL4 · Preparación ${configurationHelp('B7','AL4')}</h2>${settingGuide('B7',reg.B7)}
  <label>Margen en °C · Actual ${reg.B7}<input id="setting-al4" type="number" min="0" max="9999" step="1" inputmode="numeric"></label>
- <h2>run · Actual ${runCode(reg.C2)} ${configurationHelp('C2','run')}</h2>${settingGuide('C2',reg.C2)}
- ${run}<p>Valor resultante <strong id="run-result"></strong></p><p id="power-warning"></p>
- </article>${rows.join('')}<article class="card">
+ <p data-setting-note="B7" role="status" hidden></p>
+ </details>${rows.join('')}<article class="card">
  <p class="helper">Revisa la escala del registro, el sensor y las salidas. Un valor admitido por el CJD puede ser inadecuado para tu horno. Envía Sn, CtrL, oPt, CF y Loc por separado.</p>
  <div class="setting-actions"><button id="configuration-reset" class="button secondary">Deshacer edición</button>
  <button class="button accent" id="configuration-apply">Revisar y enviar</button></div>
@@ -1447,6 +1476,7 @@ $('configuration-values').onclick=safe(async event=>{
  const key=button.dataset.preset;
  if(key!==undefined||button.id==='configuration-reset'){
   setConfigurationDraft(key===undefined?current.registers:current.presets[key].registers);
+  $('configuration-editor').open=true;
   $('configuration-editor').scrollIntoView({block:'start'});
   if(key!==undefined)toast('Valores cargados para revisar. El programador sigue sin cambios.');
   return;
@@ -1456,11 +1486,13 @@ $('configuration-values').onclick=safe(async event=>{
  if(button.id==='configuration-apply'){
   const draft=configurationDraft(),r=current.registers;
   Object.assign(body,{settings:draft.settings,operation:'apply_configuration',confirmed:true});
+  const notes=settingDependencies();
   question=[state.oven?.name||'CJD-9000P',...draft.changes.map(k=>{
     const format=v=>current.digits[k]?runCode(v):v;
     return current.limits[k][0]+' · '+format(r[k])+' → '+format(draft.settings[k]);
    }),
    ...runFields.map(([label,options],i)=>runCode(r.C2)[i]===runCode(draft.run)[i]?'':label+' · '+options[runCode(draft.run)[i]]),
+   ...new Set(draft.changes.map(k=>notes[k])),
    current.mode==='physical'?$('power-warning').textContent:'Solo en el simulador.',
    'Se hará una copia previa. Si falla una escritura, algún cambio podría quedar aplicado.'].filter(Boolean).join('\n');
  }else if(button.dataset.removePreset!==undefined){
@@ -1516,7 +1548,7 @@ async function navigate(next){
  if(next==='configuration')configurationReturn=page;
  if(page==='configuration')configurationRequest++;
  page=next;
- $('configuration-link').hidden=page==='configuration';
+ $('configuration-link').classList.toggle('active',page==='configuration');
  for(const name of pages)$('page-'+name).hidden=name!==page;
  $('help-pages').hidden=!helpPages.includes(page);
  document.querySelectorAll('.topbar [data-page]').forEach(link=>link.classList.toggle('active',link.dataset.page===page));
@@ -2340,6 +2372,30 @@ function canRepeatFiring(firing){
 function canStartFiring(){
  return !busy&&!state.server_unavailable&&state.online&&state.state===0&&!state.scheduled_start&&!state.completed_firing;
 }
+function renderRecordedConfiguration(){
+ const target=$('recorded-settings');
+ const captures=details.map(f=>f.configuration);
+ if(!captures.some(Boolean)){
+  target.textContent='No hay una lectura de configuración guardada para la selección.';
+  return;
+ }
+ const keys=['C2','B7','AF','B0','B1'];
+ const fields=configurationGroups.flatMap(([,items])=>items);
+ const sorted=keys.map(k=>fields.find(([key])=>key===k)).concat(fields.filter(([k])=>!keys.includes(k)));
+ const rows=sorted.filter(([k])=>captures.some(c=>Number.isInteger(c?.registers[k]))).map(([k,code,label])=>{
+  const cells=captures.map(c=>{
+   const value=c?.registers[k];
+   return '<td>'+(!Number.isInteger(value)?'—':['C2','C1'].includes(k)?runCode(value):value)+'</td>';
+  });
+  return `<tr><th scope="row">${code}<small>${label}</small></th>${cells.join('')}</tr>`;
+ });
+ const headings=captures.map((c,i)=>`<th scope="col">${details.length>1?seriesHeading(details[i],i):'Lectura'}<small>${c?escapeHTML(date(c.timestamp)):'Sin captura'}</small></th>`);
+ target.innerHTML='<p class="helper">Valores de registro leídos al detectar la cocción. Los cambios posteriores no modifican esta captura.</p>'+
+  '<div class="table-scroll"><table><thead><tr><th>Parámetro</th>'+headings.join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
+}
+$('recorded-section').ontoggle=()=>{
+ if($('recorded-section').open&&details.length)renderRecordedConfiguration();
+};
 function renderFiringDetail(updateForms=true){
  const f=details[0];if(!f)return;
  $('repeat-firing').hidden=!detailID||!canRepeatFiring(f);
@@ -2355,6 +2411,7 @@ function renderFiringDetail(updateForms=true){
  if(detailID)subtitle.textContent=summaries[0];
  else subtitle.innerHTML=summaries.map((text,i)=>
   `<span class="comparison-row"><strong>${i+1}-</strong> <span>${escapeHTML(text)}</span></span>`).join('\n');
+ if($('recorded-section').open)renderRecordedConfiguration();
  renderHistoryChart();renderStatistics();if(updateForms)renderFiringPhotos();$('history-snapshot').textContent=(detailID?(f.snapshot.length?'Programa guardado: C01 inicial conservada.':'Cocción importada desde CSV.'):'Cada cocción comienza en su propio inicio.')+' La desviación se ajusta al tiempo registrado. PV usa línea continua, SV a rayas y el programa teórico punteado. Las franjas azules indican pausas registradas y las grises indican huecos de comunicación.';
  if(detailID){if(updateForms){$('firing-name').value=f.name;$('firing-notes').value=f.notes||'';}$('delete-firing').disabled=!f.ended_at;}
  renderEvents($('history-events'),details.flatMap(f=>f.events.map(e=>({...e,message:details.length>1?comparisonName(f,details.indexOf(f))+': '+e.message:e.message}))).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)),10000);

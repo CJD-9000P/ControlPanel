@@ -13,6 +13,22 @@ from .model import integer, profile, utcnow
 from .analysis import summarize, curve_key, chart_data, segment_observed_times
 
 
+def validate_capture(raw):
+    """Validate recorded data without imposing the editor's writable ranges."""
+    try:
+        data = json.loads(raw)
+        regs = data['registers']
+        if (set(data) == {'timestamp', 'registers'} and
+                datetime.fromisoformat(data['timestamp']).tzinfo is not None and
+                isinstance(regs, dict) and {'B7', 'C2'} <= regs.keys() and
+                all(re.fullmatch(r'[AB][0-9A-F]|C[0-3]', k) and type(v) is int
+                    and -32768 <= v <= 65535 for k, v in regs.items())):
+            return data
+    except (ValueError, KeyError, TypeError, RecursionError):
+        pass
+    raise ValueError('Configuración de cocción no válida.')
+
+
 SCHEMA_VERSION = 6
 MAX_CLOSED_CHARTS = 12
 MAX_PHOTO_BYTES = 500_000
@@ -83,6 +99,9 @@ class Store:
           id TEXT PRIMARY KEY, name TEXT NOT NULL, started_at TEXT NOT NULL,
           ended_at TEXT, status TEXT NOT NULL, memory INTEGER NOT NULL,
           snapshot TEXT NOT NULL, origin TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS firing_configurations (
+          firing_id TEXT PRIMARY KEY REFERENCES firings(id) ON DELETE CASCADE,
+          capture TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS firing_photos (
           firing_id TEXT PRIMARY KEY REFERENCES firings(id) ON DELETE CASCADE,
           photo BLOB NOT NULL CHECK(length(photo) <= 500000));
@@ -535,6 +554,16 @@ class Store:
                 self._announce_firing(ident)
         return ident
 
+    def capture_configuration(self, ident, registers):
+        data = json.dumps(dict(timestamp=utcnow(), registers=registers), separators=(',', ':'))
+        with self.lock, self.db:
+            self.db.execute('INSERT INTO firing_configurations VALUES (?,?)', (ident, data))
+
+    @staticmethod
+    def _capture(db, ident):
+        row = db.execute('SELECT capture FROM firing_configurations WHERE firing_id=?', (ident,)).fetchone()
+        return json.loads(row[0]) if row else None
+
     def finish(self, ident, *, reason="parado"):
         with self.lock, self.db:
             row = self.db.execute('SELECT ended_at FROM firings WHERE id=?', (ident,)).fetchone()
@@ -697,7 +726,7 @@ class Store:
                 "SELECT timestamp,memory,step FROM readings WHERE firing_id=? ORDER BY id", (ident,)))
             rows = db.execute(
                 "SELECT timestamp,pv,sv,state,step,minutes,memory FROM readings WHERE firing_id=? ORDER BY id", (ident,))
-            yield (json.loads(firing["snapshot"]), times, rows)
+            yield (json.loads(firing["snapshot"]), times, self._capture(db, ident), rows)
 
     def repeatable_program(self, ident):
         if not isinstance(ident, str) or not re.fullmatch('[0-9a-f]{32}', ident):
@@ -731,7 +760,9 @@ class Store:
             if cached is None:
                 all_rows = db.execute('SELECT * FROM readings WHERE firing_id=? ORDER BY id', (ident,)).fetchall()
             events = db.execute('SELECT * FROM events WHERE firing_id=? ORDER BY id DESC', (ident,)).fetchall()
+            capture = self._capture(db, ident)
         data = dict(row)
+        data["configuration"] = capture
         data['has_photo'] = bool(data['has_photo'])
         data["snapshot"] = json.loads(data["snapshot"])
         data['curve_key'] = curve_key(data['snapshot'])
@@ -763,6 +794,10 @@ class Store:
                 source_tables = {row[0] for row in source.execute(
                     "SELECT name FROM sqlite_schema WHERE type='table'")}
                 # Optional extension of schema 6. Older copies preserve local controller profiles.
+                if 'firing_configurations' in source_tables:
+                    tables += ('firing_configurations',)
+                    for raw, in source.execute('SELECT capture FROM firing_configurations'):
+                        validate_capture(raw)
                 if 'controller_presets' in source_tables:
                     tables += ('controller_presets',)
                     for raw, in source.execute('SELECT registers FROM controller_presets'):

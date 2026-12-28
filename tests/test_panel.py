@@ -171,6 +171,44 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.adapter.furnace.registers[0xB7], 8)
         self.assertFalse(self.store.controller_presets(self.worker._memory_source()))
 
+    def test_capture_once_per_firing(self):
+        self.adapter.furnace.registers[0xB7] = 4
+        with patch.object(self.worker, '_configuration_block', wraps=self.worker._configuration_block) as read:
+            self.order('run', memory=1)
+            self.adapter.furnace.registers[0xB7] = 8
+            self.order('pause')
+            self.order('resume')
+            self.order('stop')
+            read.assert_called_once()
+        saved = self.store.firings()[0]
+        self.assertNotIn('configuration', saved)
+        capture = self.store.firing(saved['id'], compact=True)['configuration']
+        self.assertEqual(capture['registers']['B7'], 4)
+        self.assertIn('AF', capture['registers'])
+        self.assertIn('C2', capture['registers'])
+        backup = Path(self.temp.name)/'copy.sqlite3'
+        self.store.backup(backup)
+        self.store.delete_firing(saved['id'])
+        self.assertFalse(self.store.db.execute('SELECT * FROM firing_configurations').fetchall())
+        self.store.restore_backup(backup)
+        self.assertEqual(self.store.firing(saved['id'])['configuration'], capture)
+        with closing(sqlite3.connect(backup)) as old:
+            old.execute('DROP TABLE firing_configurations')
+            old.commit()
+        self.store.restore_backup(backup)
+        self.assertIsNone(self.store.firing(saved['id'])['configuration'])
+
+    def test_capture_failure_keeps_firing(self):
+        with patch.object(self.worker, '_configuration_block', side_effect=CommunicationError('offline')) as read:
+            self.order('run', memory=1)
+            self.order('read')
+            self.order('stop')
+            read.assert_called_once()
+        detail = self.store.firing(self.store.firings()[0]['id'])
+        self.assertIsNone(detail['configuration'])
+        self.assertTrue(detail['readings'])
+        self.assertIn('configuration_missing', [e['kind'] for e in detail['events']])
+
     def test_configuration_blocked_during_firing(self):
         view = self.order('read_configuration', mode_generation=0)
         self.order('run', memory=1)
@@ -325,6 +363,7 @@ class PanelTest(unittest.TestCase):
         rows = restored['readings']
         self.assertEqual([r['pv'] for r in rows], [r['pv'] for r in detail['readings']])
         self.assertEqual(restored['snapshot'], detail['snapshot'])
+        self.assertEqual(restored['configuration'], detail['configuration'])
         self.assertEqual(restored['statistics']['segments'], detail['statistics']['segments'])
         csv_rows = list(csv.DictReader(io.StringIO(exported['body'].decode('utf-8-sig'))))
         self.assertEqual(json.loads(csv_rows[0]['cjd_program']), detail['snapshot'])

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#161819"><title>CJD-9000P · Control Panel</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
-<body><header class="topbar"><a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a><nav aria-label="Navegación principal"><button class="nav" data-page="curves">Mis curvas</button><button class="nav active" data-page="control">Control del horno</button><button class="nav" data-page="history">Mis cocciones</button></nav><div class="oven-switcher" id="oven-switcher" hidden><select id="oven-destination" aria-label="Seleccionar o configurar hornos"></select></div><div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog" hidden></button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
+<body><header class="topbar"><a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a><nav aria-label="Navegación principal"><button class="nav" data-page="curves">Mis curvas</button><button class="nav active" data-page="control">Control del horno</button><button class="nav" data-page="history">Mis cocciones</button><button class="nav" id="configuration-link" aria-label="Configuración del programador" title="Configuración del programador"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2.2 1.3 2.5-.8 2 3.5-2 1.8v3.2l2 1.8-2 3.5-2.5-.8-2.2 1.3L14 22h-4l-.5-2.6-2.2-1.3-2.5.8-2-3.5 2-1.8v-3.2l-2-1.8 2-3.5 2.5.8 2.2-1.3Z"/><circle cx="12" cy="12" r="3.5"/></svg></button></nav><div class="oven-switcher" id="oven-switcher" hidden><select id="oven-destination" aria-label="Seleccionar o configurar hornos"></select></div><div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog" hidden></button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
 <main><div class="simulation-note"><strong id="mode-label">SIMULADOR AISLADO</strong><span id="mode-description">Datos ficticios · sin conexión al horno físico</span></div>
 <section id="page-control" class="page" aria-label="Control del horno">
 <div id="memory-sync-notice" class="summary-strip section-actions" hidden>
@@ -233,6 +233,10 @@
 <div id="history-segments" class="table-scroll"></div>
 </details>
 
+<details class="history-section" id="recorded-section">
+<summary>Configuración del programador</summary>
+<div id="recorded-settings"></div>
+</details>
 <details class="history-section" id="events-section">
 <summary>Cronología de eventos</summary>
 <div id="history-events" class="events"></div>
@@ -311,7 +315,6 @@
   <a href="#history" data-page="history">Abrir Mis cocciones</a>
 </section>
 </div>
-<a class="footer-link" id="configuration-link" href="#configuration" data-page="configuration">Configuración del programador</a>
 <footer class="panel-footer">
   <a class="footer-link" href="#ayuda-control" data-page="ayuda-control">Ayuda</a>
   <span class="footer-brand">CJD Control Panel <span id="version"></span></span>
