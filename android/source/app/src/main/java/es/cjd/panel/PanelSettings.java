@@ -21,6 +21,9 @@ final class PanelSettings {
     static final String DEFAULT_URL = "http://127.0.0.1:8080";
     static final int PHYSICAL_PORT = 8080, SIMULATOR_PORT = 8090;
     enum Alert {
+        POWER("Alimentación del servidor, posible corte y batería baja"),
+        INCIDENT("Interrupción o posible reinicio de la cocción"),
+        RECOVERED("Programación recuperada pendiente de confirmar"),
         MODBUS("Modbus desconectado o recuperado"),
         PANEL("Panel inaccesible durante dos minutos de cocción"),
         MQTT("MQTT desconectado o recuperado (si está activo en el panel)"),
@@ -94,7 +97,7 @@ final class PanelSettings {
         application(context).edit().putString(CATALOG, String.join(",", ids)).apply();
         SharedPreferences.Editor clear = prefs.edit().remove("url").remove("oven_name").remove("operator_alias")
                 .remove("password").remove("iv").remove("max").remove("deviation")
-                .remove("last_reading").remove("last_reading_server");
+                .remove("last_reading").remove("last_reading_server").remove(LocalHistory.KEY);
         for (Alert alert : Alert.values()) clear.remove("alert_" + alert.name());
         clear.apply();
     }
@@ -211,6 +214,9 @@ final class PanelSettings {
         SharedPreferences.Editor changes = prefs.edit().putString("url", url)
                 .putString("oven_name", name).putString("operator_alias", alias)
                 .putString("max", Double.toString(max)).putString("deviation", Double.toString(deviation));
+        if (!serverUrl().equals(serverUrl(url))) {
+            changes.remove(LocalHistory.KEY).remove("last_reading").remove("last_reading_server");
+        }
         alerts.forEach((alert, enabled) -> changes.putBoolean("alert_" + alert.name(), enabled));
         if (password.isEmpty()) {
             changes.remove("password").remove("iv");
@@ -221,7 +227,7 @@ final class PanelSettings {
             changes.putString("password", Base64.encodeToString(
                     cipher.doFinal(password.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP));
         }
-        if (!url.equals(address())) changes.remove("last_reading").remove("last_reading_server");
+        if (!url.equals(address())) changes.remove("last_reading").remove("last_reading_server").remove(LocalHistory.KEY);
         if (!changes.commit()) throw new IllegalStateException("No se pudieron guardar los ajustes.");
     }
 }

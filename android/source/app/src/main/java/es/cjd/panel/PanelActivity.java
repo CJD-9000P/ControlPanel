@@ -96,6 +96,8 @@ public final class PanelActivity extends Activity {
     private FrameLayout panelContent;
     private TextView panelMessage;
     private LinearLayout offlinePanel;
+    private ScrollView offlineScroll;
+    private OfflineView localSummary;
     private boolean webUpdateBusy;
     private WebView page;
     private String panelAddress;
@@ -179,8 +181,15 @@ public final class PanelActivity extends Activity {
         offlinePanel.addView(panelMessage, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         offlinePanel.addView(retry);
-        offlinePanel.setVisibility(View.GONE);
-        panelContent.addView(offlinePanel, new FrameLayout.LayoutParams(
+        Button history = new Button(this);
+        history.setText("Historial local");
+        history.setOnClickListener(v -> OfflineView.show(this, settings));
+        offlinePanel.addView(history);
+        offlineScroll = new ScrollView(this);
+        offlineScroll.setBackgroundColor(0xff101213);
+        offlineScroll.addView(offlinePanel);
+        offlineScroll.setVisibility(View.GONE);
+        panelContent.addView(offlineScroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         layout.addView(panelContent, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(layout);
@@ -298,12 +307,13 @@ public final class PanelActivity extends Activity {
     }
 
     private void showMenu() {
-        String[] items = {"Ajustes", "Ayuda", "Buscar actualización de Android", "Actualizar panel web", "Acerca de"};
+        String[] items = {"Ajustes", "Ayuda", "Buscar actualización de Android", "Actualizar panel web", "Historial local", "Acerca de"};
         new AlertDialog.Builder(this).setItems(items, (dialog, selected) -> {
             if (selected == 0) editSettings();
             else if (selected == 1) showHelp();
             else if (selected == 2) checkForUpdate();
             else if (selected == 3) updateWebPanel();
+            else if (selected == 4) OfflineView.show(this, settings);
             else showUseNotice(false);
         }).show();
     }
@@ -318,6 +328,11 @@ public final class PanelActivity extends Activity {
                 + "Si el icono de red se pone rojo, verás los últimos datos recibidos. "
                 + "Espera a que se recupere la conexión para guardar o enviar órdenes. "
                 + "Mantén el editor abierto para conservar los cambios sin guardar.<br><br>"
+                + "<b>Historial local</b><br>"
+                + "En el menú puedes ver las últimas 150 entradas y la gráfica de la última cocción observada de cada horno. "
+                + "El móvil guarda muestras mientras la vigilancia recibe lecturas. Son datos históricos. "
+                + "Un posible corte eléctrico combina pérdida de alimentación del servidor y de Modbus. "
+                + "Si el móvil no llega al servidor no puede comprobar la causa.<br><br>"
                 + "<b>Hornos y avisos</b><br>"
                 + "Pulsa el nombre del horno para cambiar de perfil o añadir otro. "
                 + "Cada perfil guarda su propia dirección, contraseña y avisos. "
@@ -681,7 +696,11 @@ public final class PanelActivity extends Activity {
     }
 
     private void beginPanelLoad() {
-        panelLoad++;
+        final int request = ++panelLoad;
+        panelHandler.postDelayed(() -> {
+            if (request == panelLoad && !panelRendered && !panelUnavailable && page != null
+                    && !isDestroyed() && !isFinishing()) showPanelUnavailable();
+        }, 15000);
         panelRendered = false;
         panelGrace.reset();
         panelUnavailable = false;
@@ -691,18 +710,20 @@ public final class PanelActivity extends Activity {
     private void showPanelUnavailable() {
         if (panelUnavailable) return;
         panelUnavailable = true;
-        String reading = MonitorService.lastReading(settings);
         showPanelMessage("No se puede conectar con el panel. Comprueba tu conexión, la VPN si la usas "
                 + "y que el equipo del panel esté encendido y accesible."
-                + (reading.isEmpty() ? "" : "\n\nÚltima lectura confirmada · Sin conexión\n" + reading)
                 + "\n\nLa app volverá a intentarlo automáticamente.");
         schedulePanelCheck(PANEL_RETRY_DELAY_MS);
     }
 
     private void showPanelMessage(String message) {
         page.setVisibility(View.INVISIBLE);
+        if (localSummary != null) offlinePanel.removeView(localSummary);
+        localSummary = new OfflineView(this, settings, false);
+        offlinePanel.addView(localSummary);
         panelMessage.setText(message);
-        offlinePanel.setVisibility(View.VISIBLE);
+        offlineScroll.scrollTo(0,0);
+        offlineScroll.setVisibility(View.VISIBLE);
     }
 
     private void showPanelContent() {
@@ -710,7 +731,7 @@ public final class PanelActivity extends Activity {
         panelUnavailable = false;
         panelHandler.removeCallbacks(retryPanel);
         page.setVisibility(View.VISIBLE);
-        offlinePanel.setVisibility(View.GONE);
+        offlineScroll.setVisibility(View.GONE);
     }
 
     private void panelLoadFailed() {
@@ -823,7 +844,6 @@ public final class PanelActivity extends Activity {
         if (panelAddress != null && !root.equals(PanelSettings.serverUrl(panelAddress))) panelTab = null;
         panelAddress = address;
         beginPanelLoad();
-        offlinePanel.setVisibility(View.GONE);
         String savedPassword;
         try {
             savedPassword = settings.password();
@@ -885,12 +905,15 @@ public final class PanelActivity extends Activity {
 
             @Override public void onPageFinished(WebView view, String url) {
                 if (view != page || panelUnavailable || !isPanelPage(Uri.parse(url))) return;
-                panelRendered = true;
-                if (offlinePanel.getVisibility() != View.VISIBLE) return;
-                view.postVisualStateCallback(panelLoad, new WebView.VisualStateCallback() {
-                    @Override public void onComplete(long load) {
-                        if (view == page && load == panelLoad && !panelUnavailable) showPanelContent();
+                final int request = panelLoad;
+                view.evaluateJavascript("typeof renderState==='function' && !!document.getElementById('page-control')", ready -> {
+                    if (view != page || request != panelLoad || panelUnavailable) return;
+                    if (!"true".equals(ready)) {
+                        panelLoadFailed();
+                        return;
                     }
+                    panelRendered = true;
+                    showPanelContent();
                 });
             }
 
@@ -929,18 +952,12 @@ public final class PanelActivity extends Activity {
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (view != page || !isPanelResource(request)) return;
-                switch (error.getErrorCode()) {
-                    case ERROR_UNKNOWN: case ERROR_HOST_LOOKUP: case ERROR_CONNECT: case ERROR_IO: case ERROR_TIMEOUT:
-                        panelLoadFailed();
-                        break;
-                    default:
-                        if (request.isForMainFrame() && !panelUnavailable) showPanelContent();
-                }
+                panelLoadFailed();
             }
 
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request,
                                                       WebResourceResponse error) {
-                if (view == page && isPanelResource(request) && error.getStatusCode() >= 500) {
+                if (view == page && isPanelResource(request) && error.getStatusCode() >= 400) {
                     panelLoadFailed();
                 }
             }
@@ -954,6 +971,7 @@ public final class PanelActivity extends Activity {
         });
         panelContent.addView(page, 0, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        showPanelMessage("Conectando con " + settings.name() + "…");
         page.loadUrl(panelUrl());
     }
 

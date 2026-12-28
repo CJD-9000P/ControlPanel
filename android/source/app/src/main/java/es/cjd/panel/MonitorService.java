@@ -154,7 +154,7 @@ public final class MonitorService extends Service {
             Watch removed = watches.remove(id);
             if (removed == null) continue;
             removed.future.cancel(true);
-            for (int notification = OUTAGE_ID; notification <= 26; notification++) manager().cancel(id, notification);
+            for (int notification = OUTAGE_ID; notification <= 31; notification++) manager().cancel(id, notification);
         }
         updateStatus();
     }
@@ -179,11 +179,14 @@ public final class MonitorService extends Service {
         private volatile String lastUrl, latestReading, summary;
         private String lastPassword;
         private long nextReadingSave;
+        private Object latestPV;
         private final PanelOutage outage = new PanelOutage();
         private final Alarm modbus = new Alarm(21, CONNECTION, "Comunicación Modbus perdida", "Comunicación Modbus recuperada", 1);
         private final Alarm mqtt = new Alarm(22, CONNECTION, "Comunicación MQTT perdida", "Comunicación MQTT recuperada", 2);
         private final Alarm high = new Alarm(23, TEMPERATURE, "Temperatura alta", null, 1);
         private final Alarm difference = new Alarm(24, TEMPERATURE, "Desviación entre PV y SV", null, 3);
+        private LocalHistory history;
+        private PowerAlerts power;
         private JSONObject previousReading;
         private String pendingStart = "";
         private int startChecks;
@@ -214,7 +217,10 @@ public final class MonitorService extends Service {
                 String password = settings.password();
                 String url = settings.serverUrl();
                 if (!url.equals(lastUrl) || !password.equals(lastPassword)) {
+                    history = LocalHistory.read(settings);
+                    power = new PowerAlerts(history);
                     latestReading = null;
+                    latestPV = null;
                     lastUrl = url;
                     lastPassword = password;
                     nextReadingSave = 0;
@@ -245,8 +251,13 @@ public final class MonitorService extends Service {
                 connections = reached
                         ? new Connections(Link.CONFIRMED, Link.UNKNOWN, "El PC responde, pero el panel no devuelve un estado válido")
                         : new Connections(Link.LOST, Link.UNKNOWN, "Panel inaccesible");
-                boolean eligible = settings.enabled(PANEL) && previousReading != null && previousReading.optInt("state") == 1
-                        && !FiringObservation.active(previousReading).isEmpty();
+                if (power != null && !reached) {
+                    power.unreachable();
+                    noteGap();
+                }
+                boolean eligible = settings.enabled(PANEL) && (previousReading != null
+                        ? previousReading.optInt("state") == 1 && !FiringObservation.active(previousReading).isEmpty()
+                        : history != null && history.data.optBoolean("running"));
                 status(eligible ? "Comprobando la conexión con el panel…" : null);
                 if (!eligible) clearOutage();
                 if (!reached && outage.failed(eligible, attemptStarted, SystemClock.elapsedRealtime())) {
@@ -256,11 +267,25 @@ public final class MonitorService extends Service {
                 modbus.pause(); mqtt.pause(); high.pause(); difference.pause();
             } finally {
                 if (connection != null) connection.disconnect();
+                if (history != null && available()) history.save(settings);
+            }
+        }
+
+        private void noteGap() {
+            if (history == null || history.data.optBoolean("gap")) return;
+            history.put("gap", true);
+            nextReadingSave = 0;
+            if (latestReading != null) {
+                history.put("reading", latestReading);
+                history.put("lastPV", latestPV);
             }
         }
 
         private void clearOutage() {
-            if (outage.reset()) manager().cancel(settings.id, OUTAGE_ID);
+            if (outage.reset()) {
+                manager().cancel(settings.id, OUTAGE_ID);
+                if (history != null) history.event("Panel accesible", "El servidor ha vuelto a responder.");
+            }
         }
 
         private JSONArray events() throws Exception {
@@ -308,6 +333,12 @@ public final class MonitorService extends Service {
             String link = state.getString("communication_status");
             boolean online = state.getBoolean("online");
             boolean simulated = "simulator".equals(state.optString("mode"));
+            if (!online) noteGap();
+            power.observe(state, System.currentTimeMillis(), (id, title, detail) -> {
+                PanelSettings.Alert option = id == 30 ? RECOVERED : (id == 29 || id == 31 ? INCIDENT : POWER);
+                if (settings.enabled(option)) post(id, CONNECTION, title, detail);
+                else history.event(title, detail);
+            });
             connections = new Connections(Link.CONFIRMED,
                     online ? Link.CONFIRMED : "connecting".equals(link) ? Link.UNKNOWN : Link.LOST,
                     "Panel accesible", simulated);
@@ -343,10 +374,19 @@ public final class MonitorService extends Service {
                 String time = java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy HH:mm:ss")
                         .withZone(java.time.ZoneId.systemDefault()).format(instant);
                 String display = values + "\nLectura del " + time;
-                latestReading = display;
+                latestReading = LocalHistory.readingText(state, display);
+                latestPV = state.opt("pv");
                 long now = SystemClock.elapsedRealtime();
-                if (now >= nextReadingSave && lastUrl.equals(settings.serverUrl())) {
-                    settings.rememberReading(lastUrl, display);
+                String firing = FiringObservation.active(state);
+                if ((now >= nextReadingSave || !firing.equals(history.data.optString("sampleId"))
+                        || state.optInt("state") != history.data.optInt("sampleState",-1)
+                        || state.optInt("step") != history.data.optInt("sampleStep",-1))
+                        && lastUrl.equals(settings.serverUrl())) {
+                    history.sample(state, display, instant.toEpochMilli());
+                    history.put("sampleId", firing);
+                    history.put("sampleState", state.optInt("state"));
+                    history.put("sampleStep", state.optInt("step"));
+                    settings.rememberReading(lastUrl, latestReading);
                     nextReadingSave = now + 30000;
                 }
             } catch (java.time.format.DateTimeParseException ignored) {
@@ -370,6 +410,7 @@ public final class MonitorService extends Service {
 
         private void post(int id, String channel, String title, String detail, String route) {
             if (!available() || !settings.serverUrl().equals(lastUrl)) return;
+            history.event(title, detail);
             Intent intent = new Intent(MonitorService.this, PanelActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .setData(android.net.Uri.parse("cjd://alert/" + settings.id + "/" + id))
