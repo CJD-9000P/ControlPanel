@@ -731,10 +731,11 @@ function renderState(){
  document.querySelectorAll('[data-sim]').forEach(b=>b.disabled=busy||physical);
  const modeKey=JSON.stringify([state.mode,state.port,state.mode_generation]);
  if(lastModeKey!==null&&lastModeKey!==modeKey){
-  if(page==='configuration'){
+  if(page==='configuration'&&!pendingConfigurationRead){
    configurationRequest++;configuration=null;
    $('configuration-values').innerHTML='';
-   $('configuration-status').textContent='Ha cambiado la conexión. Vuelve a abrir esta pantalla.';
+   $('configuration-status').textContent='Ha cambiado la conexión. Comprueba el horno antes de volver a leer sus ajustes.';
+   $('configuration-retry').hidden=false;
   }
   liveRequest++;
   livePending=false;
@@ -1147,6 +1148,7 @@ async function refresh({events=true}={}){
  if(request!==stateRequest)return;
  state=next;
  renderState();
+ if(pendingConfigurationRead)void readConfigurationWhenReady();
  offerOvenReturnLink();
  reportPanelAccess();
  void safe(maybeReviewMemorySync)();
@@ -1526,19 +1528,44 @@ $('configuration-values').onclick=safe(async event=>{
   }else throw error;
  }finally{configurationBusy=false;updateConfigurationControls();}
 });
-async function showConfiguration(){
- const request=++configurationRequest,status=$('configuration-status');
+// Wait for normal state polling. Never replay a write or replace an open editor.
+let pendingConfigurationRead=null;
+function showConfiguration(){
  configuration=null;
  $('configuration-values').innerHTML='';
+ $('configuration-retry').hidden=true;
+ pendingConfigurationRead={request:++configurationRequest,retried:false};
+ return readConfigurationWhenReady();
+}
+async function readConfigurationWhenReady(){
+ if(page!=='configuration'||!pendingConfigurationRead)return;
+ const status=$('configuration-status');
+ if(!state.online||state.server_unavailable||!Number.isInteger(state.mode_generation)){
+  status.textContent=state.server_unavailable||!state.version
+   ?'Esperando conexión con el servidor…'
+   :'Esperando comunicación con el programador. Los ajustes se cargarán al conectar.';
+  return;
+ }
+ const pending=pendingConfigurationRead;
+ pendingConfigurationRead=null;
  status.textContent='Leyendo la configuración…';
  try{
-  if(!state.online||state.server_unavailable)throw Error('Sin comunicación con el programador.');
   const result=await api('commands',{method:'POST',body:{operation:'read_configuration',mode_generation:state.mode_generation}});
-  if(request===configurationRequest)renderConfiguration(result);
+  if(pending.request===configurationRequest)renderConfiguration(result);
  }catch(error){
-  if(request===configurationRequest)status.textContent=error.message+' Vuelve a abrir esta pantalla para repetir la consulta.';
+  if(pending.request!==configurationRequest)return;
+  const temporary=error instanceof TypeError||[502,503,504].includes(error.status)
+   ||error.message.startsWith('Sin comunicación con el programador')||error.message.startsWith('El servidor local no responde a tiempo');
+  if(temporary&&!pending.retried){
+   pendingConfigurationRead={...pending,retried:true};
+   status.textContent='Lectura interrumpida. Se reintentará al confirmar la conexión.';
+   return;
+  }
+  status.textContent=error.message;
+  $('configuration-retry').hidden=false;
  }
 }
+$('configuration-retry').onclick=safe(showConfiguration);
 async function navigate(next){
  if(next===page||savingProfile)return;
  if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
@@ -1546,7 +1573,7 @@ async function navigate(next){
  if(page==='history'){if(photoDialog.open)photoDialog.close();if(chartDialog.open)chartDialog.close();detailRequest++;setFiringLoading(false);for(const url of firingPhotoUrls)URL.revokeObjectURL(url);firingPhotoUrls.clear();$('firing-photo-list').innerHTML='';}
  closeCurvePicker();
  if(next==='configuration')configurationReturn=page;
- if(page==='configuration')configurationRequest++;
+ if(page==='configuration'){configurationRequest++;pendingConfigurationRead=null;}
  page=next;
  $('configuration-link').classList.toggle('active',page==='configuration');
  for(const name of pages)$('page-'+name).hidden=name!==page;

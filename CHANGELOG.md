@@ -1,5 +1,9 @@
 # Cambios del producto
 
+## 0.7.124
+
+- Al abrir Configuración durante el arranque, la lectura espera a la conexión. Los fallos temporales permiten un reintento automático y una nueva lectura manual sin salir de la pantalla.
+
 ## 0.7.123
 
 - Configuración del programador muestra cada código completo encima de su descripción. Los campos numéricos son más estrechos y los avisos ocupan el ancho de la fila.

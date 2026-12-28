@@ -22,7 +22,7 @@ async function runModeMemoryUITests(source) {
  const rowClasses=new Map();
  const row={dataset:{controlStep:'1'},querySelector:()=>({}),setAttribute(){},removeAttribute(){},
   classList:{toggle:(name,active)=>rowClasses.set(name,active)}};
- const document={
+ const document={addEventListener(){},
   getElementById:element,
   querySelector(selector){return ['.topbar','.brand'].includes(selector)?element(selector):null;},
   querySelectorAll(selector){
@@ -582,6 +582,27 @@ async function runModeMemoryUITests(source) {
   }
   check((runGuide('3111').match(/guide-selected/g)||[]).length===4&&runGuide('0000').includes('0000'),'Guía de run');
   check(al4Example(4,'3').includes('supera')&&al4Example(10,'3').includes('igualdad')&&al4Example(12,'4').includes('primer tramo')&&al4Example(0,'2').includes('tolerancia')&&al4Example(4,'1').includes('desactivada'),'Ayuda contextual de AL4');
+  page='configuration';
+  state={};
+  let reads=0,displayed=0;
+  renderConfiguration=()=>{displayed++;};
+  api=async(path,options)=>{
+   check(path==='commands'&&options.body.operation==='read_configuration','Solo se repite la lectura');
+   reads++;
+   if(reads<=2)throw Object.assign(Error('Sin respuesta'),{status:503});
+   return {};
+  };
+  await showConfiguration();
+  check(reads===0&&pendingConfigurationRead,'La apertura temprana espera a la conexión');
+  state={online:true,mode_generation:0};
+  await Promise.all([readConfigurationWhenReady(),readConfigurationWhenReady()]);
+  check(reads===1&&pendingConfigurationRead,'Un fallo temporal deja una sola lectura pendiente');
+  await readConfigurationWhenReady();
+  await readConfigurationWhenReady();
+  check(reads===2&&!pendingConfigurationRead&&!$('configuration-retry').hidden,'Se limita el reintento automático');
+  await $('configuration-retry').onclick();
+  await readConfigurationWhenReady();
+  check(reads===3&&displayed===1,'Una lectura correcta no se repite');
   return 'Selección desde biblioteca, modificación de modo, referencia de C01 y confirmación de fin verificadas';`;
  class URL {
   constructor(value){

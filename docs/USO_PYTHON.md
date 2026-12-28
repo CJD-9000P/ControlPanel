@@ -134,11 +134,11 @@ Inicializa `oven-directory.json` en la carpeta de datos de cada miembro con una 
 
 ## Configuración del programador
 
-Pulsa el engranaje a la derecha de **Mis cocciones** para consultar los ajustes del CJD-9000P. El panel solicita una sola vez el bloque A0H–C3H al abrir la pantalla. Los valores son los códigos numéricos de los registros, sin convertir a unidades físicas. Por ejemplo, bAud muestra el código de velocidad. Se omiten los parámetros de reserva.
+Pulsa el engranaje a la derecha de **Mis cocciones** para consultar los ajustes del CJD-9000P. Al abrir la pantalla, el panel espera a que el servidor confirme la comunicación y solicita el bloque A0H–C3H. Si la lectura falla por un problema de conexión, la reintenta una vez al recibir un estado válido. Si vuelve a fallar, pulsa **Reintentar lectura**. Una vez cargados los valores, el panel conserva la edición sin volver a consultar el bloque. Los valores son los códigos numéricos de los registros, sin convertir a unidades físicas. Por ejemplo, bAud muestra el código de velocidad. Se omiten los parámetros de reserva.
 
 Abre **RUN y AL4 · Inicio y preparación**. El aviso bajo AL4 se adapta a la edición. Con RUN 0110 o 1110 la preparación está desactivada. Con 4110 solo interviene en el primer tramo. AL4 requiere control por curva (CtrL 2). También hay avisos junto a CYC, los términos PID, dFct y los límites de potencia según CtrL y CF. Los avisos no sustituyen la revisión de los ajustes y no cambian valores por sí solos.
 
-La hora indica cuándo se tomó la lectura. Para obtener otra, sal de la pantalla y vuelve a entrar. Si no hay comunicación, no se muestran datos antiguos. El seguimiento ordinario de la cocción continúa.
+La hora indica cuándo se tomó la lectura. Para obtener otra, sal de la pantalla y vuelve a entrar. Si pierdes la conexión durante la edición, comprueba la hora de la lectura antes de continuar. El seguimiento ordinario de la cocción continúa.
 
 Pulsa la **i** verde de un ajuste para ver su rango y cómo interpretar el valor. La ayuda de **run** resalta las opciones del editor. La de **AL4** compara el margen elegido con un ejemplo de 10 °C de diferencia entre medida y consigna. Abrir la ayuda y editar el ejemplo no consulta ni modifica el CJD. Cuando la escala del registro o una opción depende de la revisión, compruébala en el equipo antes de cambiar nada.
 
