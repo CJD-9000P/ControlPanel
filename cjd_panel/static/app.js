@@ -1339,7 +1339,7 @@ function settingInput(k,value){
  }
  const [name,min,max,choices]=limit;
  const range=choices?choices.join(' o '):configuration.digits[k]?'Cifras 0–4, 0–1, 0–1, 0–1':min+' a '+max;
- return `<input id="config-${k}" aria-label="${name}" type="number" step="1" min="${min}" max="${max}" required value="${value}"><small>Registro · ${range}</small>`;
+ return `<input id="config-${k}" aria-describedby="range-${k}" aria-label="${name}" type="number" step="1" min="${min}" max="${max}" required value="${value}"><small id="range-${k}">${range}</small>`;
 }
 function configurationDraft(){
  const raw=$('setting-al4').value;
@@ -1441,7 +1441,7 @@ function renderConfiguration(result){
  const run=runFields.map(([label,choices],i)=>`<label>${label}<select id="run-digit-${i}">${choices.map((choice,j)=>`<option value="${j}">${j} · ${choice}</option>`).join('')}</select></label>`).join('');
  const rows=configurationGroups.map(([title,fields])=>{
   const items=fields.filter(([k])=>!['B7','C2'].includes(k)&&Number.isInteger(reg[k])).map(([k,code,label])=>
-   `<div><dt><strong>${code}</strong>${label}${configurationHelp(k,code)}</dt><dd>${settingInput(k,reg[k])}<span data-setting-note="${k}" hidden></span></dd></div>${settingGuide(k,reg[k])}`).join('');
+   `<div><dt><span><strong>${code}</strong>${label}</span>${configurationHelp(k,code)}</dt><dd>${settingInput(k,reg[k])}</dd><dd data-setting-note="${k}" hidden></dd></div>${settingGuide(k,reg[k])}`).join('');
   return items?`<details class="card"><summary>${title}</summary><dl>${items}</dl></details>`:'';
  });
  values.innerHTML=`<details class="card" id="configuration-editor"><summary>RUN y AL4 · Inicio y preparación</summary>

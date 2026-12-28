@@ -679,7 +679,7 @@ footer > a {
 #configuration-values .card {padding:16px;margin:0}
 #configuration-values h2 {font-size:16px;margin:0 0 8px}
 #configuration-values dl {margin:0}
-#configuration-values dl > div:not(.setting-guide) {display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:10px 0}
+#configuration-values dl > div:not(.setting-guide) {display:grid;grid-template-columns:minmax(0,1fr) clamp(92px,31%,112px);align-items:center;gap:2px 8px;border-top:1px solid var(--line);padding:10px 0}
 #configuration-values dt {color:var(--muted);font-size:13px}
 #configuration-values strong {color:var(--ink);margin-right:8px}
 #configuration-values dd {font-variant-numeric:tabular-nums;font-weight:650;margin:0}
@@ -688,7 +688,10 @@ footer > a {
 #configuration-values :is(input,select) {width:100%;min-width:0;margin-top:4px}
 #configuration-values > * {min-width:0;overflow-wrap:anywhere}
 #configuration-values summary {font-weight:650;cursor:pointer}
-#configuration-values dt {display:flex;align-items:center;gap:4px}
+#configuration-values dt {display:flex;align-items:center;justify-content:space-between;gap:4px;line-height:1.35}
+#configuration-values dt strong {display:block;white-space:nowrap;margin:0 0 2px;font-size:14px}
+#configuration-values dd[data-setting-note] {grid-column:1/-1}
+#configuration-values dd input {padding-inline:8px;margin-top:0}
 #configuration-values .helper {line-height:1.55}
 #configuration-values .setting-actions {display:flex;flex-wrap:wrap;gap:8px}
 #configuration-presets article {margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
@@ -710,7 +713,6 @@ footer > a {
 .setting-guide .guide-selected,#al4-example {border-radius:6px;padding:6px 8px;background:var(--green-dark);color:var(--ink)}
 .setting-guide .guide-selected {font-weight:700;border-left:3px solid var(--green)}
 .setting-guide .guide-warning {color:var(--orange)}
-#configuration-values dd:has(input) {flex:0 0 39%;min-width:0}
 #configuration-values dd small {display:block;color:var(--muted);font-size:12px;font-weight:400}
 #configuration-values input:invalid {border-color:var(--danger,#f66)}
 #action-dialog input {display:block;width:100%;margin:8px 0 16px}

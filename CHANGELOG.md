@@ -1,5 +1,9 @@
 # Cambios del producto
 
+## 0.7.123
+
+- Configuración del programador muestra cada código completo encima de su descripción. Los campos numéricos son más estrechos y los avisos ocupan el ancho de la fila.
+
 ## 0.7.122
 
 - Captura única de la configuración al detectar cada nueva cocción. Disponible en el detalle, las comparativas, la copia SQLite y el CSV.
