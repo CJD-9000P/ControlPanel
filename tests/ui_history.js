@@ -3,8 +3,8 @@
 async function runHistoryUITests(source) {
  const elements=new Map(),resizes=new Map();
  function element(id){if(!elements.has(id))elements.set(id,{id,value:'',hidden:id==='activity-content',checked:true,disabled:false,innerHTML:'',textContent:'',dataset:{},options:[{},{}],parentElement:{},classList:{toggle(){}},add(){},replaceChildren(){},querySelector(){return null;},querySelectorAll(){return [];},addEventListener(){},setAttribute(name,value){this[name]=value;},scrollIntoView(){},focus(){}});return elements.get(id);}
- const document={getElementById:element,querySelectorAll:selector=>selector==='#history-detail .history-section'
-  ?['temperature-section','deviation-section','segments-section','results-section'].map(element):[],querySelector:()=>element('query')},window={addEventListener(){}};
+ const document={addEventListener(){},getElementById:element,querySelectorAll:selector=>selector==='#history-detail .history-section'
+  ?['temperature-section','deviation-section','segments-section','results-section','photos-section','events-section'].map(element):[],querySelector:()=>element('query')},window={addEventListener(){}};
  const sessionStorage={getItem:()=>''};
  class AbortController{constructor(){this.signal={};}abort(){}}
  let responseData=null,failEvents=false,activityRequests=0;
@@ -186,6 +186,9 @@ async function runHistoryUITests(source) {
  await loadingDetail;
  check($('firing-loading').hidden,'El indicador del detalle se retira cuando aparece la gráfica');
  check($('history-list').hidden&&!$('back-history').hidden&&window.scrollY===0,'El detalle individual se abre en una vista propia');
+ check($('temperature-section').open&&!$('deviation-section').open&&!$('photos-section').open
+  &&!$('results-section').open&&!$('segments-section').open&&!$('events-section').open,'El detalle abre solo la temperatura');
+ check(!$('photos-section').hidden&&!$('firing-form').hidden,'La cocción en curso permite editar observaciones sin foto');
  await $('back-history').onclick();
  check(!$('history-list').hidden&&$('history-detail').hidden&&window.scrollY===245,'Volver del detalle recupera la posición');
  await setData(f);

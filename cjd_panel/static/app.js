@@ -1943,11 +1943,9 @@ function renderHistoryChart(){const series=[],deviations=[],markers=[],bands=[];
  chartPlots['deviation-chart']={series:deviations,options:{bands,scale:observedScale,
   deviation:true,axis:'Tiempo registrado desde el inicio'}};
  const comparing=details.length>1;
- $('deviation-panel').hidden=!comparing&&!$('show-deviation').checked;
  for(const id of ['history-chart','deviation-chart']){
   const chart=$(id),plot=chartPlots[id];
-  if(id==='deviation-chart'&&$('deviation-panel').hidden)continue;
-  if(comparing&&$(id==='history-chart'?'temperature-section':'deviation-section').open===false)continue;
+  if($(id==='history-chart'?'temperature-section':'deviation-section').open===false)continue;
   drawChart(chart,plot.series,{...plot.options,plotWidth:chartContentWidth(chart),plotHeight:220});
  }
  const legend=details.map((f,i)=>hiddenSeries.has(i)?'':`<span class="series-${i}">${escapeHTML(details.length>1?comparisonName(f,i):'1. '+f.name)}${!f.snapshot.length?' · sin programa guardado':''}</span>`).join('');$('history-legend').innerHTML=legend;$('deviation-legend').innerHTML=legend;
@@ -2173,7 +2171,7 @@ function renderStatistics(){
  if(details.length===1){const f=details[0],s=f.statistics;$('history-statistics').innerHTML='<div class="statistics">'+metricRows.map(([label,key,format])=>`<div class="stat"><small>${label}</small><strong>${format(s[key])}</strong></div>`).join('')+'</div>'+`<p class="helper">${s.gaps} huecos mayores de 5 s · ${s.duplicate_or_reversed} intervalos con fechas repetidas o inversas.</p>`;
  $('history-statistics-help').textContent='Los indicadores usan todas las lecturas.';
  const numbers=[...new Set([...curvePoints(f.snapshot).slice(1).map((_,i)=>i+1),...s.segments.map(x=>x.step)])].sort((a,b)=>a-b);
- $('history-segments').innerHTML='<h3>Tramos: programa y comportamiento observado</h3><table><thead><tr><th>Tramo</th><th>Desde → Hasta</th><th>Programado</th><th>Tiempo observado, muestras y análisis</th></tr></thead><tbody>'+numbers.map(n=>{const start=f.snapshot[n-1],end=f.snapshot[n];return `<tr><td>${n}</td><td>${start&&end?`${fmt(start.temperature)} → ${fmt(end.temperature)} °C`:'—'}</td><td>${start&&end?fmt(start.minutes)+' min':'—'}</td><td>${observedCell(f,n)}</td></tr>`;}).join('')+'</tbody></table>';
+ $('history-segments').innerHTML='<table><thead><tr><th>Tramo</th><th>Desde → Hasta</th><th>Programado</th><th>Tiempo observado, muestras y análisis</th></tr></thead><tbody>'+numbers.map(n=>{const start=f.snapshot[n-1],end=f.snapshot[n];return `<tr><td>${n}</td><td>${start&&end?`${fmt(start.temperature)} → ${fmt(end.temperature)} °C`:'—'}</td><td>${start&&end?fmt(start.minutes)+' min':'—'}</td><td>${observedCell(f,n)}</td></tr>`;}).join('')+'</tbody></table>';
  }else{
  const comparable=details[0].curve_key&&details.every(f=>f.curve_key===details[0].curve_key);
  $('history-statistics-help').textContent=comparable?'Para comparar los programas se excluye la temperatura inicial C01. Los demás puntos coinciden.':'Los programas son diferentes o están incompletos. Compara los resultados teniendo en cuenta esas diferencias.';
@@ -2190,9 +2188,10 @@ function renderFiringPhotos(){
  for(const url of firingPhotoUrls)URL.revokeObjectURL(url);
  firingPhotoUrls.clear();
  const entries=details.filter(f=>f.has_photo||detailID===f.id&&f.ended_at);
- $('photos-section').hidden=$('firing-photos').hidden=!entries.length;
+ $('photos-section').hidden=!detailID&&!entries.length;
+ $('firing-photos').hidden=!entries.length;
  $('firing-photo-list').innerHTML=entries.map(f=>`<article class="note-preview" data-photo-card="${escapeHTML(f.id)}">
-  <strong>${escapeHTML(details.length>1?comparisonName(f,details.indexOf(f)):f.name)}</strong>
+  <strong>${escapeHTML(details.length>1?comparisonName(f,details.indexOf(f)):"Foto de la cocción")}</strong>
   <div class="tool-buttons">
    ${f.has_photo?'<button type="button" class="button secondary" data-photo-action="view" aria-haspopup="dialog">Ver foto</button>':''}
    ${detailID===f.id&&f.ended_at?`<button type="button" class="button secondary" data-photo-action="upload">${f.has_photo?'Sustituir foto':'Añadir foto'}</button>
@@ -2281,7 +2280,7 @@ async function openPhoto(card,id){
   firingPhotoUrls.add(card.dataset.url);
  }
  photoImage.src=card.dataset.url;
- photoImage.alt='Foto de '+card.querySelector('strong').textContent;
+ photoImage.alt='Foto de '+(detailID?details[0].name:card.querySelector('strong').textContent);
  await photoImage.decode();
  if(!card.isConnected)return;
  photoDialog.showModal();
@@ -2384,6 +2383,11 @@ function handlePanelBack(){
   else chartDialog.close();
   return true;
  }
+ if(page==='curves'&&!$('editor-view').hidden){
+  if($('confirm-dialog').open)$('confirm-dialog').close('cancel');
+  else if(!document.querySelector('dialog[open]'))$('back-curves').click();
+  return true;
+ }
  if(page==='configuration'&&!document.querySelector('dialog[open]')){
   $('configuration-back').onclick();
   return true;
@@ -2400,16 +2404,18 @@ function configureHistoryView(){
  $('back-history').hidden=!details.length;
  $('history-detail').classList.toggle('comparing',comparing);
  $('notes-section').hidden=!comparing;
+ $('photos-title').textContent=comparing?'Fotos de las cocciones':'Nombre, observaciones y foto';
+ $('results-title').textContent=comparing?'Comparación de resultados':'Resultados de la cocción';
  $('history-marker-key').open=false;
  $('history-chart-help').hidden=true;
  document.querySelector('[aria-controls="history-chart-help"]')?.setAttribute('aria-expanded','false');
  for(const section of document.querySelectorAll('#history-detail .history-section')){
-  section.open=!comparing||section.id==='temperature-section';
+  section.open=section.id==='temperature-section';
  }
 }
 for(const id of ['temperature-section','deviation-section']){
  $(id).ontoggle=()=>{
-  if($(id).open&&details.length>1&&page==='history')renderHistoryChart();
+  if($(id).open&&details.length&&page==='history')renderHistoryChart();
  };
 }
 $('back-history').onclick=async()=>{
@@ -2797,7 +2803,7 @@ for(const [button,target] of [['toggle-program-chart','program-chart-panel'],['t
  };
 }
 $('clear-selection').onclick=()=>{selectedFirings.clear();renderHistory();};
-for(const id of ['show-sv','show-deviation','show-program','show-segments','show-events'])$(id).onchange=renderHistoryChart;
+for(const id of ['show-sv','show-program','show-segments','show-events'])$(id).onchange=renderHistoryChart;
 $('repeat-firing').onclick=safe(async()=>{
  const firing=details[0];
  if(detailID===firing?.id&&canRepeatFiring(firing)&&canStartFiring())await prepareFiring(firing);

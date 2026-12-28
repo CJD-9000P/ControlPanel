@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.121
+
+- En Android, Atrás vuelve del editor a Mis curvas y pide confirmación si se perderían cambios.
+- El detalle de una cocción se abre con solo la temperatura desplegada. Nombre, observaciones y foto comparten sección.
+
 ## 0.7.120
 
 - Mis cocciones muestra el progreso de preparación y envío de fotos y permite ampliarlas a pantalla completa con los dedos, la rueda o los botones.
