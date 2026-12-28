@@ -100,6 +100,8 @@ public final class PanelActivity extends Activity {
     private OfflineView localSummary;
     private boolean webUpdateBusy;
     private WebView page;
+    private TextView switchCover;
+    private final Runnable finishSwitch = this::finishOvenSwitch;
     private String panelAddress;
     private volatile String panelTab;
     private int panelLoad;
@@ -266,6 +268,7 @@ public final class PanelActivity extends Activity {
         String currentTab = panelTab != null && panelTab.startsWith("history/") ? "history" : panelTab;
         String destinationTab = route == null ? currentTab : route;
         Runnable change = () -> {
+            coverOvenSwitch(profile.name());
             settings = profile;
             settings.select(this);
             if (page != null) {
@@ -695,6 +698,44 @@ public final class PanelActivity extends Activity {
         if (fragment != null && isPanelPage(loaded)) panelTab = fragment;
     }
 
+    // Keep only a non-interactive preview. The previous WebView is destroyed immediately.
+    private void coverOvenSwitch(String target) {
+        int w = panelContent.getWidth(), h = panelContent.getHeight();
+        if (w <= 0 || h <= 0) return;
+        panelHandler.removeCallbacks(finishSwitch);
+        if (switchCover == null) {
+            float scale = Math.min(1f, 1200f / Math.max(w, h));
+            Bitmap preview = Bitmap.createBitmap(Math.max(1, Math.round(w * scale)),
+                    Math.max(1, Math.round(h * scale)), Bitmap.Config.RGB_565);
+            android.graphics.Canvas canvas = new android.graphics.Canvas(preview);
+            canvas.scale(scale, scale);
+            panelContent.draw(canvas);
+            canvas.drawColor(0x99101213);
+            switchCover = new TextView(this);
+            switchCover.setBackground(new android.graphics.drawable.BitmapDrawable(getResources(), preview));
+            switchCover.setGravity(Gravity.CENTER);
+            switchCover.setTextColor(0xffe8ecea);
+            switchCover.setTextSize(18);
+            switchCover.setShadowLayer(6, 0, 1, 0xff000000);
+            switchCover.setClickable(true);
+            switchCover.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            panelContent.addView(switchCover, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        switchCover.setText("Cambiando a " + target + "…");
+        panelHandler.postDelayed(finishSwitch, 2000);
+    }
+
+    private void finishOvenSwitch() {
+        panelHandler.removeCallbacks(finishSwitch);
+        if (switchCover == null) return;
+        panelContent.removeView(switchCover);
+        switchCover = null;
+        if (page == null || isDestroyed() || isFinishing()) return;
+        if (panelUnavailable) displayOfflineMessage();
+        else if (!panelRendered) showPanelMessage("Conectando con " + settings.name() + "…");
+    }
+
     private void beginPanelLoad() {
         final int request = ++panelLoad;
         panelHandler.postDelayed(() -> {
@@ -710,10 +751,14 @@ public final class PanelActivity extends Activity {
     private void showPanelUnavailable() {
         if (panelUnavailable) return;
         panelUnavailable = true;
+        if (switchCover == null) displayOfflineMessage();
+        schedulePanelCheck(PANEL_RETRY_DELAY_MS);
+    }
+
+    private void displayOfflineMessage() {
         showPanelMessage("No se puede conectar con el panel. Comprueba tu conexión, la VPN si la usas "
                 + "y que el equipo del panel esté encendido y accesible."
                 + "\n\nLa app volverá a intentarlo automáticamente.");
-        schedulePanelCheck(PANEL_RETRY_DELAY_MS);
     }
 
     private void showPanelMessage(String message) {
@@ -732,6 +777,7 @@ public final class PanelActivity extends Activity {
         panelHandler.removeCallbacks(retryPanel);
         page.setVisibility(View.VISIBLE);
         offlineScroll.setVisibility(View.GONE);
+        finishOvenSwitch();
     }
 
     private void panelLoadFailed() {
@@ -912,8 +958,18 @@ public final class PanelActivity extends Activity {
                         panelLoadFailed();
                         return;
                     }
-                    panelRendered = true;
-                    showPanelContent();
+                    if (switchCover == null) {
+                        panelRendered = true;
+                        showPanelContent();
+                        return;
+                    }
+                    view.postVisualStateCallback(request, new WebView.VisualStateCallback() {
+                        @Override public void onComplete(long id) {
+                            if (view != page || id != panelLoad || panelUnavailable || isDestroyed()) return;
+                            panelRendered = true;
+                            showPanelContent();
+                        }
+                    });
                 });
             }
 
@@ -971,7 +1027,8 @@ public final class PanelActivity extends Activity {
         });
         panelContent.addView(page, 0, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        showPanelMessage("Conectando con " + settings.name() + "…");
+        if (switchCover == null) showPanelMessage("Conectando con " + settings.name() + "…");
+        else offlineScroll.setVisibility(View.GONE);
         page.loadUrl(panelUrl());
     }
 
@@ -1339,6 +1396,7 @@ public final class PanelActivity extends Activity {
     @Override public void onDestroy() {
         hideFullscreen(true);
         panelHandler.removeCallbacks(retryPanel);
+        panelHandler.removeCallbacks(finishSwitch);
         panelProbe.shutdownNow();
         if (pendingCsv != null) {
             pendingCsv.onReceiveValue(null);
