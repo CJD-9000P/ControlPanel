@@ -386,6 +386,17 @@
 </div>
 </form>
 </dialog>
+<dialog id="photo-dialog" aria-label="Foto de la cocción">
+  <div id="photo-screen">
+    <div class="photo-tools">
+      <button class="button secondary" id="photo-minus" aria-label="Reducir foto">−</button>
+      <button class="button secondary" id="photo-plus" aria-label="Ampliar foto">+</button>
+      <button class="button secondary" id="photo-fit">Ajustar</button>
+      <button class="button secondary" id="photo-close" autofocus>Cerrar</button>
+    </div>
+    <div id="photo-viewport"><img id="photo-image" draggable="false" alt=""></div>
+  </div>
+</dialog>
 <dialog id="firing-chart-dialog" aria-labelledby="firing-chart-title">
   <div id="firing-chart-fullscreen">
     <div id="firing-chart-live" hidden>

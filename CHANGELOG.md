@@ -1,5 +1,9 @@
 # Cambios del producto
 
+## 0.7.120
+
+- Mis cocciones muestra el progreso de preparación y envío de fotos y permite ampliarlas a pantalla completa con los dedos, la rueda o los botones.
+
 ## 0.7.119
 
 - El servidor observa la alimentación externa y registra avisos de batería baja en equipos Linux con sensores.

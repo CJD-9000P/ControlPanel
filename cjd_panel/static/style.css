@@ -461,10 +461,9 @@ footer > a {
 
 #firing-photo-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}
 #firing-photo-list .tool-buttons {margin-top:8px}
-#firing-photo-list img {display:block;width:100%;max-height:430px;object-fit:contain;margin-top:8px;border-radius:7px}
 .history-chart-open,#program-chart[aria-disabled="false"] {cursor:zoom-in}
 .history-chart-open:focus-visible,#program-chart[aria-disabled="false"]:focus-visible {outline:3px solid var(--green);outline-offset:3px}
-#firing-chart-dialog {
+#photo-dialog, #firing-chart-dialog {
   width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;
   background:var(--surface);overflow:hidden;
 }
@@ -708,3 +707,10 @@ footer > a {
 #action-dialog input {display:block;width:100%;margin:8px 0 16px}
 #action-dialog .setting-actions {display:flex;flex-wrap:wrap;gap:8px}
 #confirm-message {max-height:48dvh;overflow:auto}
+
+#photo-screen {display:flex;flex-direction:column;width:100%;height:100%;background:var(--surface)}
+.photo-tools {display:flex;justify-content:center;gap:6px;padding:8px;border-bottom:1px solid var(--line)}
+.photo-tools .button {min-width:42px;padding:6px 12px}
+#photo-viewport {flex:1;min-height:0;overflow:hidden;touch-action:none;user-select:none;cursor:grab}
+#photo-viewport:active {cursor:grabbing}
+#photo-image {display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}

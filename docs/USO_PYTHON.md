@@ -35,7 +35,7 @@ En **Mis curvas**, pulsa **Buscar** junto al número de curvas en la biblioteca.
 
 La estrella de **Mis curvas** ordena las favoritas primero en la biblioteca y al iniciar. En **Mis cocciones** puedes ordenar por fecha, duración, nombre o temperatura máxima.
 
-En el detalle de una cocción cerrada puedes añadir, sustituir o quitar una foto. El panel guarda una copia JPEG de hasta 500 KB en SQLite, incluida en la copia de seguridad. Las gráficas y comparativas muestran sus datos antes de descargar una foto. Pulsa **Ver foto** para cargarla.
+En el detalle de una cocción cerrada puedes añadir, sustituir o quitar una foto. El panel guarda una copia JPEG de hasta 500 KB en SQLite, incluida en la copia de seguridad. Las gráficas y comparativas muestran sus datos antes de descargar una foto. Durante la subida verás cuándo se prepara, se envía y se guarda la foto. Pulsa **Ver foto** para abrirla a pantalla completa. Amplía con dos dedos, la rueda del ratón o los botones + y −. Arrastra para recorrerla y pulsa **Ajustar** para verla entera.
 
 ## Actualizar memorias al editar o importar una curva
 

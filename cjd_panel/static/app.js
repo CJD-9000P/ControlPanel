@@ -1511,7 +1511,7 @@ async function navigate(next){
  if(next===page||savingProfile)return;
  if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
  firingDirty=false;
- if(page==='history'){if(chartDialog.open)chartDialog.close();detailRequest++;setFiringLoading(false);for(const url of firingPhotoUrls)URL.revokeObjectURL(url);firingPhotoUrls.clear();$('firing-photo-list').innerHTML='';}
+ if(page==='history'){if(photoDialog.open)photoDialog.close();if(chartDialog.open)chartDialog.close();detailRequest++;setFiringLoading(false);for(const url of firingPhotoUrls)URL.revokeObjectURL(url);firingPhotoUrls.clear();$('firing-photo-list').innerHTML='';}
  closeCurvePicker();
  if(next==='configuration')configurationReturn=page;
  if(page==='configuration')configurationRequest++;
@@ -2194,11 +2194,11 @@ function renderFiringPhotos(){
  $('firing-photo-list').innerHTML=entries.map(f=>`<article class="note-preview" data-photo-card="${escapeHTML(f.id)}">
   <strong>${escapeHTML(details.length>1?comparisonName(f,details.indexOf(f)):f.name)}</strong>
   <div class="tool-buttons">
-   ${f.has_photo?'<button type="button" class="button secondary" data-photo-action="view" aria-expanded="false">Ver foto</button>':''}
+   ${f.has_photo?'<button type="button" class="button secondary" data-photo-action="view" aria-haspopup="dialog">Ver foto</button>':''}
    ${detailID===f.id&&f.ended_at?`<button type="button" class="button secondary" data-photo-action="upload">${f.has_photo?'Sustituir foto':'Añadir foto'}</button>
    ${f.has_photo?'<button type="button" class="button secondary" data-photo-action="delete">Quitar foto</button>':''}`:''}
   </div>
-  <img alt="Foto de ${escapeHTML(f.name)}" hidden>
+  <div class="history-loading" role="status" hidden><progress aria-label="Procesando foto"></progress><span></span></div>
  </article>`).join('');
 }
 async function resizeFiringPhoto(file){
@@ -2216,14 +2216,107 @@ async function resizeFiringPhoto(file){
  }
  throw Error('No se pudo comprimir la foto a 500 KB. Prueba con una imagen más pequeña.');
 }
-async function updateFiringPhoto(id,method,body){
+const photoDialog=$('photo-dialog'),photoScreen=$('photo-screen'),photoViewport=$('photo-viewport'),photoImage=$('photo-image');
+const photoPointers=new Map();
+let photoScale=1,photoX=0,photoY=0,photoFullscreen=false;
+function positionPhoto(scale,x,y){
+ const w=photoViewport.clientWidth,h=photoViewport.clientHeight;
+ const fit=Math.min(w/photoImage.naturalWidth,h/photoImage.naturalHeight);
+ const limit=(v,size,space)=>Math.sign(v)*Math.min(Math.abs(v),Math.max(0,(size*fit*scale-space)/2));
+ photoX=limit(x,photoImage.naturalWidth,w);
+ photoY=limit(y,photoImage.naturalHeight,h);
+ photoScale=scale;
+ photoImage.style.transform=`translate(${photoX}px,${photoY}px) scale(${scale})`;
+ $('photo-minus').disabled=scale<=1;
+ $('photo-plus').disabled=scale>=8;
+}
+function zoomPhoto(factor,x=0,y=0,dx=0,dy=0){
+ const scale=Math.min(8,Math.max(1,photoScale*factor));
+ positionPhoto(scale,x+dx+(photoX-x)*scale/photoScale,y+dy+(photoY-y)*scale/photoScale);
+}
+function fitPhoto(){photoPointers.clear();positionPhoto(1,0,0);}
+$('photo-fit').onclick=fitPhoto;
+$('photo-minus').onclick=()=>zoomPhoto(1/1.5);
+$('photo-plus').onclick=()=>zoomPhoto(1.5);
+$('photo-close').onclick=()=>photoDialog.close();
+photoViewport.onwheel=e=>{
+ e.preventDefault();
+ const b=photoViewport.getBoundingClientRect();
+ zoomPhoto(e.deltaY<0?1.2:1/1.2,e.clientX-b.left-b.width/2,e.clientY-b.top-b.height/2);
+};
+photoViewport.onpointerdown=e=>{
+ if(e.button!==0||photoPointers.size>=2)return;
+ photoViewport.setPointerCapture(e.pointerId);
+ photoPointers.set(e.pointerId,e);
+};
+photoViewport.onpointermove=e=>{
+ const prev=photoPointers.get(e.pointerId);
+ if(!prev)return;
+ photoPointers.set(e.pointerId,e);
+ const dx=e.clientX-prev.clientX,dy=e.clientY-prev.clientY;
+ if(photoPointers.size===1){zoomPhoto(1,0,0,dx,dy);return;}
+ const other=[...photoPointers.values()].find(p=>p.pointerId!==e.pointerId);
+ const distance=p=>Math.max(1,Math.hypot(p.clientX-other.clientX,p.clientY-other.clientY));
+ const b=photoViewport.getBoundingClientRect();
+ zoomPhoto(distance(e)/distance(prev),(prev.clientX+other.clientX-b.width)/2-b.left,
+  (prev.clientY+other.clientY-b.height)/2-b.top,dx/2,dy/2);
+};
+photoViewport.onpointerup=photoViewport.onpointercancel=photoViewport.onlostpointercapture=e=>photoPointers.delete(e.pointerId);
+new ResizeObserver(()=>{if(photoDialog.open)fitPhoto();}).observe(photoViewport);
+photoDialog.onclose=()=>{
+ if(document.fullscreenElement===photoScreen)document.exitFullscreen().catch(()=>{});
+ photoFullscreen=false;
+ photoPointers.clear();
+ photoImage.removeAttribute('src');
+};
+document.addEventListener('fullscreenchange',()=>{
+ if(document.fullscreenElement===photoScreen)photoFullscreen=true;
+ else if(photoFullscreen&&photoDialog.open)photoDialog.close();
+});
+async function openPhoto(card,id){
+ if(!card.dataset.url){
+  const blob=await api('firings/'+id+'/photo',{download:true});
+  if(!card.isConnected)return;
+  card.dataset.url=URL.createObjectURL(blob);
+  firingPhotoUrls.add(card.dataset.url);
+ }
+ photoImage.src=card.dataset.url;
+ photoImage.alt='Foto de '+card.querySelector('strong').textContent;
+ await photoImage.decode();
+ if(!card.isConnected)return;
+ photoDialog.showModal();
+ fitPhoto();
+ if(document.fullscreenEnabled&&matchMedia('(pointer:coarse)').matches)photoScreen.requestFullscreen?.()?.catch(()=>{});
+}
+function photoStatus(id,message){
+ for(const card of $('firing-photo-list').children){
+  const status=card.querySelector('[role=status]');
+  status.hidden=!message||card.dataset.photoCard!==id;
+  status.querySelector('span').textContent=status.hidden?'':message;
+  for(const button of card.querySelectorAll('button'))button.disabled=!!message;
+ }
+}
+async function updateFiringPhoto(id,method,file){
  if(photoWriting)return;
  photoWriting=true;
  try{
+  if(method==='GET'){
+   const card=Array.from($('firing-photo-list').children).find(c=>c.dataset.photoCard===id);
+   if(!card.dataset.url)photoStatus(id,'Cargando foto…');
+   await openPhoto(card,id);
+   return;
+  }
+  let body;
+  if(file){
+   photoStatus(id,'Preparando foto…');
+   body=await resizeFiringPhoto(file);
+  }
+  photoStatus(id,file?'Subiendo foto…':'Quitando foto…');
   const result=await api('firings/'+id+'/photo',{method,body,headers:body?{'Content-Type':'image/jpeg'}:{}});
   const firing=details.find(f=>f.id===id);
   if(firing){firing.has_photo=result.has_photo;renderFiringPhotos();}
- }finally{photoWriting=false;}
+  toast(file?'Foto guardada':'Foto eliminada');
+ }finally{photoWriting=false;photoStatus(null,'');}
 }
 $('firing-photo-list').onclick=safe(async event=>{
  const button=event.target.closest('[data-photo-action]');
@@ -2234,28 +2327,13 @@ $('firing-photo-list').onclick=safe(async event=>{
   $('firing-photo-file').click();
  }else if(button.dataset.photoAction==='delete'){
   if(await confirmAction('Quitar foto','Se eliminará la foto de esta cocción.'))await updateFiringPhoto(id,'DELETE');
- }else{
-  const image=card.querySelector('img');
-  if(image.hidden&&!image.hasAttribute('src')){
-   button.disabled=true;
-   try{
-    const blob=await api('firings/'+id+'/photo',{download:true});
-    if(!card.isConnected)return;
-    const url=URL.createObjectURL(blob);
-    firingPhotoUrls.add(url);
-    image.src=url;
-   }finally{button.disabled=false;}
-  }
-  image.hidden=!image.hidden;
-  button.textContent=image.hidden?'Ver foto':'Ocultar foto';
-  button.setAttribute('aria-expanded',String(!image.hidden));
- }
+ }else await updateFiringPhoto(id,'GET');
 });
 $('firing-photo-file').onchange=safe(async event=>{
  const id=photoUploadId,file=event.target.files[0];
  event.target.value='';
  photoUploadId=null;
- if(id&&file)await updateFiringPhoto(id,'PUT',await resizeFiringPhoto(file));
+ if(id&&file)await updateFiringPhoto(id,'PUT',file);
 });
 function canRepeatFiring(firing){
  return !!firing?.ended_at&&firing.snapshot?.length===20&&firing.snapshot.slice(0,19).some(segment=>segment.minutes>0);
@@ -2300,6 +2378,7 @@ function setFiringLoading(loading){
 }
 let historyListScroll=0;
 function handlePanelBack(){
+ if(photoDialog.open){photoDialog.close();return true;}
  if(chartDialog.open){
   if(!$('comparison-options').hidden)setComparisonOptions(false);
   else chartDialog.close();
