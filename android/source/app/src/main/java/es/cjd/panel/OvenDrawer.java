@@ -77,10 +77,14 @@ final class OvenDrawer extends Dialog {
         if (profiles.size() < PanelSettings.MAX_PROFILES)
             action("＋  Añadir horno", GREEN, () -> edit.accept(PanelSettings.newProfile(activity)));
         if (!profiles.isEmpty()) action("Gestionar hornos", INK, () -> {
-            String[] names = new String[profiles.size()];
-            for(int i=0;i<names.length;i++) names[i]=profiles.get(i).name();
-            new android.app.AlertDialog.Builder(activity).setTitle("Gestionar hornos")
-                    .setItems(names,(d,i)->edit.accept(profiles.get(i))).setNegativeButton("Cancelar",null).show();
+            LinearLayout content = PanelUi.column(activity,18);
+            android.app.AlertDialog menu = PanelUi.sheet(activity,"Gestionar hornos",content);
+            for (PanelSettings profile:profiles) {
+                PanelUi.row(content,menu,R.drawable.menu_settings,profile.name(),
+                        profile.id.equals(selected.id) ? "Seleccionado · Editar perfil" : "Editar perfil",
+                        () -> edit.accept(profile));
+            }
+            menu.show();
         });
         setContentView(root);
         window.setLayout(MATCH,MATCH);

@@ -1,0 +1,73 @@
+package es.cjd.panel;
+
+import org.json.JSONObject;
+import java.io.IOException;
+
+/** The panel owns the idle check and validates the version again on installation. */
+final class PanelRelease {
+    final String installed, target;
+    final boolean idle, legacy;
+
+    private PanelRelease(String installed, JSONObject result, boolean legacy) throws Exception {
+        this.installed = installed;
+        this.legacy = legacy;
+        String version = result.isNull("version") ? "" : result.getString("version");
+        if (!version.isEmpty() && !valid(version)) throw new IOException("Versión publicada inválida.");
+        target = version;
+        idle = result.optBoolean("update_idle", false);
+    }
+
+    private static boolean valid(String value) {
+        return value.matches("[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}");
+    }
+
+    static String installed(String root) throws Exception {
+        JSONObject health = PanelHttp.json(root+"healthz", "", null);
+        String version = health.optString("version");
+        if (!"ok".equals(health.optString("status")) || !valid(version))
+            throw new IOException("Versión del panel sin confirmar.");
+        return version;
+    }
+
+    static PanelRelease check(String root, String password, String installed) throws Exception {
+        try {
+            JSONObject data = PanelHttp.json(root+"api/update/check", password, new JSONObject(), 18000);
+            if (!data.has("version") || !data.has("update_idle")) throw new IOException("Consulta incompleta.");
+            return new PanelRelease(installed, data, false);
+        } catch (PanelHttp.HttpError e) {
+            if (e.code != 404) throw e;
+            JSONObject state = PanelHttp.json(root+"api/state", password, null);
+            JSONObject update = state.optJSONObject("update");
+            return new PanelRelease(installed, new JSONObject()
+                    .put("version", update == null || update.isNull("version") ? "" : update.optString("version",""))
+                    .put("update_idle", state.optBoolean("update_idle")), true);
+        }
+    }
+
+    boolean available() {
+        if (target.isEmpty()) return false;
+        String[] old = installed.split("[.]"), next = target.split("[.]");
+        for (int i=0; i<3; i++) {
+            int diff = Integer.parseInt(next[i])-Integer.parseInt(old[i]);
+            if (diff!=0) return diff>0;
+        }
+        return false;
+    }
+    boolean ready() { return available() && idle; }
+
+    String status() {
+        if (!available()) return legacy ? "Este panel no admite la consulta inmediata." : "Al día";
+        return "Disponible "+target+(idle ? "" :
+                " · Bloqueada. El horno debe estar comunicado, parado y sin programación ni otra actualización.");
+    }
+
+    boolean request(String root, String password) throws Exception {
+        if (!ready()) return false;
+        String current = installed(root);
+        if (!installed.equals(current)) return false;
+        PanelRelease fresh = check(root, password, current);
+        if (!fresh.ready() || !target.equals(fresh.target)) return false;
+        PanelHttp.json(root+"api/update", password, new JSONObject().put("version",target), 18000);
+        return true;
+    }
+}

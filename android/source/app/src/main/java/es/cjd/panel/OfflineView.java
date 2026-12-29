@@ -1,6 +1,5 @@
 package es.cjd.panel;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -46,7 +45,7 @@ final class OfflineView extends LinearLayout {
     static void show(Context context, PanelSettings settings) {
         ScrollView scroll = new ScrollView(context);
         scroll.addView(new OfflineView(context, settings, true));
-        new AlertDialog.Builder(context).setTitle(settings.name() + " · Historial local")
+        new PanelUi.Builder(context).setTitle(settings.name() + " · Historial local")
                 .setView(scroll).setPositiveButton("Cerrar", null).show();
     }
 

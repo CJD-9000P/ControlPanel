@@ -1,0 +1,88 @@
+package es.cjd.panel;
+
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.json.JSONObject;
+
+public final class PanelReleaseTest {
+    static volatile String version = "0.7.124", target = "0.7.125";
+    static volatile boolean idle = true;
+    static volatile int responseCode = 200;
+    static AtomicInteger starts = new AtomicInteger();
+
+    public static void main(String[] args) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            int http = 200;
+            JSONObject result = new JSONObject();
+            switch (path) {
+                case "/healthz":
+                    result.put("status","ok").put("version",version);
+                    break;
+                case "/api/update/check":
+                    assert exchange.getRequestMethod().equals("POST");
+                    assert "1".equals(exchange.getRequestHeaders().getFirst("X-CJD-Request"));
+                    http = responseCode;
+                    result.put("version",target == null ? JSONObject.NULL : target).put("update_idle",idle);
+                    break;
+                case "/api/state":
+                    result.put("update_idle",idle).put("update",new JSONObject().put("version",target));
+                    break;
+                case "/api/update":
+                    assert exchange.getRequestMethod().equals("POST");
+                    String body = new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8);
+                    assert target.equals(new JSONObject(body).getString("version"));
+                    starts.incrementAndGet();
+                    break;
+                default: throw new AssertionError(path);
+            }
+            byte[] data = result.toString().getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(http,data.length);
+            exchange.getResponseBody().write(data);
+            exchange.close();
+        });
+        String root = "http://127.0.0.1:"+server.getAddress().getPort()+"/";
+        server.start();
+        try {
+            PanelRelease release = PanelRelease.check(root,"",PanelRelease.installed(root));
+            assert release.ready();
+            idle = false;
+            assert !release.request(root,"");
+            assert !PanelRelease.check(root,"",version).ready();
+            idle = true;
+            version = "0.7.123";
+            assert !release.request(root,"");
+            version = "0.7.124";
+            target = "0.7.126";
+            assert !release.request(root,"");
+            target = "0.7.99";
+            assert !PanelRelease.check(root,"",version).ready();
+            target = null;
+            assert PanelRelease.check(root,"",version).status().equals("Al día");
+            assert !release.request(root,"");
+            responseCode = 404;
+            assert PanelRelease.check(root,"",version).legacy;
+            for (int code : new int[]{401,403,503}) {
+                responseCode = code;
+                try {
+                    PanelRelease.check(root,"",version);
+                    throw new AssertionError("HTTP "+code);
+                } catch (IOException expected) {}
+            }
+            assert starts.get()==0;
+            responseCode = 200;
+            target = "0.7.125";
+            assert release.request(root,"");
+            assert starts.get()==1;
+        } finally { server.stop(0); }
+        try {
+            PanelRelease.installed(root);
+            throw new AssertionError("Sin conexión");
+        } catch (IOException expected) {}
+        System.out.println("OK · actualización, bloqueo, versión distinta, panel antiguo, errores y desconexión");
+    }
+}

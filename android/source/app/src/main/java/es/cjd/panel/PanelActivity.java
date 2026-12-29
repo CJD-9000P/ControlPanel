@@ -98,7 +98,7 @@ public final class PanelActivity extends Activity {
     private LinearLayout offlinePanel;
     private ScrollView offlineScroll;
     private OfflineView localSummary;
-    private boolean webUpdateBusy;
+    private UpdateCenter updates;
     private WebView page;
     private TextView switchCover;
     private final Runnable finishSwitch = this::finishOvenSwitch;
@@ -284,7 +284,7 @@ public final class PanelActivity extends Activity {
                 + "typeof dirty !== 'undefined' && (dirty || firingDirty) ? 1 : 0", result -> {
             if (currentPage != page || isFinishing() || isDestroyed()) return;
             if ("2".equals(result)) showStatus("Espera a que termine la operación en el horno actual.");
-            else if ("1".equals(result)) new AlertDialog.Builder(this)
+            else if ("1".equals(result)) new PanelUi.Builder(this)
                     .setMessage("Tienes cambios sin guardar. ¿Quieres cambiar de horno?")
                     .setNegativeButton("Cancelar", null)
                     .setPositiveButton("Cambiar", (dialog, which) -> change.run()).show();
@@ -302,188 +302,107 @@ public final class PanelActivity extends Activity {
     }
 
     private void showMenu() {
-        String[] items = {"Ajustes", "Ayuda", "Buscar actualización de Android", "Actualizar panel web", "Historial local", "Mis hornos", "Acerca de"};
-        new AlertDialog.Builder(this).setItems(items, (dialog, selected) -> {
-            if (selected == 0) editSettings();
-            else if (selected == 1) showHelp();
-            else if (selected == 2) checkForUpdate();
-            else if (selected == 3) updateWebPanel();
-            else if (selected == 4) OfflineView.show(this, settings);
-            else if (selected == 5) chooseOven();
-            else showUseNotice(false);
-        }).show();
+        LinearLayout body = PanelUi.column(this, 18);
+        AlertDialog menu = PanelUi.sheet(this, "CJD Control Panel", body);
+        PanelUi.row(body, menu, R.drawable.menu_settings, "Ajustes",
+                settings.configured() ? settings.name() + " · Conexión y avisos" : "Configurar el primer horno", this::editSettings);
+        PanelUi.row(body, menu, R.drawable.menu_update, "Actualizaciones",
+                "Android y todos los paneles web", this::showUpdates);
+        PanelUi.row(body, menu, R.drawable.menu_history, "Historial local",
+                "Lecturas y avisos de este horno", () -> OfflineView.show(this, settings));
+        PanelUi.section(body, "INFORMACIÓN");
+        PanelUi.row(body, menu, R.drawable.menu_help, "Ayuda", "Guía de uso y conexión", this::showHelp);
+        PanelUi.row(body, menu, R.drawable.menu_about, "Acerca de",
+                "Android " + AppUpdates.installed(this).versionName, () -> showUseNotice(false));
+        menu.show();
+    }
+
+    private void showUpdates() {
+        if (updateBusy || (updates != null && updates.busy())) {
+            showStatus("Hay una actualización en curso. Espera a que termine.");
+            return;
+        }
+        updates = new UpdateCenter(this);
+    }
+
+    void panelUpdated(String root) {
+        if (!settings.configured() || !root.equals(settings.serverUrl())) return;
+        WebView current = page;
+        if (current == null) return;
+        current.evaluateJavascript("(typeof busy !== 'undefined' && busy) || (typeof savingProfile !== 'undefined' && savingProfile)"
+                + " || (typeof dirty !== 'undefined' && dirty) || (typeof firingDirty !== 'undefined' && firingDirty)", result -> {
+            if (page != current || isDestroyed() || isFinishing() || !root.equals(settings.serverUrl())) return;
+            if ("false".equals(result)) refreshPanel();
+            else showStatus("Panel actualizado. Guarda los cambios antes de recargar.");
+        });
     }
 
     private void showHelp() {
-        String help = "<b>Conectar con el panel</b><br>"
-                + "Necesitas un CJD‑9000P, un adaptador RS485–USB y el servidor CJD Control Panel en Linux. "
+        LinearLayout body = PanelUi.column(this, 18);
+        helpCard(body, "Conectar con el panel",
+                "Necesitas un CJD‑9000P, un adaptador RS485–USB y el servidor CJD Control Panel en Linux. "
                 + "Puedes probar primero el simulador sin conectar el horno.<br><br>"
                 + "Conecta el móvil y el servidor a la misma red o a una red privada como Tailscale. "
                 + "En «Ajustes» escribe la IP del servidor. La app buscará el horno en 8080 y el simulador en 8090. "
                 + "Si usas otro puerto, escríbelo junto a la IP.<br><br>"
                 + "Si el icono de red se pone rojo, verás los últimos datos recibidos. "
                 + "Espera a que se recupere la conexión para guardar o enviar órdenes. "
-                + "Mantén el editor abierto para conservar los cambios sin guardar.<br><br>"
-                + "<b>Historial local</b><br>"
-                + "En el menú puedes ver las últimas 150 entradas y la gráfica de la última cocción observada de cada horno. "
+                + "Mantén el editor abierto para conservar los cambios sin guardar.");
+        helpCard(body, "Historial local",
+                "En el menú puedes ver las últimas 150 entradas y la gráfica de la última cocción observada de cada horno. "
                 + "El móvil guarda muestras mientras la vigilancia recibe lecturas. Son datos históricos. "
                 + "Un posible corte eléctrico combina pérdida de alimentación del servidor y de Modbus. "
-                + "Si el móvil no llega al servidor no puede comprobar la causa.<br><br>"
-                + "<b>Hornos y avisos</b><br>"
-                + "Pulsa el logotipo o el nombre del horno, o desliza desde el borde izquierdo para ver Mis hornos. Allí puedes consultar las lecturas, cambiar de horno o gestionar perfiles. "
+                + "Si el móvil no llega al servidor no puede comprobar la causa.");
+        helpCard(body, "Hornos y avisos",
+                "Pulsa el logotipo o el nombre del horno, o desliza desde el borde izquierdo para ver Mis hornos. Allí puedes consultar las lecturas, cambiar de horno o gestionar perfiles. "
                 + "Cada perfil guarda su propia dirección, contraseña y avisos. "
-                + "Permite las notificaciones en Android para recibir los avisos de una cocción activa.<br><br>"
-                + "<b>Pestañas y actualizaciones</b><br>"
-                + "En una comparativa, Atrás cierra primero las opciones o la gráfica ampliada y después vuelve a Mis cocciones.<br><br>"
-                + "Desliza hacia un lado para cambiar de pestaña. En el menú puedes actualizar la app Android "
-                + "o el panel web por separado.<br><br>"
+                + "Permite las notificaciones en Android para recibir los avisos de una cocción activa.");
+        helpCard(body, "Pestañas y actualizaciones",
+                "En una comparativa, Atrás cierra primero las opciones o la gráfica ampliada y después vuelve a Mis cocciones.<br><br>"
+                + "Desliza hacia un lado para cambiar de pestaña. En «Actualizaciones» puedes consultar Android y todos tus paneles. "
+                + "Instala cada versión por separado o actualiza los paneles disponibles por turnos.<br><br>"
                 + "<a href=\"https://github.com/CJD-9000P/ControlPanel/blob/main/docs/ANDROID.md\">"
-                + "Guía de Android y solución de problemas</a>.";
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Ayuda")
-                .setMessage(Html.fromHtml(help, Html.FROM_HTML_MODE_COMPACT))
-                .setPositiveButton("Cerrar", null).show();
-        TextView message = dialog.findViewById(android.R.id.message);
-        message.setMovementMethod(LinkMovementMethod.getInstance());
+                + "Guía de Android y solución de problemas</a>.");
+        PanelUi.sheet(this, "Ayuda", body).show();
+    }
+
+    private void helpCard(LinearLayout body, String title, String html) {
+        LinearLayout card = PanelUi.card(body);
+        card.addView(PanelUi.text(this, title, 16, PanelUi.GREEN, true));
+        TextView content = PanelUi.text(this, "", 15, PanelUi.WHITE, false);
+        content.setPadding(0,dp(6),0,0);
+        content.setLineSpacing(dp(2),1);
+        content.setText(Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT));
+        content.setLinkTextColor(PanelUi.GREEN);
+        content.setMovementMethod(LinkMovementMethod.getInstance());
+        card.addView(content);
     }
 
     private void showUseNotice(boolean firstOpen) {
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
-                .setTitle(firstOpen ? "Uso y limitaciones" : "Acerca de CJD Control Panel")
-                .setMessage(firstOpen ? USE_NOTICE : "Versión " + AppUpdates.installed(this).versionName + "\n\n" + USE_NOTICE)
-                .setCancelable(!firstOpen)
-                .setPositiveButton(firstOpen ? "Continuar" : "Cerrar", (window, which) -> {
-                    if (firstOpen) {
-                        PanelSettings.application(this).edit().putBoolean(NOTICE_SEEN, true).apply();
-                        openConfiguredPanel(true);
-                    }
-                });
-        dialog.show();
-    }
-
-    private void updateWebPanel() {
-        if (webUpdateBusy) return;
-        if (!settings.configured()) { editSettings(); return; }
-        final String root = settings.serverUrl();
-        webUpdateBusy = true;
-        panelProbe.execute(() -> {
-            try {
-                String password = settings.password();
-                JSONObject result = checkWebUpdate(root, password);
-                String version = result.optString("version", "");
-                boolean canInstall = result.optBoolean("update_idle");
-                boolean legacy = result.optBoolean("legacy");
-                panelHandler.post(() -> {
-                    webUpdateBusy = false;
-                    if (isFinishing() || isDestroyed() || !root.equals(settings.serverUrl())) return;
-                    if (!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+")) {
-                        showStatus(legacy ? "Este panel aún no admite la consulta inmediata."
-                                : "El panel web ya está actualizado.");
-                        return;
-                    }
-                    if (!canInstall) {
-                        showStatus("Disponible la versión " + version + ". El horno aún no permite instalarla.");
-                        return;
-                    }
-                    new AlertDialog.Builder(this).setTitle("Actualizar panel web")
-                            .setMessage("Se instalará la versión " + version + " y el panel se reiniciará.")
-                            .setNegativeButton("Cancelar", null)
-                            .setPositiveButton("Actualizar", (dialog, button) -> startWebUpdate(root, password, version))
-                            .show();
-                });
-            } catch (Exception error) {
-                panelHandler.post(() -> {
-                    webUpdateBusy = false;
-                    if (!isFinishing() && !isDestroyed()) showStatus(error instanceof IOException && error.getMessage() != null
-                            ? error.getMessage() : "No se pudo consultar la actualización del panel web.");
-                });
-            }
-        });
-    }
-
-    private JSONObject checkWebUpdate(String root, String password) throws Exception {
-        try {
-            return PanelHttp.json(root + "api/update/check", password, new JSONObject(), 18000);
-        } catch (PanelHttp.HttpError error) {
-            if (error.code != 404) throw error;
-            JSONObject status = PanelHttp.json(root + "api/state", password, null);
-            JSONObject update = status.optJSONObject("update");
-            return new JSONObject().put("version", update == null ? "" : update.optString("version", ""))
-                    .put("update_idle", status.optBoolean("update_idle")).put("legacy", true);
+        if (!firstOpen) {
+            LinearLayout body = PanelUi.column(this,18);
+            LinearLayout brand = PanelUi.card(body);
+            ImageView logo = new ImageView(this);
+            logo.setImageResource(R.drawable.cjd_wordmark);
+            logo.setContentDescription("CJD Control Panel");
+            brand.addView(logo, -1, dp(36));
+            TextView version = PanelUi.text(this, "Android · " + AppUpdates.installed(this).versionName, 14, PanelUi.MUTED, false);
+            version.setGravity(Gravity.CENTER);
+            version.setPadding(0,dp(10),0,0);
+            brand.addView(version);
+            PanelUi.section(body,"USO Y LIMITACIONES");
+            body.addView(PanelUi.text(this,USE_NOTICE,15,PanelUi.WHITE,false));
+            PanelUi.sheet(this,"Acerca de",body).show();
+            return;
         }
+        new PanelUi.Builder(this).setTitle("Uso y limitaciones").setMessage(USE_NOTICE)
+                .setCancelable(false).setPositiveButton("Continuar", (window, which) -> {
+                    PanelSettings.application(this).edit().putBoolean(NOTICE_SEEN, true).apply();
+                    openConfiguredPanel(true);
+                }).show();
     }
 
-    private void startWebUpdate(String root, String password, String version) {
-        if (webUpdateBusy || !root.equals(settings.serverUrl())) return;
-        webUpdateBusy = true;
-        panelProbe.execute(() -> {
-            String message;
-            boolean requested = false;
-            try {
-                JSONObject result = PanelHttp.json(root + "api/update", password, new JSONObject().put("version", version));
-                message = result.optString("message", "Preparando la actualización del panel web.");
-                requested = true;
-            } catch (Exception error) {
-                message = error.getMessage() == null ? "No se pudo actualizar el panel web." : error.getMessage();
-            }
-            final String feedback = message;
-            final boolean accepted = requested;
-            panelHandler.post(() -> {
-                webUpdateBusy = false;
-                if (isFinishing() || isDestroyed() || !root.equals(settings.serverUrl())) return;
-                showStatus(feedback);
-                if (accepted) watchWebUpdate(root, version, 18);
-            });
-        });
-    }
-
-    private void watchWebUpdate(String root, String version, int remaining) {
-        panelHandler.postDelayed(() -> {
-            if (isFinishing() || isDestroyed() || !root.equals(settings.serverUrl())) return;
-            panelProbe.execute(() -> {
-                boolean installed = false;
-                try {
-                    installed = version.equals(PanelHttp.json(root + "healthz", "", null).optString("version"));
-                } catch (Exception ignored) { }
-                final boolean finished = installed;
-                panelHandler.post(() -> {
-                    if (isFinishing() || isDestroyed() || !root.equals(settings.serverUrl())) return;
-                    if (finished) refreshPanel();
-                    else if (remaining > 1) watchWebUpdate(root, version, remaining - 1);
-                    else showStatus("No se ha podido confirmar la actualización del panel web.");
-                });
-            });
-        }, 5000);
-    }
-
-    private void checkForUpdate() {
-        if (updateBusy) return;
-        updateBusy = true;
-        showStatus("Buscando actualizaciones en GitHub…");
-        new Thread(() -> {
-            try {
-                AppUpdates.Release release = AppUpdates.check();
-                runOnUiThread(() -> {
-                    updateBusy = false;
-                    if (isFinishing() || isDestroyed()) return;
-                    if (release.code <= AppUpdates.installed(this).versionCode) {
-                        showStatus("Tienes la última versión publicada.");
-                    } else {
-                        new AlertDialog.Builder(this).setTitle("Versión " + release.version + " disponible")
-                                .setMessage("Descarga la actualización desde GitHub y confirma la instalación en Android.")
-                                .setNegativeButton("Cancelar", null)
-                                .setPositiveButton("Descargar", (dialog, button) -> downloadUpdate(release)).show();
-                    }
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> {
-                    updateBusy = false;
-                    if (!isDestroyed()) showStatus("No se pudo consultar GitHub.");
-                });
-            }
-        }, "cjd-update-check").start();
-    }
-
-    private void downloadUpdate(AppUpdates.Release release) {
+    void downloadUpdate(AppUpdates.Release release) {
         if (updateBusy) return;
         updateBusy = true;
         showStatus("Descargando actualización…");
@@ -505,7 +424,7 @@ public final class PanelActivity extends Activity {
 
     private void installUpdate() {
         if (!getPackageManager().canRequestPackageInstalls()) {
-            new AlertDialog.Builder(this).setTitle("Permiso de instalación")
+            new PanelUi.Builder(this).setTitle("Permiso de instalación")
                     .setMessage("Para continuar, permite que CJD Control Panel solicite la instalación de la actualización.")
                     .setNegativeButton("Cancelar", null)
                     .setPositiveButton("Abrir ajustes", (dialog, button) -> {
@@ -1217,6 +1136,7 @@ public final class PanelActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         int padding = Math.round(20 * getResources().getDisplayMetrics().density);
         form.setPadding(padding, 0, padding, padding);
+        PanelUi.section(form,"PERFIL Y CONEXIÓN");
         EditText name = field(form, "Nombre del horno", profile.configured() ? profile.name() : "", InputType.TYPE_CLASS_TEXT);
         EditText alias = field(form, "Alias para Actividad reciente", profile.alias(), InputType.TYPE_CLASS_TEXT);
         EditText url = field(form, "IP o dirección del panel", profile.configured() ? profile.address() : "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -1229,19 +1149,21 @@ public final class PanelActivity extends Activity {
         }
         int signed = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
                 | InputType.TYPE_NUMBER_FLAG_SIGNED;
+        PanelUi.section(form,"LÍMITES DE AVISO");
         EditText max = field(form, "Temperatura máxima (°C)", formatTemperature(profile.max()), signed);
         EditText deviation = field(form, "Diferencia máxima PV/SV (°C)", formatTemperature(profile.deviation()), signed);
         TextView note = new TextView(this);
         note.setText("El aviso de desviación entre la temperatura leída y la temperatura objetivo solo se activa en las rampas de subida.");
         form.addView(note);
-        TextView alertTitle = new TextView(this);
-        alertTitle.setText("Avisos con sonido y vibración");
-        alertTitle.setPadding(0, dp(16), 0, 0);
-        form.addView(alertTitle);
+        note.setTextColor(PanelUi.MUTED);
+        note.setPadding(0, dp(8), 0, 0);
+        PanelUi.section(form,"SONIDO Y VIBRACIÓN");
         EnumMap<PanelSettings.Alert, CheckBox> checkboxes = new EnumMap<>(PanelSettings.Alert.class);
         for (PanelSettings.Alert alert : PanelSettings.Alert.values()) {
             CheckBox checkbox = new CheckBox(this);
             checkbox.setText(alert.label);
+            checkbox.setMinHeight(dp(46));
+            checkbox.setTextColor(PanelUi.WHITE);
             checkbox.setChecked(profile.enabled(alert));
             checkbox.setButtonTintList(ColorStateList.valueOf(0xff29bc6c));
             form.addView(checkbox);
@@ -1253,11 +1175,11 @@ public final class PanelActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(form);
 
-        AlertDialog.Builder settingsDialog = new AlertDialog.Builder(this).setTitle("Ajustes").setView(scroll)
+        AlertDialog.Builder settingsDialog = new PanelUi.Builder(this).setTitle(existingProfile ? profile.name() : "Añadir horno").setView(scroll)
                 .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null);
         if (profile.configured() && PanelSettings.profiles(this).size() > 1) {
             settingsDialog.setNeutralButton("Quitar horno", (ignored, which) ->
-                    new AlertDialog.Builder(this).setMessage("¿Quitar " + profile.name() + " de Android y de sus avisos?")
+                    new PanelUi.Builder(this).setMessage("¿Quitar " + profile.name() + " de Android y de sus avisos?")
                             .setNegativeButton("Cancelar", null).setPositiveButton("Quitar", (confirm, action) -> {
                                 for (PanelSettings other : PanelSettings.profiles(this)) {
                                     if (!other.id.equals(profile.id)) {
@@ -1349,7 +1271,7 @@ public final class PanelActivity extends Activity {
                         validation.setText("");
                         String[] labels = found.stream().map(candidate ->
                                 PanelSettings.addressRole(candidate) + " · " + candidate).toArray(String[]::new);
-                        new AlertDialog.Builder(this).setTitle("Elige el panel")
+                        new PanelUi.Builder(this).setTitle("Elige el panel")
                                 .setItems(labels, (ignored, index) -> save.accept(found.get(index)))
                                 .setNegativeButton("Cancelar", null).show();
                     });
@@ -1388,13 +1310,21 @@ public final class PanelActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         labelParams.topMargin = dp(16);
         layout.addView(title, labelParams);
-        input.setPadding(input.getPaddingLeft(), dp(2), input.getPaddingRight(), input.getPaddingBottom());
+        title.setTextColor(PanelUi.MUTED);
+        input.setBackground(PanelUi.box(this, 0xff101413, 0xff37433e, 10));
+        input.setTextColor(PanelUi.WHITE);
+        input.setHintTextColor(PanelUi.MUTED);
+        input.setMinHeight(dp(46));
+        input.setPadding(dp(12), dp(7), dp(12), dp(7));
+        input.setOnFocusChangeListener((v, focused) -> input.setBackground(
+                PanelUi.box(this, 0xff101413, focused ? PanelUi.GREEN : 0xff37433e, 10)));
         layout.addView(input);
         return input;
     }
 
     @Override public void onDestroy() {
         if (ovenDrawer != null) ovenDrawer.dismiss();
+        if (updates != null) updates.destroy();
         hideFullscreen(true);
         panelHandler.removeCallbacks(retryPanel);
         panelHandler.removeCallbacks(finishSwitch);
