@@ -1443,6 +1443,10 @@ function showConfigurationWarning(unconfirmed){
 function updateConfigurationControls(){
  if(!configuration||page!=='configuration')return;
  const reg=configuration.registers;
+ const unavailable=configurationBusy||state.server_unavailable;
+ $('configuration-import').disabled=!!unavailable;
+ $('configuration-export').disabled=!!unavailable||!configuration.export_id;
+ if(!reg)return;
  let draft,error='';
  try{draft=configurationDraft();}catch(e){error=e.message;}
  updateSettingGuides(draft);
@@ -1455,7 +1459,6 @@ function updateConfigurationControls(){
  const physical=configuration.mode==='physical';
  const pending=configuration.proposal;
  const edited=configurationEdited(draft);
- const unavailable=configurationBusy||state.server_unavailable;
  if(physical&&!state.online&&configuration.confirmed){
   configuration.confirmed=false;
   $('configuration-status').textContent='Última lectura · '+date(configuration.timestamp);
@@ -1505,8 +1508,48 @@ function backupDetails(p){
   .map(([key,code,label])=>`<div><dt><strong>${code}</strong>${label}</dt><dd>${p.registers[key]}</dd></div>`).join('');
  return `<details><summary>Ver valores guardados</summary><dl>${rows}</dl></details>`;
 }
+const transferOrigins={
+ 'import-lectura':'Lectura de origen','import-reconstruida':'Referencia reconstruida · sin confirmar',
+ 'import-sin-confirmar':'Lectura de origen sin confirmar','import-simulador':'Datos de simulador'
+};
+function transferCard(){
+ return `<article class="card" id="configuration-transfer">
+ <h2>Transferir configuración</h2>
+ <div class="setting-actions">
+ <button class="button secondary" id="configuration-export" ${configuration.export_id?'':'hidden'}>Exportar CSV</button>
+ <button class="button secondary" id="configuration-import">Importar CSV</button></div>
+ <p class="helper">${configuration.registers?'Se exportan los ajustes leídos o recuperados, sin ediciones pendientes. ':''}Importar guarda un perfil para revisar.</p>
+ <div id="configuration-imports"></div></article>`;
+}
+function transferDetails(p,index){
+ const current=configuration.registers;
+ const changes=current?Object.keys(p.registers).filter(k=>current[k]!==p.registers[k]):[];
+ const select=!!current&&!configuration.proposal&&changes.length>0;
+ const code=(k,v)=>configuration.digits[k]?runCode(v):v;
+ const rows=configurationGroups.flatMap(([,items])=>items).filter(([k])=>Number.isInteger(p.registers[k]))
+  .map(([k,name,label])=>{
+   const changed=changes.includes(k);
+   const checkbox=select&&changed?`<input type="checkbox" value="${k}" aria-label="Preparar ${name}">`:'';
+   return `<label class="transfer-row${changed?' different':''}"><span>${checkbox}</span><span>${name}<small>${label}</small></span>
+     <span>${current?code(k,current[k]):'—'}</span><span>${code(k,p.registers[k])}</span></label>`;
+  }).join('');
+ const info=!current?'Podrás comparar al recibir la primera lectura de este horno.':
+  !changes.length?'Los valores coinciden con la referencia de este horno.':
+  configuration.proposal?'Revisa antes los ajustes pendientes de este horno.':
+  'Selecciona los cambios que quieras preparar. Comprueba el sensor, las salidas y los límites de este horno. Prepara Sn, CtrL, oPt, CF y Loc de uno en uno.';
+ return `<article><strong>${escapeHTML(p.name)}</strong>
+ <small>${transferOrigins[p.kind]} · ${escapeHTML(date(p.timestamp))}</small>
+ <details><summary>${current?'Comparar · '+changes.length+(changes.length===1?' diferencia':' diferencias'):'Ver valores importados'}</summary>
+ <p class="helper">${info}</p>
+ <div class="transfer-row helper"><span></span><span>Ajuste</span><span>Destino</span><span>Origen</span></div>
+ ${rows}
+ ${select?`<button class="button secondary" data-prepare-transfer="${index}">Preparar selección</button>`:''}</details>
+ <button class="text-button" data-remove-preset="${index}">Eliminar perfil</button></article>`;
+}
 function renderPresets(){
- $('configuration-presets').innerHTML=configuration.presets.map((p,i)=>
+ const imported=p=>Object.hasOwn(transferOrigins,p.kind);
+ $('configuration-imports').innerHTML=configuration.presets.map((p,i)=>imported(p)?transferDetails(p,i):'').join('');
+ $('configuration-presets').innerHTML=configuration.presets.map((p,i)=>imported(p)?'':
   `<article><strong>${escapeHTML(p.name)}</strong><small>${p.kind==='profile'?'Perfil':'Copia'} · ${escapeHTML(date(p.timestamp))} · AL4 ${escapeHTML(p.registers.B7)} · run ${escapeHTML(runCode(p.registers.C2))}</small>
   ${backupDetails(p)}<div class="setting-actions"><button class="button secondary" data-preset="${i}">${p.kind==='profile'?'Cargar perfil':'Preparar restauración'}</button>
   <button class="button secondary" data-remove-preset="${i}">Eliminar</button></div></article>`).join('')||'<p class="helper">Todavía no hay perfiles ni copias para esta conexión.</p>';
@@ -1514,15 +1557,23 @@ function renderPresets(){
 function renderConfiguration(result){
  configuration=result;
  const reg=result.registers;
- const initial={...reg,...result.proposal?.settings};
  const values=$('configuration-values');
+ if(!reg){
+  showConfigurationWarning(true);
+  $('configuration-status').textContent='Todavía no hay una lectura de este horno. Puedes guardar un perfil importado mientras esperas la conexión.';
+  values.innerHTML=transferCard()+'<div id="configuration-presets" hidden></div>';
+  renderPresets();
+  updateConfigurationControls();
+  return;
+ }
+ const initial={...reg,...result.proposal?.settings};
  const run=runFields.map(([label,choices],i)=>`<label>${label}<select id="run-digit-${i}">${choices.map((choice,j)=>`<option value="${j}">${j} · ${choice}</option>`).join('')}</select></label>`).join('');
  const rows=configurationGroups.map(([title,fields])=>{
   const items=fields.filter(([k])=>!['B7','C2'].includes(k)&&Number.isInteger(reg[k])).map(([k,code,label])=>
    `<div><dt><span><strong>${code}</strong>${label}</span>${configurationHelp(k,code)}</dt><dd>${settingInput(k,reg[k])}</dd><dd data-setting-note="${k}" hidden></dd></div>${settingGuide(k,reg[k])}`).join('');
   return items?`<details class="card"><summary>${title}</summary><dl>${items}</dl></details>`:'';
  });
- values.innerHTML=configurationComparison(result)+`<details class="card" id="configuration-editor"><summary>RUN y AL4 · Inicio y preparación</summary>
+ values.innerHTML=configurationComparison(result)+transferCard()+`<details class="card" id="configuration-editor"><summary>RUN y AL4 · Inicio y preparación</summary>
  <h2>RUN · Referencia ${runCode(reg.C2)} ${configurationHelp('C2','run')}</h2>${settingGuide('C2',reg.C2)}
  ${run}<p>Valor resultante <strong id="run-result"></strong></p><p id="power-warning"></p>
  <h2>AL4 · Preparación ${configurationHelp('B7','AL4')}</h2>${settingGuide('B7',reg.B7)}
@@ -1546,6 +1597,32 @@ function renderConfiguration(result){
  renderPresets();
  setConfigurationDraft(initial);
 }
+let configurationFileRequest=0;
+$('configuration-file').onchange=safe(async event=>{
+ const file=event.target.files[0],current=configuration,request=configurationFileRequest;
+ event.target.value='';
+ if(!file||!current||configurationBusy||request!==configurationRequest||page!=='configuration')return;
+ if(!file.size||file.size>16384)throw Error('Selecciona el CSV de configuración del CJD de hasta 16 KB.');
+ configurationBusy=true;
+ updateConfigurationControls();
+ try{
+  const body={operation:'import_configuration',token:current.token,mode_generation:state.mode_generation,csv:await file.text()};
+  if(request!==configurationRequest)return;
+  const preview=await api('commands',{method:'POST',body});
+  if(request!==configurationRequest)return;
+  const msg=[`Origen · ${preview.name}`,transferOrigins[preview.kind]+' · '+date(preview.timestamp),
+    `Destino · ${state.oven?.name||'Este horno'}`,
+    `${Object.keys(preview.registers).length} parámetros · RUN ${runCode(preview.registers.C2)} · AL4 ${preview.registers.B7}`,
+    'Solo se guardará el perfil en el panel. El programador y los cambios pendientes se mantienen.'].join('\n');
+  if(!await confirmAction('¿Guardar el perfil importado?',msg)||request!==configurationRequest)return;
+  const result=await api('commands',{method:'POST',body:{...body,confirmed:true}});
+  if(request!==configurationRequest)return;
+  current.presets=result.presets;
+  renderPresets();
+  $('configuration-transfer').scrollIntoView({block:'start'});
+  toast(result.added?'Perfil importado. El CJD sigue sin cambios.':'Este perfil ya estaba guardado.');
+ }finally{configurationBusy=false;updateConfigurationControls();}
+});
 $('configuration-values').oninput=updateConfigurationControls;
 $('configuration-values').onclick=safe(async event=>{
  const button=event.target.closest('button');
@@ -1553,6 +1630,29 @@ $('configuration-values').onclick=safe(async event=>{
  const help=button.getAttribute('aria-controls');
  if(help){$(help).hidden=!$(help).hidden;button.setAttribute('aria-expanded',String(!$(help).hidden));updateConfigurationControls();return;}
  const current=configuration,request=configurationRequest;
+ if(button.id==='configuration-import'){
+  configurationFileRequest=request;
+  $('configuration-file').click();
+  return;
+ }
+ if(button.id==='configuration-export'){
+  if(current.export_id)await download('profiles/cjd-'+current.export_id+'/csv','configuracion-cjd.csv');
+  return;
+ }
+ if(button.dataset.prepareTransfer!==undefined){
+  if(!current.registers||current.proposal)return;
+  const profile=current.presets[button.dataset.prepareTransfer];
+  const keys=[...button.closest('details').querySelectorAll('input:checked')].map(e=>e.value);
+  if(!keys.length)throw Error('Marca al menos un ajuste diferente.');
+  if(keys.length>1&&keys.some(k=>['C3','C1','A9','A2','AA'].includes(k)))
+   throw Error('Prepara Sn, CtrL, oPt, CF y Loc de uno en uno, sin otros cambios.');
+  if(hasConfigurationEdits()&&!await confirmAction('¿Sustituir la edición actual?','Se perderán los ajustes sin guardar.'))return;
+  if(request!==configurationRequest)return;
+  setConfigurationDraft({...current.registers,...Object.fromEntries(keys.map(k=>[k,profile.registers[k]]))});
+  $('configuration-actions').scrollIntoView({block:'center'});
+  toast('Selección preparada para revisar. El CJD sigue sin cambios.');
+  return;
+ }
  if(button.id==='configuration-review'){
   $('configuration-actions').scrollIntoView({block:'center'});
   return;
@@ -1628,7 +1728,7 @@ $('configuration-values').onclick=safe(async event=>{
 // Wait for normal state polling. Never replay a write or replace an open editor.
 let pendingConfigurationRead=null;
 function hasConfigurationEdits(){
- if(!configuration||page!=='configuration')return false;
+ if(!configuration?.registers||page!=='configuration')return false;
  try{return !!$('preset-name').value||configurationEdited(configurationDraft());}
  catch{return true;}
 }
@@ -1658,7 +1758,7 @@ async function readConfigurationWhenReady(){
  pendingConfigurationRead=null;
  status.textContent=state.online?'Leyendo la configuración…':'Buscando la última configuración guardada…';
  try{
-  const result=await api('commands',{method:'POST',body:{operation:'read_configuration',mode_generation:state.mode_generation,allow_cached:allowCached}});
+  const result=await api('commands',{method:'POST',body:{operation:'read_configuration',mode_generation:state.mode_generation,allow_cached:allowCached,include_presets:true}});
   if(pending.request!==configurationRequest)return;
   if(!result){
    showConfigurationWarning(true);

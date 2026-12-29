@@ -13,7 +13,7 @@ import time
 import uuid
 from .auth import PROTECTED_ACTIONS
 from .analysis import chart_items, curve_key, grouped_chart_indices
-from .controller_settings import LIMITS, DIGITS, validate_settings, ordered_changes
+from .controller_settings import LIMITS, DIGITS, validate_settings, ordered_changes, parse_configuration_csv
 from .model import integer, profile, utcnow
 from .modbus import CommunicationError, MEMORIES
 
@@ -249,7 +249,8 @@ class Worker:
                     self.command_origin, self.command_deadline, self.command_guard = 'app', None, None
                     self.command_adapter_epoch = None
                 if operation not in ('read_configuration', 'save_configuration', 'delete_configuration',
-                                      'queue_configuration', 'discard_configuration'):
+                                      'queue_configuration', 'discard_configuration',
+                                      'export_configuration', 'import_configuration'):
                     next_poll = 0
         finally:
             self._close_connection_probe()
@@ -879,11 +880,12 @@ class Worker:
         proposal = self.store.configuration_proposal(source) if self.mode == 'physical' else None
         if len(self.configuration_reads) >= 32:
             self.configuration_reads.pop(next(iter(self.configuration_reads)))
-        self.configuration_reads[token] = dict(source=source, generation=self.generation,
-            epoch=getattr(self.adapter, 'epoch', 0) if confirmed else None, registers=registers.copy(),
+        export_id = uuid.uuid4().hex if registers else None
+        self.configuration_reads[token] = dict(source=source, generation=self.generation, export_id=export_id,
+            epoch=getattr(self.adapter, 'epoch', 0) if confirmed else None, registers=registers and registers.copy(),
             timestamp=timestamp, reconstructed=reconstructed, proposal_id=proposal and proposal['id'])
         return dict(registers=registers, timestamp=timestamp, mode=self.mode, token=token, limits=LIMITS, digits=DIGITS,
-                    confirmed=confirmed, reconstructed=reconstructed, proposal=proposal,
+                    confirmed=confirmed, reconstructed=reconstructed, proposal=proposal, export_id=export_id,
                     presets=self.store.controller_presets(source))
 
     @staticmethod
@@ -892,13 +894,32 @@ class Worker:
         return validate_settings(target, registers)
 
     def _configuration(self, operation, data):
+        source = self._memory_source()
+        if operation == 'export_configuration':
+            # The download URL has its own identifier and cannot authorize any edit.
+            ident = data.get('id')
+            saved = next((r for r in self.configuration_reads.values()
+                          if ident and r['export_id'] == ident and r['source'] == source
+                          and r['generation'] == self.generation), None)
+            if not saved:
+                raise ValueError('Vuelve a abrir la configuración antes de exportar.')
+            origin = 'sin-confirmar'
+            if self.mode == 'simulator':
+                origin = 'simulador'
+            elif saved['reconstructed']:
+                origin = 'reconstruida'
+            elif (saved['epoch'] is not None and saved['epoch'] == getattr(self.adapter, 'epoch', 0)
+                  and self.snapshot(compact=True)['online']):
+                origin = 'lectura'
+            return dict(registers=saved['registers'].copy(), timestamp=saved['timestamp'], origin=origin)
         if data.get('mode_generation') != self.generation:
             raise ValueError('Ha cambiado la conexión. Vuelve a abrir la configuración.')
-        source = self._memory_source()
         if operation == 'read_configuration':
             if not self.snapshot(compact=True)['online']:
                 if self.mode == 'physical' and data.get('allow_cached') is True:
                     cached = self.store.last_configuration(source)
+                    if not cached and data.get('include_presets') is True:
+                        return self._configuration_view(None, timestamp='', confirmed=False)
                     return self._configuration_view(**cached, confirmed=False) if cached else None
                 raise ValueError('Sin comunicación con el programador.')
             return self._configuration_view(self._configuration_block())
@@ -915,6 +936,14 @@ class Worker:
                 raise ValueError('Selecciona un perfil o una copia.')
             self.store.remove_controller_preset(source, ident)
             return self.store.controller_presets(source)
+        if operation == 'import_configuration':
+            preset = parse_configuration_csv(data.get('csv'))
+            if data.get('confirmed') is not True:
+                return preset
+            added = self.store.save_controller_preset(source, **preset)
+            return dict(added=added, presets=self.store.controller_presets(source))
+        if not registers:
+            raise ValueError('Se necesita una lectura del programador de destino antes de editar ajustes.')
         if operation == 'save_configuration':
             kind = data.get('kind')
             name = data.get('name')
@@ -993,7 +1022,7 @@ class Worker:
                 and (data.get('_permit') is not self.action_permit or data.get('mode_generation') != self.generation)):
             raise ValueError('La orden requiere confirmación con clave desde el panel.')
         if operation in ('read_configuration', 'save_configuration', 'delete_configuration', 'apply_configuration',
-                         'queue_configuration', 'discard_configuration'):
+                         'queue_configuration', 'discard_configuration', 'import_configuration', 'export_configuration'):
             if origin != 'app' or time.monotonic() < self.update_until:
                 raise ValueError('Configuración no disponible.')
             return self._configuration(operation, data)

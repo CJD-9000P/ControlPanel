@@ -1,4 +1,9 @@
 """Whitelist of supported CJD register values, expressed as raw FC03/FC16 integers."""
+import csv
+from datetime import datetime
+import io
+import re
+
 from .model import integer
 
 # Code, lower bound, upper bound, discrete values (when applicable).
@@ -15,6 +20,57 @@ LIMITS = {
 }
 DIGITS = {'C1': (4, 1, 1, 1), 'C2': (4, 2, 1, 2)}
 PAIRS = (('A4', 'A5'), ('AD', 'AE'))
+TRANSFER_HEADER = ['CJD-9000P', 'configuracion-v1']
+TRANSFER_COLUMNS = ['Registro', 'Parametro', 'Valor']
+TRANSFER_ORIGINS = ('lectura', 'sin-confirmar', 'reconstruida', 'simulador')
+
+
+def configuration_csv(oven, snapshot):
+    """Portable settings only. Never include a USB path, credentials or program data."""
+    registers = snapshot['registers']
+    if registers.get('A3') != 0:
+        raise ValueError('Solo se pueden transferir ajustes con la escala entera del panel (dP 0).')
+    settings = {k: registers[k] for k in LIMITS}
+    validate_settings(settings, settings)
+    out = io.StringIO(newline='')
+    writer = csv.writer(out)
+    writer.writerow([*TRANSFER_HEADER, 'Origen · ' + oven, snapshot['timestamp'], snapshot['origin']])
+    writer.writerow(TRANSFER_COLUMNS)
+    for k, value in settings.items():
+        writer.writerow(['0x' + k, LIMITS[k][0], f'{value:04d}' if k in DIGITS else value])
+    return out.getvalue().encode('utf-8-sig')
+
+
+def parse_configuration_csv(text):
+    if not isinstance(text, str) or not text or len(text.encode('utf-8')) > 16384:
+        raise ValueError('Elige una configuración CJD en CSV de hasta 16 KB.')
+    rows = csv.reader(io.StringIO(text.removeprefix('\ufeff')), strict=True)
+    header = next(rows, [])
+    if (len(header) != 5 or header[:2] != TRANSFER_HEADER or not header[2].startswith('Origen · ')
+            or header[4] not in TRANSFER_ORIGINS or next(rows, []) != TRANSFER_COLUMNS):
+        raise ValueError('Selecciona el CSV de configuración del CJD-9000P exportado desde el engranaje.')
+    name = header[2].removeprefix('Origen · ').strip()
+    if not name or len(name) > 120 or not name.isprintable():
+        raise ValueError('Nombre de horno no válido.')
+    try:
+        if datetime.fromisoformat(header[3]).tzinfo is None:
+            raise ValueError()
+    except ValueError:
+        raise ValueError('Fecha de configuración no válida.') from None
+    settings = {}
+    for row in rows:
+        if len(row) != 3 or not re.fullmatch(r'0x[A-F0-9]{2}', row[0]):
+            raise ValueError('Fila de configuración no válida.')
+        key = row[0][2:]
+        if key not in LIMITS or row[1] != LIMITS[key][0] or key in settings:
+            raise ValueError('Parámetro desconocido, de solo lectura o repetido.')
+        if not re.fullmatch(r'-?[0-9]{1,5}', row[2]):
+            raise ValueError(f'El valor de {row[1]} debe ser un entero.')
+        settings[key] = int(row[2])
+    if settings.keys() != LIMITS.keys():
+        raise ValueError('Faltan parámetros en la configuración.')
+    return dict(name=name, timestamp=header[3], kind='import-' + header[4],
+                registers=validate_settings(settings, settings))
 
 
 def validate_settings(target, current):

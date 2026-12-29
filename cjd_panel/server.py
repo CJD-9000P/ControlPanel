@@ -28,6 +28,7 @@ from socketserver import ThreadingMixIn
 from . import __version__
 from .auth import PROTECTED_ACTIONS, ActionAccess, PasswordVerifier, supplied_password
 from .config import PanelConfig
+from .controller_settings import configuration_csv
 from .oven_directory import (DIRECTORY_PATH, MAX_DIRECTORY_BYTES, DirectoryConflict, DirectoryUnavailable,
                             OvenDirectory)
 from .model import integer, utcnow
@@ -532,6 +533,16 @@ class Application:
                     raise ValueError("Se esperaba un objeto JSON.")
                 return self.json(self.store.set_favorite(ident, data.get('favorite')))
             if len(parts) == 4 and parts[3] == "csv" and method == "GET":
+                # The Android file picker already handles /profiles/<id>/csv.
+                # Curve IDs are hex UUIDs. Use a separate namespace for CJD profiles.
+                if re.fullmatch(r'cjd-[a-f0-9]{32}', ident):
+                    snapshot = self._worker_result('export_configuration', {'id': ident[4:]})
+                    oven = self.oven_directory.panel_view(self.oven) if self.oven_directory else self.oven
+                    name = oven.get('name') or 'CJD-9000P'
+                    day = datetime.fromisoformat(snapshot['timestamp']).astimezone().date()
+                    filename = profile_csv_filename(f"Configuración CJD - {name} - {day}")
+                    return self.download(configuration_csv(name, snapshot), 'configuracion-cjd.csv',
+                                         'text/csv; charset=utf-8', utf8_filename=filename)
                 p = self.store.get_profile(ident)
                 rows = [{"name": p["name"], "notes": p["notes"], "segment": i, **s} for i,s in enumerate(p["segments"], 1)]
                 filename = profile_csv_filename(p["name"])
@@ -552,7 +563,8 @@ class Application:
             if not isinstance(data, dict):
                 raise ValueError("Se esperaba una orden JSON.")
             if data.get('operation') in ('apply_configuration', 'save_configuration', 'delete_configuration',
-                                         'queue_configuration', 'discard_configuration') and not settings_allowed:
+                                         'queue_configuration', 'discard_configuration',
+                                         'import_configuration') and not settings_allowed:
                 return self.error(403, 'Acceso de configuración no permitido.')
             operation = data.get('operation')
             secret = data.pop('action_password', None)

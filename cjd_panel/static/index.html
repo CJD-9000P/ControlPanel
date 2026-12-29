@@ -254,11 +254,12 @@
     <button id="configuration-info" type="button" class="button secondary curve-help-button memory-unconfirmed" aria-label="Información sobre la última configuración guardada" aria-controls="configuration-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
   </div>
   <div id="configuration-help" class="curve-help-content" hidden>
-    <p>Estos valores proceden del servidor. Pueden haber cambiado en el teclado del CJD. Puedes editar y guardar una propuesta aunque el programador esté apagado.</p>
+    <p>La última lectura guardada puede haber cambiado en el teclado del CJD. Si hay una referencia de este horno, puedes editarla y guardar una propuesta aunque esté apagado. Los perfiles importados se guardan por separado hasta que puedas comparar.</p>
     <p>Al volver la comunicación, compara la propuesta con el horno. Solo se enviará si lo confirmas con la clave.</p>
   </div>
   <p class="helper" role="status" id="configuration-status"></p>
   <button type="button" class="button secondary" id="configuration-retry" hidden>Reintentar lectura</button>
+  <input type="file" id="configuration-file" accept=".csv,text/csv" hidden>
   <div id="configuration-values"></div>
 </section>
 <div id="help-pages" hidden>

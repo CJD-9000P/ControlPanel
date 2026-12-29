@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.127
+
+- **Configuración → Transferir configuración** permite exportar los 27 ajustes editables del CJD-9000P a CSV e importarlos como perfil en otro panel. El archivo conserva el horno de origen, la fecha y el tipo de lectura.
+- El destino puede guardar y consultar un perfil antes de conectar su primer CJD. Al disponer de una referencia propia, permite comparar y preparar solo las diferencias seleccionadas. La importación conserva las propuestas pendientes y nunca envía órdenes.
+
 ## 0.7.126
 
 - Con el CJD apagado, **Configuración** permite consultar la última referencia del puerto físico y editarla. La **i** roja explica el aviso **Sin lectura confirmada**. En instalaciones anteriores, el panel puede recuperar la referencia de una copia completa y de los cambios verificados del mismo envío.

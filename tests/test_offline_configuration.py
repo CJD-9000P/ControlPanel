@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from cjd_panel.controller_settings import LIMITS, configuration_csv, parse_configuration_csv
 from cjd_panel.modbus import CommunicationError
 from cjd_panel.store import Store
 from cjd_panel.worker import Worker
@@ -195,4 +196,72 @@ class OfflineConfigurationTest(unittest.TestCase):
         self.worker._poll()
         self.offline()
         self.assertEqual(self.read()['registers']['C2'],1110)
+        self.assertFalse(self.adapter.writes)
+
+    def portable_csv(self):
+        values = {k:max(0,low) for k,(_,low,*_) in LIMITS.items()}
+        values.update(A3=0, A5=1100, A4=-50, C2=110, B7=5, C3=712, BF=8)
+        return configuration_csv('Taller', dict(registers=values, timestamp='2026-01-02T03:04:05+00:00',
+                                                origin='reconstruida')).decode('utf-8')
+
+    def test_import_without_first_reading_stays_separate_across_restart(self):
+        self.offline()
+        def empty_view():
+            return self.command('read_configuration',allow_cached=True,include_presets=True)
+        view=empty_view()
+        self.assertIsNone(view['registers'])
+        csv=self.portable_csv()
+        with self.assertRaises(ValueError):
+            self.command('export_configuration',id=None)
+        saved=self.command('import_configuration',view,csv=csv,confirmed=True)
+        preset=saved['presets'][0]
+        self.assertEqual(preset['registers']['C2'],110)
+        self.assertEqual(preset['registers']['A4'],-50)
+        self.assertNotIn('BF',preset['registers'])
+        self.assertEqual(preset['kind'],'import-reconstruida')
+        self.assertIsNone(self.store.last_configuration(self.source))
+        with self.assertRaises(ValueError):
+            self.propose(view,B7=8)
+        with self.assertRaises(ValueError):
+            self.apply(view,B7=8)
+        self.restart()
+        self.assertEqual(empty_view()['presets'],[preset])
+        self.assertIsNone(self.store.configuration_proposal(self.source))
+        self.reconnect()
+        live=self.read()
+        self.assertEqual(live['registers']['B7'],3)
+        self.assertEqual(live['presets'][0]['registers']['B7'],5)
+        self.assertFalse(self.adapter.writes)
+
+    def test_invalid_configuration_csv_and_wrong_source_rejected(self):
+        csv=self.portable_csv()
+        view=self.read()
+        for bad in (csv.replace('0110','1119'),csv.replace('0xB7','0xC4'),csv.replace('0xB7','0xBF'),
+                    csv.replace('AL4,5','run,5'),csv+'0xB7,AL4,1',csv.replace('-50','1100'),
+                    csv.replace('configuracion-v1','desconocido'),csv[:-18],csv*500,'abc',''):
+            with self.subTest(sample=bad[-18:]),self.assertRaises(ValueError):
+                self.command('import_configuration',view,csv=bad,confirmed=True)
+        with self.assertRaises(ValueError):
+            self.worker._execute('import_configuration',dict(csv=csv,confirmed=True,mode_generation=0,
+                                                            token=view['token']),origin='mqtt')
+        self.adapter.port='/dev/other'
+        with self.assertRaises(ValueError):
+            self.command('import_configuration',view,csv=csv,confirmed=True)
+        with self.assertRaises(ValueError):
+            self.command('export_configuration',id=view['export_id'])
+        self.assertFalse(self.store.controller_presets(self.source))
+        self.assertFalse(self.adapter.writes)
+
+    def test_export_uses_snapshot_without_draft_or_serial_reads(self):
+        values=parse_configuration_csv(self.portable_csv())['registers']
+        self.adapter.registers.update({int(k,16):v for k,v in values.items()})
+        view=self.read()
+        self.offline()
+        proposal=self.propose(view,B7=8)['proposal']
+        with patch.object(self.adapter,'read',side_effect=AssertionError):
+            snapshot=self.command('export_configuration',id=view['export_id'])
+            self.assertEqual(snapshot['origin'],'sin-confirmar')
+            self.assertEqual(snapshot['registers']['B7'],5)
+            self.command('import_configuration',view,csv=self.portable_csv(),confirmed=True)
+        self.assertEqual(self.store.configuration_proposal(self.source),proposal)
         self.assertFalse(self.adapter.writes)

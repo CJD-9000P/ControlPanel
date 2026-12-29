@@ -133,6 +133,37 @@ class PanelTest(unittest.TestCase):
         with patch.object(self.app, '_worker_result', return_value={}):
             self.assertEqual(self.request('commands', 'POST', {'operation':'run'})['status'], 200)
 
+    def test_configuration_csv_download_and_review_before_import(self):
+        self.app = Application(self.worker, self.store, oven_name='Esmaltes, norte')
+        view = self.order('read_configuration', mode_generation=0)
+        path = 'profiles/cjd-' + view['export_id'] + '/csv'
+        addr = {'REMOTE_ADDR':'127.0.0.1'}
+        self.assertNotEqual(view['token'], view['export_id'])
+        csv = self.request(path)
+        self.assertEqual(csv['status'], 200, csv.get('json'))
+        self.assertIn("filename*=UTF-8''Configuraci",csv['headers']['Content-Disposition'])
+        text = csv['body'].decode('utf-8-sig')
+        self.assertIn(',simulador', text)
+        self.assertIn('0xC2,run,0000', text)
+        for field in ('0xBF','0xC0','0xA3',view['token'],view['export_id']):
+            self.assertNotIn(field,text)
+        payload = dict(operation='import_configuration',csv=text,token=view['token'],mode_generation=0)
+        with patch.object(self.adapter, 'write') as write:
+            result = self.request('commands','POST',payload,addr)
+            self.assertEqual(result['status'],200,result.get('json'))
+            self.assertEqual(result['json']['name'],'Esmaltes, norte')
+            self.assertEqual(len(result['json']['registers']),27)
+            self.assertFalse(self.store.controller_presets(self.worker._memory_source()))
+            payload['confirmed']=True
+            self.assertEqual(self.request('commands','POST',payload,{'REMOTE_ADDR':'203.0.113.1'})['status'],403)
+            saved=self.request('commands','POST',payload,addr)['json']
+            self.assertTrue(saved['added'])
+            self.assertEqual(saved['presets'][0]['kind'],'import-simulador')
+            self.assertFalse(self.request('commands','POST',payload,addr)['json']['added'])
+            self.assertEqual(len(self.store.controller_presets(self.worker._memory_source())),1)
+            self.assertEqual(self.request('profiles/cjd-'+view['token']+'/csv')['status'],400)
+            write.assert_not_called()
+
     def test_configuration_profile_backup_and_restore(self):
         view = self.order('read_configuration', mode_generation=0)
         data = dict(mode_generation=0, token=view['token'])

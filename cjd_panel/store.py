@@ -323,11 +323,19 @@ class Store:
 
     def save_controller_preset(self, source, kind, name, registers, timestamp):
         with self.lock, self.db:
+            if kind.startswith('import-'):
+                for preset in self.controller_presets(source):
+                    if (preset['kind'].startswith('import-') and preset['name'] == name
+                            and preset['timestamp'] == timestamp):
+                        if preset['registers'] != registers:
+                            raise ValueError('Ya hay una configuración distinta de ese horno con la misma fecha.')
+                        return False
             if kind == 'profile' and any(r['kind'] == kind and r['name'].casefold() == name.casefold()
                                          for r in self.controller_presets(source)):
                 raise ValueError('Ya existe un perfil con ese nombre.')
             self.db.execute('INSERT INTO controller_presets VALUES (?,?,?,?,?,?)',
                             (uuid.uuid4().hex, source, kind, name, json.dumps(registers), timestamp))
+            return True
 
     def remove_controller_preset(self, source, ident):
         with self.lock, self.db:

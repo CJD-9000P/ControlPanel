@@ -157,6 +157,16 @@ El servidor del panel debe estar accesible. Si falta comunicación Modbus, verá
 
 La copia de seguridad SQLite incluye las referencias y las propuestas. Restaurarla o volver a conectar el horno nunca envía ajustes automáticamente.
 
+### Pasar los ajustes de un horno a otro
+
+1. Abre el panel del **horno de origen** y pulsa el engranaje. En **Transferir configuración**, pulsa **Exportar CSV**. Se guarda un archivo en el dispositivo desde el que abres el panel. Comprueba el nombre del horno y la fecha de la lectura.
+2. Cambia al **horno de destino**. En el engranaje, pulsa **Importar CSV** en la misma sección. Elige el archivo, revisa el origen, el destino, RUN y AL4, y confirma. El panel guarda un perfil independiente. Puedes hacerlo con ambos CJD apagados. Si importas dos veces la misma referencia, el perfil se conserva una sola vez.
+3. Si el destino nunca se ha comunicado con su programador, usa **Ver valores importados** para consultar el perfil. La primera lectura propia del destino habilitará **Comparar**. La columna **Destino** muestra la referencia local y **Origen** los ajustes importados. Una referencia reconstruida o sin confirmar puede estar desactualizada.
+4. Marca las diferencias que quieras revisar y pulsa **Preparar selección**. Al principio todas están desmarcadas. Si ya hay una propuesta pendiente, resuélvela antes de preparar otra. Prepara Sn, CtrL, oPt, CF y Loc individualmente. Comprueba que coinciden la sonda, las salidas y las características de ambos hornos.
+5. Comprueba el borrador. Puedes deshacerlo, guardarlo pendiente si el horno está desconectado u ocupado, o usar **Revisar y enviar** cuando se cumplan las condiciones de envío. La importación por sí sola nunca escribe en el programador.
+
+El CSV incluye los 27 parámetros editables de la última lectura o referencia recuperada. Se excluyen los borradores, las propuestas pendientes, los campos de solo lectura y los datos de conexión. El ajuste SPC selecciona una memoria del destino y no copia su contenido. Las curvas, las cocciones y las claves se mantienen en cada panel. Para transferir ajustes utiliza este CSV específico. Restaurar una copia SQLite sustituiría otros datos del destino.
+
 ### Perfiles y restauración
 
 1. **Crear copia de la lectura** guarda en SQLite los registros leídos al abrir la pantalla, con su fecha. Si has editado algún campo, la copia sigue conservando los valores originales. Pulsa **Ver lectura guardada** para consultarla.
