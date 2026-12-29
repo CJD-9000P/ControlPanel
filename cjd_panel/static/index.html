@@ -3,6 +3,10 @@
 <body><header class="topbar"><a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a><nav aria-label="Navegación principal"><button class="nav" data-page="curves">Mis curvas</button><button class="nav active" data-page="control">Control del horno</button><button class="nav" data-page="history">Mis cocciones</button><button class="nav" id="configuration-link" aria-label="Configuración del programador" title="Configuración del programador"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2.2 1.3 2.5-.8 2 3.5-2 1.8v3.2l2 1.8-2 3.5-2.5-.8-2.2 1.3L14 22h-4l-.5-2.6-2.2-1.3-2.5.8-2-3.5 2-1.8v-3.2l-2-1.8 2-3.5 2.5.8 2.2-1.3Z"/><circle cx="12" cy="12" r="3.5"/></svg></button></nav><div class="oven-switcher" id="oven-switcher" hidden><select id="oven-destination" aria-label="Seleccionar o configurar hornos"></select></div><div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog" hidden></button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
 <main><div class="simulation-note"><strong id="mode-label">SIMULADOR AISLADO</strong><span id="mode-description">Datos ficticios · sin conexión al horno físico</span></div>
 <section id="page-control" class="page" aria-label="Control del horno">
+<div id="settings-sync-notice" class="summary-strip section-actions" hidden>
+  <strong>Ajustes del CJD pendientes de revisión</strong>
+  <button type="button" class="button secondary" id="settings-review">Revisar ajustes</button>
+</div>
 <div id="memory-sync-notice" class="summary-strip section-actions" hidden>
   <strong id="memory-sync-count"></strong>
   <div id="memory-sync-list" class="tool-buttons"></div>
@@ -245,6 +249,14 @@
 <section id="page-configuration" class="page" aria-labelledby="configuration-title" hidden>
   <button type="button" class="text-button" id="configuration-back">← Volver</button>
   <h1 id="configuration-title">Configuración del CJD-9000P</h1>
+  <div id="configuration-unconfirmed" class="curve-help-heading" hidden>
+    <span class="memory-unconfirmed">Sin lectura confirmada</span>
+    <button id="configuration-info" type="button" class="button secondary curve-help-button memory-unconfirmed" aria-label="Información sobre la última configuración guardada" aria-controls="configuration-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
+  </div>
+  <div id="configuration-help" class="curve-help-content" hidden>
+    <p>Estos valores proceden del servidor. Pueden haber cambiado en el teclado del CJD. Puedes editar y guardar una propuesta aunque el programador esté apagado.</p>
+    <p>Al volver la comunicación, compara la propuesta con el horno. Solo se enviará si lo confirmas con la clave.</p>
+  </div>
   <p class="helper" role="status" id="configuration-status"></p>
   <button type="button" class="button secondary" id="configuration-retry" hidden>Reintentar lectura</button>
   <div id="configuration-values"></div>
@@ -483,6 +495,14 @@
     <button value="keep" class="button secondary" autofocus>Conservar las dos</button>
     <button value="replace" class="button secondary">Reemplazar</button>
     <button value="cancel" class="button secondary">Omitir conflictos pendientes</button>
+  </div>
+</form></dialog>
+<dialog id="settings-review-dialog" aria-labelledby="settings-review-title"><form method="dialog">
+  <h2 id="settings-review-title">Ajustes pendientes del CJD</h2>
+  <p>El programador está disponible. Puedes comparar tus cambios con la configuración del horno antes de decidir si los envías.</p>
+  <div class="dialog-actions">
+    <button value="cancel" class="button secondary">Más tarde</button>
+    <button value="review" class="button secondary">Revisar ajustes</button>
   </div>
 </form></dialog>
 <dialog id="review-memory-sync-dialog" aria-labelledby="review-memory-sync-title"><form method="dialog">

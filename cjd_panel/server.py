@@ -551,7 +551,8 @@ class Application:
         if path == "/api/commands" and method == "POST":
             if not isinstance(data, dict):
                 raise ValueError("Se esperaba una orden JSON.")
-            if data.get('operation') in ('apply_configuration', 'save_configuration', 'delete_configuration') and not settings_allowed:
+            if data.get('operation') in ('apply_configuration', 'save_configuration', 'delete_configuration',
+                                         'queue_configuration', 'discard_configuration') and not settings_allowed:
                 return self.error(403, 'Acceso de configuración no permitido.')
             operation = data.get('operation')
             secret = data.pop('action_password', None)

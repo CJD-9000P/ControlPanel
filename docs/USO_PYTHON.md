@@ -136,7 +136,7 @@ Inicializa `oven-directory.json` en la carpeta de datos de cada miembro con una 
 
 ## Configuración del programador
 
-Pulsa el engranaje a la derecha de **Mis cocciones** para consultar los ajustes del CJD-9000P. Al abrir la pantalla, el panel espera a que el servidor confirme la comunicación y solicita el bloque A0H–C3H. Si la lectura falla por un problema de conexión, la reintenta una vez al recibir un estado válido. Si vuelve a fallar, pulsa **Reintentar lectura**. Una vez cargados los valores, el panel conserva la edición sin volver a consultar el bloque. Los valores son los códigos numéricos de los registros, sin convertir a unidades físicas. Por ejemplo, bAud muestra el código de velocidad. Se omiten los parámetros de reserva.
+Pulsa el engranaje a la derecha de **Mis cocciones** para consultar los ajustes del CJD-9000P. Con comunicación, al abrir la pantalla se lee el bloque A0H–C3H una vez. Si la conexión se interrumpe, el panel reintenta la lectura una vez al recibir un estado válido. Si vuelve a fallar, pulsa **Reintentar lectura**. Los valores son los códigos numéricos de los registros, sin convertir a unidades físicas. Por ejemplo, bAud muestra el código de velocidad. Se omiten los parámetros de reserva.
 
 Abre **RUN y AL4 · Inicio y preparación**. El aviso bajo AL4 se adapta a la edición. Con RUN 0110 o 1110 la preparación está desactivada. Con 4110 solo interviene en el primer tramo. AL4 requiere control por curva (CtrL 2). También hay avisos junto a CYC, los términos PID, dFct y los límites de potencia según CtrL y CF. Los avisos no sustituyen la revisión de los ajustes y no cambian valores por sí solos.
 
@@ -145,6 +145,17 @@ La hora indica cuándo se tomó la lectura. Para obtener otra, sal de la pantall
 Pulsa la **i** verde de un ajuste para ver su rango y cómo interpretar el valor. La ayuda de **run** resalta las opciones del editor. La de **AL4** compara el margen elegido con un ejemplo de 10 °C de diferencia entre medida y consigna. Abrir la ayuda y editar el ejemplo no consulta ni modifica el CJD. Cuando la escala del registro o una opción depende de la revisión, compruébala en el equipo antes de cambiar nada.
 
 Referencias de los códigos y rangos en las [tablas de funciones del CJD-9000P](https://www.scribd.com/document/836817557/traduzir) y en esta [segunda transcripción del manual](https://manuals.plus/ae/1005006909585196). Hay diferencias en Sn y oPt y no se ha podido confirmar toda la tabla de velocidades bAud.
+
+### Preparar cambios con el CJD apagado
+
+El servidor del panel debe estar accesible. Si falta comunicación Modbus, verás **Sin lectura confirmada** junto a una **i** roja. Comprueba la fecha. La referencia guardada para ese puerto puede diferir de los ajustes del equipo. Si el panel recuperó una copia de una versión anterior, lo indica y tiene en cuenta los cambios verificados del mismo envío. Si todavía no hay una referencia completa, espera a la primera lectura.
+
+1. Edita los parámetros y pulsa **Guardar pendiente**. Confirma la propuesta. El panel guarda los cambios por separado en SQLite y los conserva aunque reinicies el servidor. Puedes modificar la propuesta o descartarla. También puedes dejar ajustes pendientes mientras el horno está ocupado.
+2. Al recuperar la comunicación, consulta **Ajustes pendientes** desde **Control del horno** o abre el engranaje. Si sigues editando, guarda primero el borrador y pulsa **Leer y comparar con el CJD**. Compara **Anterior**, **CJD** y **Propuesta**. El naranja señala cambios en el equipo. Los ajustes sin propuesta conservarán el valor del CJD.
+3. Pulsa **Descartar propuesta** para conservar la configuración actual del equipo. Si todos los valores propuestos ya coinciden, el panel retira el aviso automáticamente sin escribir.
+4. Para aplicar cambios, espera a que el horno esté comunicado, parado, sin programación y sin un fin pendiente de confirmar. Pulsa **Revisar y enviar**, comprueba los valores y autoriza el envío con la clave del panel. Si los ajustes han vuelto a cambiar, tendrás que leerlos de nuevo.
+
+La copia de seguridad SQLite incluye las referencias y las propuestas. Restaurarla o volver a conectar el horno nunca envía ajustes automáticamente.
 
 ### Perfiles y restauración
 

@@ -588,6 +588,26 @@ async function runModeMemoryUITests(source) {
   check((runGuide('3111').match(/guide-selected/g)||[]).length===4&&runGuide('0000').includes('0000'),'Guía de run');
   check(al4Example(4,'3').includes('supera')&&al4Example(10,'3').includes('igualdad')&&al4Example(12,'4').includes('primer tramo')&&al4Example(0,'2').includes('tolerancia')&&al4Example(4,'1').includes('desactivada'),'Ayuda contextual de AL4');
   page='configuration';
+  state={mode:'physical',mode_generation:0,online:false,update_idle:false};
+  const cachedSettings={mode:'physical',confirmed:false,reconstructed:true,timestamp:'2026-01-02T03:04:05Z',
+   registers:{C2:2110,B7:4,AF:20,C3:712},presets:[],limits:{C2:['run',0,4212],B7:['AL4',0,9999],AF:['P',1,9999]},
+   digits:{C2:[4,2,1,2]}};
+  renderConfiguration(cachedSettings);
+  check(!$('configuration-unconfirmed').hidden&&$('configuration-apply').hidden&&$('configuration-backup').disabled,
+   'La copia sin lectura nunca se envía al CJD');
+  $('setting-al4').value='8';
+  updateConfigurationControls();
+  check(hasConfigurationEdits()&&!$('configuration-queue').disabled,'La edición sin Modbus admite una propuesta');
+  state.online=state.update_idle=true;
+  updateConfigurationControls();
+  check($('setting-al4').value==='8'&&$('configuration-apply').hidden&&!$('configuration-retry').hidden,
+   'Vuelve la comunicación sin perder el borrador ni activar el envío');
+  const reviewSettings={...cachedSettings,confirmed:true,reconstructed:false,registers:{...cachedSettings.registers,AF:25,B7:6},
+   proposal:{baseline:cachedSettings.registers,settings:{B7:8}}};
+  renderConfiguration(reviewSettings);
+  check($('configuration-values').innerHTML.includes('El CJD también ha cambiado')&&Number($('config-AF').value)===25
+   &&Number($('setting-al4').value)===8&&!$('configuration-apply').disabled,'Se conservan los cambios ajenos al preparar el envío');
+  configuration=null;
   state={};
   let reads=0,displayed=0;
   renderConfiguration=()=>{displayed++;};

@@ -11,6 +11,15 @@ import threading
 import uuid
 from .model import integer, profile, utcnow
 from .analysis import summarize, curve_key, chart_data, segment_observed_times
+from .controller_settings import LIMITS, validate_settings
+
+
+def full_configuration(raw):
+    values = json.loads(raw)
+    if (not isinstance(values, dict) or set(values) != {f'{i:02X}' for i in range(0xA0, 0xC4)}
+            or any(type(v) is not int or not -32768 <= v <= 65535 for v in values.values())):
+        raise ValueError('Configuración del programador incompleta.')
+    return values
 
 
 def validate_capture(raw):
@@ -84,6 +93,12 @@ class Store:
         CREATE TABLE IF NOT EXISTS controller_presets (
           id TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
           registers TEXT NOT NULL, captured TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS configuration_observations (
+          source TEXT PRIMARY KEY, registers TEXT NOT NULL, captured TEXT NOT NULL,
+          reconstructed INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS configuration_proposals (
+          id TEXT PRIMARY KEY, source TEXT NOT NULL UNIQUE, baseline TEXT NOT NULL,
+          settings TEXT NOT NULL, created TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS profiles (
           id TEXT PRIMARY KEY, name TEXT NOT NULL, notes TEXT NOT NULL,
           segments TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -225,6 +240,80 @@ class Store:
             self.db.execute("INSERT INTO events(firing_id,timestamp,kind,origin,message) VALUES(?,?,?,?,?)",
                             (ident, stamp, 'possible_restart', 'observed', message))
             self._queue_firing_end(ident, end, confirmed=False, reason='continuidad_no_confirmada')
+
+    def _legacy_configuration(self, source):
+        # Older panels kept the pre-write copy. Only use verified events from that
+        # same short operation, never a library profile or an imported firing.
+        row = self.db.execute("""SELECT registers,captured,kind FROM controller_presets
+            WHERE source=? AND kind IN ('automatic','backup') ORDER BY captured DESC LIMIT 1""",
+            (source,)).fetchone()
+        if not row:
+            return None
+        try:
+            registers = full_configuration(row['registers'])
+            stamp = row['captured']
+            if datetime.fromisoformat(stamp).tzinfo is None:
+                return None
+        except (ValueError, TypeError):
+            return None
+        if row['kind'] == 'automatic':
+            codes = {limit[0]: key for key, limit in LIMITS.items()}
+            # Events have no USB identifier. Stop at any other automatic backup.
+            events = self.db.execute("""SELECT timestamp,message FROM events
+                WHERE kind='configuration' AND origin='app' AND timestamp>=?
+                AND julianday(timestamp)-julianday(?) BETWEEN 0 AND 30.0/86400
+                AND timestamp < COALESCE((SELECT MIN(captured) FROM controller_presets
+                    WHERE kind='automatic' AND captured>?), '9999') ORDER BY id""", (stamp, stamp, stamp))
+            for event in events:
+                match = re.fullmatch(r'(\w+) verificado: (-?\d+) → (-?\d+)\.', event['message'])
+                if not match or match[1] not in codes:
+                    break
+                key = codes[match[1]]
+                if registers[key] != int(match[2]) or not -32768 <= int(match[3]) <= 32767:
+                    break
+                registers[key] = int(match[3])
+        self.db.execute('INSERT INTO configuration_observations VALUES (?,?,?,1)',
+                        (source, json.dumps(registers), stamp))
+        return dict(registers=registers, timestamp=stamp, reconstructed=True)
+
+    def last_configuration(self, source):
+        with self.lock, self.db:
+            row = self.db.execute('SELECT * FROM configuration_observations WHERE source=?', (source,)).fetchone()
+            if not row:
+                return self._legacy_configuration(source)
+            return dict(registers=json.loads(row['registers']), timestamp=row['captured'],
+                        reconstructed=bool(row['reconstructed']))
+
+    def observe_configuration(self, source, registers, stamp):
+        with self.lock, self.db:
+            self.db.execute('INSERT OR REPLACE INTO configuration_observations VALUES (?,?,?,0)',
+                            (source, json.dumps(registers), stamp))
+            pending = self.configuration_proposal(source)
+            if pending and all(registers.get(k) == v for k,v in pending['settings'].items()):
+                self.db.execute('DELETE FROM configuration_proposals WHERE id=?', (pending['id'],))
+                return True
+        return False
+
+    def configuration_proposal(self, source):
+        with self.lock:
+            row = self.db.execute('SELECT * FROM configuration_proposals WHERE source=?', (source,)).fetchone()
+            if row:
+                return dict(id=row['id'], baseline=json.loads(row['baseline']),
+                            settings=json.loads(row['settings']), created=row['created'])
+
+    def configuration_notice(self, source):
+        with self.lock:
+            row = self.db.execute('SELECT id FROM configuration_proposals WHERE source=?', (source,)).fetchone()
+            return row['id'] if row else None
+
+    def queue_configuration(self, source, baseline, settings):
+        with self.lock, self.db:
+            self.db.execute('INSERT OR REPLACE INTO configuration_proposals VALUES (?,?,?,?,?)',
+                            (uuid.uuid4().hex, source, json.dumps(baseline), json.dumps(settings), utcnow()))
+
+    def discard_configuration(self, source, ident):
+        with self.lock, self.db:
+            self.db.execute('DELETE FROM configuration_proposals WHERE source=? AND id=?', (source, ident))
 
     def controller_presets(self, source):
         with self.lock:
@@ -829,6 +918,14 @@ class Store:
                     tables += ('firing_configurations',)
                     for raw, in source.execute('SELECT capture FROM firing_configurations'):
                         validate_capture(raw)
+                if 'configuration_observations' in source_tables:
+                    tables += ('configuration_observations', 'configuration_proposals')
+                    for raw, in source.execute('SELECT registers FROM configuration_observations'):
+                        full_configuration(raw)
+                    for ident, raw, settings in source.execute('SELECT id,baseline,settings FROM configuration_proposals'):
+                        if not isinstance(ident, str) or not re.fullmatch(r'[0-9a-f]{32}', ident):
+                            raise ValueError('Identificador de ajustes pendientes no válido.')
+                        validate_settings(json.loads(settings), full_configuration(raw))
                 if 'controller_presets' in source_tables:
                     tables += ('controller_presets',)
                     for raw, in source.execute('SELECT registers FROM controller_presets'):
@@ -869,6 +966,8 @@ class Store:
                 with self.db:
                     # Do not replay old mobile alerts from either database.
                     self.db.execute('DELETE FROM start_results')
+                    self.db.execute('DELETE FROM configuration_proposals')
+                    self.db.execute('DELETE FROM configuration_observations')
                     for table in reversed(tables):
                         self.db.execute(f'DELETE FROM {table}')
                     for table in tables:

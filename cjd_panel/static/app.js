@@ -757,6 +757,10 @@ function renderState(){
  }
  lastModeKey=modeKey;
  if(page==='configuration')updateConfigurationControls();
+ $('settings-sync-notice').hidden=!state.configuration_pending;
+ const settingsReview=$('settings-review-dialog');
+ if(settingsReview.open&&(!state.update_idle||state.server_unavailable||settingsReview.dataset.proposal!==state.configuration_pending))
+  settingsReview.close('cancel');
  if(lastCompletion&&!completion){
   journey={memory:null,step:0,fraction:0,active:null};
   $('control-curve').value='';
@@ -1152,9 +1156,15 @@ async function refresh({events=true}={}){
  state=next;
  renderState();
  if(pendingConfigurationRead)void readConfigurationWhenReady();
+ else if(page==='configuration'&&configuration&&!configuration.confirmed&&state.online&&!configurationBusy
+         &&!configuration.reconnectChecked&&!hasConfigurationEdits()){
+  configuration.reconnectChecked=true;
+  void showConfiguration();
+ }
  offerOvenReturnLink();
  reportPanelAccess();
  void safe(maybeReviewMemorySync)();
+ void safe(maybeReviewConfiguration)();
  void safe(maybeOfferUpdate)();
  if(events)void refreshActivity();
 }
@@ -1231,6 +1241,7 @@ const configurationGroups=[
 ];
 let configurationReturn='control',configurationRequest=0;
 $('configuration-link').onclick=safe(()=>navigate('configuration'));
+$('settings-review').onclick=safe(()=>navigate('configuration'));
 $('configuration-back').onclick=safe(()=>navigate(configurationReturn));
 // Display ranges from the CJD-9000P function table (4.2.5), not raw RTU scaling.
 const settingHelp={
@@ -1296,7 +1307,7 @@ function settingGuide(key,value){
   ?'<p class="guide-warning">El panel muestra el entero del registro. Comprueba los decimales en el programador antes de compararlo con la escala del manual.</p>':'';
  const extra=key==='B7'?'<div id="al4-example"></div>':key==='C2'?'<div id="run-guide"></div>':'';
  return `<div id="setting-${key}" class="setting-guide" hidden><b>${range}</b>
-  <p>Lectura del CJD · ${key==='C2'||key==='C1'?runCode(value):value}${configuration?.limits?.[key]?'':' · Solo lectura'}</p>
+  <p>Valor de referencia · ${key==='C2'||key==='C1'?runCode(value):value}${configuration?.limits?.[key]?'':' · Solo lectura'}</p>
   ${key==='B7'?'<p>'+paragraphs.shift()+'</p>':''}${extra}${paragraphs.map(text=>'<p>'+text+'</p>').join('')}${scale}</div>`;
 }
 const runExplanations=[
@@ -1393,6 +1404,42 @@ function settingDependencies(){
  }
  return notes;
 }
+function configurationEdited(draft){
+ if(!draft)return true;
+ const {registers,proposal}=configuration;
+ return Object.keys(configuration.limits).some(k=>
+  (draft.settings[k]??registers[k])!==(proposal?.settings[k]??registers[k]));
+}
+function configurationComparison({proposal,registers,confirmed,digits}){
+ if(!proposal)return '';
+ const {baseline,settings}=proposal;
+ const changed=Object.keys(baseline).filter(k=>baseline[k]!==registers[k]);
+ const labels=Object.fromEntries(configurationGroups.flatMap(([,items])=>items.map(([k,label])=>[k,label])));
+ const value=(k,v)=>digits[k]?runCode(v):v;
+ const fields=[...new Set([...Object.keys(settings),...changed])];
+ const rows=fields.map(k=>{
+  const conflict=changed.includes(k)&&registers[k]!==settings[k];
+  return `<div class="setting-row"><span>${labels[k]||'0x'+k}</span><span>${value(k,baseline[k])}</span>
+   <span class="${conflict?'conflict':''}">${confirmed?value(k,registers[k]):'—'}</span>
+   <span class="proposed">${k in settings?value(k,settings[k]):'—'}</span></div>`;
+ }).join('');
+ const conflict=changed.some(k=>registers[k]!==settings[k]);
+ const message=!confirmed?'Al conectar podrás comparar la propuesta con el CJD.':
+  conflict?'El CJD también ha cambiado. Revisa los valores en naranja. Los ajustes sin propuesta se conservarán.':
+  'Comprueba los cambios antes de enviarlos. Puedes descartar la propuesta y conservar los valores del CJD.';
+ return `<article id="configuration-comparison" class="card"><h2>Ajustes pendientes</h2>
+  <div class="setting-row helper"><span>Ajuste</span><span>Anterior</span><span>CJD</span><span>Propuesta</span></div>
+  ${rows}<p class="helper${confirmed&&conflict?' conflict':''}">${message}</p>
+  <div class="setting-actions"><button class="button secondary" id="configuration-discard">Descartar propuesta</button>
+  <button class="button secondary" id="configuration-review">Revisar cambios</button></div></article>`;
+}
+function showConfigurationWarning(unconfirmed){
+ $('configuration-unconfirmed').hidden=!unconfirmed;
+ if(!unconfirmed){
+  $('configuration-info').setAttribute('aria-expanded','false');
+  $('configuration-help').hidden=true;
+ }
+}
 function updateConfigurationControls(){
  if(!configuration||page!=='configuration')return;
  const reg=configuration.registers;
@@ -1405,10 +1452,35 @@ function updateConfigurationControls(){
   error='Envía Sn, CtrL, oPt, CF y Loc de uno en uno, sin otros cambios.';
  if(configuration.mode==='physical'&&![1,712].includes(reg.C3)&&!draft?.changes.includes('C3'))
   error='Teclado bloqueado. Comprueba Loc antes de cambiar otros ajustes.';
- const blocked=!state.update_idle||!state.online||state.server_unavailable;
- $('configuration-apply').disabled=configurationBusy||!!error||blocked||!changed;
- $('configuration-save').disabled=configurationBusy||!draft;
- $('configuration-warning').textContent=error||(blocked?'Para aplicar ajustes, el horno debe estar comunicado, parado y sin programación.':
+ const physical=configuration.mode==='physical';
+ const pending=configuration.proposal;
+ const edited=configurationEdited(draft);
+ const unavailable=configurationBusy||state.server_unavailable;
+ if(physical&&!state.online&&configuration.confirmed){
+  configuration.confirmed=false;
+  $('configuration-status').textContent='Última lectura · '+date(configuration.timestamp);
+  if(pending)$('configuration-comparison').outerHTML=configurationComparison(configuration);
+ }
+ const offline=physical&&!configuration.confirmed;
+ const blocked=offline||!state.update_idle||!state.online;
+ showConfigurationWarning(offline);
+ const needsReview=offline&&state.online&&!state.server_unavailable;
+ $('configuration-retry').hidden=!needsReview;
+ $('configuration-retry').textContent='Leer y comparar con el CJD';
+ $('configuration-retry').disabled=!!unavailable;
+ const queue=physical&&(blocked||!!pending&&edited);
+ $('configuration-queue').hidden=!queue;
+ $('configuration-queue').disabled=!!unavailable||!!error||!changed||!edited;
+ $('configuration-apply').hidden=offline;
+ $('configuration-apply').disabled=!!unavailable||!!error||blocked||!changed||!!pending&&edited;
+ $('configuration-save').disabled=!!unavailable||!draft;
+ $('configuration-backup').disabled=!!unavailable||offline;
+ if(pending)$('configuration-discard').disabled=!!unavailable;
+ $('configuration-warning').textContent=error||(state.server_unavailable?'Sin conexión con el servidor. Espera para guardar.':
+  needsReview?'Ha vuelto la comunicación. Guarda tus cambios pendientes y pulsa «Leer y comparar con el CJD».':
+  offline?'Los cambios se guardarán en el servidor hasta que puedas revisarlos.':
+  blocked?'Para aplicar ajustes, el horno debe estar comunicado, parado y sin programación.':
+  pending&&edited?'Actualiza la propuesta antes de enviarla.':
   changed?'Cambios sin aplicar · '+draft.changes.map(k=>configuration.limits[k][0]).join(', '):'');
  $('run-result').textContent=draft?runCode(draft.run):'—';
  $('power-warning').textContent=!draft?'':draft.run%10===1?'Al recibir corriente, el CJD arrancará desde el primer tramo.':
@@ -1442,6 +1514,7 @@ function renderPresets(){
 function renderConfiguration(result){
  configuration=result;
  const reg=result.registers;
+ const initial={...reg,...result.proposal?.settings};
  const values=$('configuration-values');
  const run=runFields.map(([label,choices],i)=>`<label>${label}<select id="run-digit-${i}">${choices.map((choice,j)=>`<option value="${j}">${j} · ${choice}</option>`).join('')}</select></label>`).join('');
  const rows=configurationGroups.map(([title,fields])=>{
@@ -1449,15 +1522,16 @@ function renderConfiguration(result){
    `<div><dt><span><strong>${code}</strong>${label}</span>${configurationHelp(k,code)}</dt><dd>${settingInput(k,reg[k])}</dd><dd data-setting-note="${k}" hidden></dd></div>${settingGuide(k,reg[k])}`).join('');
   return items?`<details class="card"><summary>${title}</summary><dl>${items}</dl></details>`:'';
  });
- values.innerHTML=`<details class="card" id="configuration-editor"><summary>RUN y AL4 · Inicio y preparación</summary>
- <h2>RUN · Actual ${runCode(reg.C2)} ${configurationHelp('C2','run')}</h2>${settingGuide('C2',reg.C2)}
+ values.innerHTML=configurationComparison(result)+`<details class="card" id="configuration-editor"><summary>RUN y AL4 · Inicio y preparación</summary>
+ <h2>RUN · Referencia ${runCode(reg.C2)} ${configurationHelp('C2','run')}</h2>${settingGuide('C2',reg.C2)}
  ${run}<p>Valor resultante <strong id="run-result"></strong></p><p id="power-warning"></p>
  <h2>AL4 · Preparación ${configurationHelp('B7','AL4')}</h2>${settingGuide('B7',reg.B7)}
- <label>Margen en °C · Actual ${reg.B7}<input id="setting-al4" type="number" min="0" max="9999" step="1" inputmode="numeric"></label>
+ <label>Margen en °C · Referencia ${reg.B7}<input id="setting-al4" type="number" min="0" max="9999" step="1" inputmode="numeric"></label>
  <p data-setting-note="B7" role="status" hidden></p>
- </details>${rows.join('')}<article class="card">
+ </details>${rows.join('')}<article class="card" id="configuration-actions">
  <p class="helper">Revisa la escala del registro, el sensor y las salidas. Un valor admitido por el CJD puede ser inadecuado para tu horno. Envía Sn, CtrL, oPt, CF y Loc por separado.</p>
  <div class="setting-actions"><button id="configuration-reset" class="button secondary">Deshacer edición</button>
+ <button class="button accent" id="configuration-queue" hidden>${result.proposal?'Actualizar propuesta':'Guardar pendiente'}</button>
  <button class="button accent" id="configuration-apply">Revisar y enviar</button></div>
  <p class="helper" id="configuration-warning" role="status"></p></article>
  <article class="card"><h2>Perfiles y copias</h2>
@@ -1466,10 +1540,11 @@ function renderConfiguration(result){
  <label>Nombre del perfil<input id="preset-name" maxlength="60" placeholder="Ej. Esmaltes"></label>
  <button id="configuration-save" class="button secondary">Guardar perfil</button>
  <div id="configuration-presets"></div></article>`;
- $('configuration-status').textContent=`Lectura · ${date(result.timestamp)} · Introduce valores enteros de registro. Abre la ayuda de cada ajuste para comprobar la escala.`+
+ const origin=result.confirmed?'Lectura':result.reconstructed?'Referencia reconstruida a partir de la copia':'Última lectura guardada';
+ $('configuration-status').textContent=`${origin} · ${date(result.timestamp)}`+
   (result.mode==='simulator'?' Ajustes simulados. No afectan al ciclo y se reinician con el servicio.':'');
  renderPresets();
- setConfigurationDraft(reg);
+ setConfigurationDraft(initial);
 }
 $('configuration-values').oninput=updateConfigurationControls;
 $('configuration-values').onclick=safe(async event=>{
@@ -1478,19 +1553,29 @@ $('configuration-values').onclick=safe(async event=>{
  const help=button.getAttribute('aria-controls');
  if(help){$(help).hidden=!$(help).hidden;button.setAttribute('aria-expanded',String(!$(help).hidden));updateConfigurationControls();return;}
  const current=configuration,request=configurationRequest;
+ if(button.id==='configuration-review'){
+  $('configuration-actions').scrollIntoView({block:'center'});
+  return;
+ }
  const key=button.dataset.preset;
  if(key!==undefined||button.id==='configuration-reset'){
-  setConfigurationDraft(key===undefined?current.registers:current.presets[key].registers);
+  setConfigurationDraft(key===undefined?{...current.registers,...current.proposal?.settings}:current.presets[key].registers);
   $('configuration-editor').open=true;
   $('configuration-editor').scrollIntoView({block:'start'});
   if(key!==undefined)toast('Valores cargados para revisar. El programador sigue sin cambios.');
   return;
  }
- const body={token:current.token,mode_generation:state.mode_generation};
- let question;
- if(button.id==='configuration-apply'){
+ const body={token:current.token,mode_generation:state.mode_generation,proposal_id:current.proposal?.id};
+ let question,title;
+ if(button.id==='configuration-discard'){
+  Object.assign(body,{operation:'discard_configuration',confirmed:true});
+  title='¿Descartar los ajustes pendientes?';
+  question='Se eliminará la propuesta guardada. Los valores del CJD se mantendrán.';
+ }else if(button.id==='configuration-apply'||button.id==='configuration-queue'){
   const draft=configurationDraft(),r=current.registers;
-  Object.assign(body,{settings:draft.settings,operation:'apply_configuration',confirmed:true});
+  const queue=button.id==='configuration-queue';
+  Object.assign(body,{settings:draft.settings,operation:queue?'queue_configuration':'apply_configuration',confirmed:true});
+  title=queue?'¿Guardar ajustes pendientes?':'¿Aplicar estos ajustes?';
   const notes=settingDependencies();
   question=[state.oven?.name||'CJD-9000P',...draft.changes.map(k=>{
     const format=v=>current.digits[k]?runCode(v):v;
@@ -1499,7 +1584,8 @@ $('configuration-values').onclick=safe(async event=>{
    ...runFields.map(([label,options],i)=>runCode(r.C2)[i]===runCode(draft.run)[i]?'':label+' · '+options[runCode(draft.run)[i]]),
    ...new Set(draft.changes.map(k=>notes[k])),
    current.mode==='physical'?$('power-warning').textContent:'Solo en el simulador.',
-   'Se hará una copia previa. Si falla una escritura, algún cambio podría quedar aplicado.'].filter(Boolean).join('\n');
+   queue?'Solo se guarda la propuesta. Tendrás que confirmar el envío con el CJD conectado.':
+    'Se hará una copia previa. Si falla una escritura, algún cambio podría quedar aplicado.'].filter(Boolean).join('\n');
  }else if(button.dataset.removePreset!==undefined){
   const preset=current.presets[button.dataset.removePreset];
   Object.assign(body,{operation:'delete_configuration',id:preset.id});
@@ -1513,12 +1599,18 @@ $('configuration-values').onclick=safe(async event=>{
  configurationBusy=true;
  updateConfigurationControls();
  try{
-  if(question&&!await confirmAction(applying?'¿Aplicar estos ajustes?':'¿Eliminar del panel?',question))return;
+  if(question&&!await confirmAction(title||'¿Eliminar del panel?',question))return;
   if(applying&&!await authorizeAction(body))return;
   if(request!==configurationRequest||page!=='configuration')return;
   const result=await api('commands',{method:'POST',body});
   if(request!==configurationRequest)return;
-  if(applying){renderConfiguration(result);toast('Ajustes verificados por lectura.');}
+  if(applying||body.operation==='queue_configuration'||body.operation==='discard_configuration'){
+   renderConfiguration(result);
+   state.configuration_pending=result.proposal?.id;
+   $('settings-sync-notice').hidden=!result.proposal;
+   window.scrollTo?.(0,0);
+   toast(applying?'Ajustes verificados por lectura.':result.proposal?'Propuesta guardada. El CJD sigue sin cambios.':'Propuesta descartada.');
+  }
   else{
    current.presets=result;renderPresets();
    if(body.kind==='profile')$('preset-name').value='';
@@ -1527,34 +1619,54 @@ $('configuration-values').onclick=safe(async event=>{
  }catch(error){
   if(applying&&error.status!==403&&request===configurationRequest){
    configuration=null;$('configuration-values').innerHTML='';
+   $('configuration-retry').hidden=false;
+   $('configuration-retry').disabled=false;
    $('configuration-status').textContent=error.message+' Vuelve a abrir esta pantalla y comprueba los ajustes. Si algún cambio quedó aplicado, revisa la copia «Antes del cambio».';
   }else throw error;
  }finally{configurationBusy=false;updateConfigurationControls();}
 });
 // Wait for normal state polling. Never replay a write or replace an open editor.
 let pendingConfigurationRead=null;
+function hasConfigurationEdits(){
+ if(!configuration||page!=='configuration')return false;
+ try{return !!$('preset-name').value||configurationEdited(configurationDraft());}
+ catch{return true;}
+}
 function showConfiguration(){
  configuration=null;
  $('configuration-values').innerHTML='';
  $('configuration-retry').hidden=true;
+ $('configuration-retry').disabled=false;
+ $('configuration-retry').textContent='Reintentar lectura';
+ showConfigurationWarning(false);
  pendingConfigurationRead={request:++configurationRequest,retried:false};
  return readConfigurationWhenReady();
 }
 async function readConfigurationWhenReady(){
  if(page!=='configuration'||!pendingConfigurationRead)return;
  const status=$('configuration-status');
- if(!state.online||state.server_unavailable||!Number.isInteger(state.mode_generation)){
+ const pending=pendingConfigurationRead;
+ const allowCached=state.mode==='physical';
+ if(state.server_unavailable||!Number.isInteger(state.mode_generation)||
+    (!state.online&&(!allowCached||pending.cacheChecked))){
+  if(pending.cacheChecked&&!state.server_unavailable)return;
   status.textContent=state.server_unavailable||!state.version
    ?'Esperando conexión con el servidor…'
    :'Esperando comunicación con el programador. Los ajustes se cargarán al conectar.';
   return;
  }
- const pending=pendingConfigurationRead;
  pendingConfigurationRead=null;
- status.textContent='Leyendo la configuración…';
+ status.textContent=state.online?'Leyendo la configuración…':'Buscando la última configuración guardada…';
  try{
-  const result=await api('commands',{method:'POST',body:{operation:'read_configuration',mode_generation:state.mode_generation}});
-  if(pending.request===configurationRequest)renderConfiguration(result);
+  const result=await api('commands',{method:'POST',body:{operation:'read_configuration',mode_generation:state.mode_generation,allow_cached:allowCached}});
+  if(pending.request!==configurationRequest)return;
+  if(!result){
+   showConfigurationWarning(true);
+   status.textContent='Todavía no hay una lectura guardada para este horno. Se leerá al conectar.';
+   pendingConfigurationRead={...pending,cacheChecked:true};
+   return;
+  }
+  renderConfiguration(result);
  }catch(error){
   if(pending.request!==configurationRequest)return;
   const temporary=error instanceof TypeError||[502,503,504].includes(error.status)
@@ -1568,9 +1680,13 @@ async function readConfigurationWhenReady(){
   $('configuration-retry').hidden=false;
  }
 }
-$('configuration-retry').onclick=safe(showConfiguration);
+$('configuration-retry').onclick=safe(async()=>{
+ if(hasConfigurationEdits()&&!await confirmAction('¿Volver a leer el CJD?','Se perderá la edición sin guardar. Las propuestas guardadas se conservarán.'))return;
+ await showConfiguration();
+});
 async function navigate(next){
  if(next===page||savingProfile)return;
+ if(page==='configuration'&&hasConfigurationEdits()&&!await confirmAction('¿Salir de Configuración?','Se perderán los cambios que aún no hayas guardado.'))return;
  if(firingDirty&&!await confirmAction('¿Salir del historial?','Las observaciones sin guardar se perderán.'))return;
  firingDirty=false;
  if(page==='history'){if(photoDialog.open)photoDialog.close();if(chartDialog.open)chartDialog.close();detailRequest++;setFiringLoading(false);for(const url of firingPhotoUrls)URL.revokeObjectURL(url);firingPhotoUrls.clear();$('firing-photo-list').innerHTML='';}
@@ -2615,6 +2731,16 @@ async function reviewMemorySync(proposal){
   await command(action==='apply'?'apply_memory_proposal':'discard_memory_proposal',
    {id:proposal.id,generation,expected:observed});
  }
+}
+let offeredConfiguration='';
+async function maybeReviewConfiguration(){
+ const id=state.configuration_pending;
+ if(!id||id===offeredConfiguration||page!=='control'||!state.online||!state.update_idle||state.server_unavailable||
+    busy||dirty||firingDirty||configurationBusy||document.hidden||document.querySelector('dialog[open]'))return;
+ offeredConfiguration=id;
+ const dialog=$('settings-review-dialog');
+ dialog.dataset.proposal=id;
+ if(await scheduleDialogChoice(dialog)==='review'&&id===state.configuration_pending)await navigate('configuration');
 }
 async function maybeReviewMemorySync(){
  if(!state.memory_updates_available||busy||savingProfile||dirty||draft?.memoryOrigin||firingDirty||document.hidden||document.querySelector('dialog[open]'))return;

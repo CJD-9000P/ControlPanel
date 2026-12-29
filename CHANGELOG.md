@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.126
+
+- Con el CJD apagado, **Configuración** permite consultar la última referencia del puerto físico y editarla. La **i** roja explica el aviso **Sin lectura confirmada**. En instalaciones anteriores, el panel puede recuperar la referencia de una copia completa y de los cambios verificados del mismo envío.
+- **Guardar pendiente** conserva la propuesta en el servidor. Al reconectar, el panel compara los valores y destaca las diferencias. Para escribir hace falta revisar el envío, autorizarlo con la clave y tener el horno comunicado, parado y sin programación.
+
 ## 0.7.125
 
 - Al programar una cocción, la memoria elegida queda reservada. En **Mis curvas → Cargar** se identifica con su hora y las demás memorias siguen disponibles con el horno parado. El servidor comprueba la reserva también en las cargas por MQTT.

@@ -201,6 +201,8 @@ class Worker:
                 result['memory_source'] = self._memory_source()
                 result['memory_updates_available'] = self._memory_updates_allowed(result)
                 result['memory_proposals'] = self.store.memory_proposals(self._memory_source())
+                if self.mode == 'physical':
+                    result['configuration_pending'] = self.store.configuration_notice(self._memory_source())
                 if self.mode == 'physical' and not result['online']:
                     result['last_memory_reads'] = self.store.memory_observations(self._memory_source())
                 result['inactive_scheduled_starts'] = [self._schedule_summary(schedule)
@@ -246,7 +248,8 @@ class Worker:
                 finally:
                     self.command_origin, self.command_deadline, self.command_guard = 'app', None, None
                     self.command_adapter_epoch = None
-                if operation not in ('read_configuration', 'save_configuration', 'delete_configuration'):
+                if operation not in ('read_configuration', 'save_configuration', 'delete_configuration',
+                                      'queue_configuration', 'discard_configuration'):
                     next_poll = 0
         finally:
             self._close_connection_probe()
@@ -261,6 +264,8 @@ class Worker:
             was_online = self.state.get("online")
             self.state = {**self.state, "online": False, "error": str(exc)}
             if self.mode == 'physical':
+                for reading in self.configuration_reads.values():
+                    reading['epoch'] = None
                 issue = getattr(self.adapter, 'connection_issue', None) or 'invalid_response'
                 # Reopening the USB port does not change the outcome of the last read.
                 if issue != 'settling':
@@ -570,6 +575,15 @@ class Worker:
                                  'No se pudo leer la configuración al detectar la cocción.', capture_id)
             else:
                 self.store.capture_configuration(capture_id, registers)
+                self._observe_configuration(registers, utcnow())
+        elif (reconnected and self.mode == 'physical' and not self._schedules
+              and not self.active and self.store.configuration_notice(self._memory_source())):
+            # Compare once on reconnection. This never grants a write token.
+            try:
+                self._observe_configuration(self._configuration_block(), utcnow())
+            except CommunicationError:
+                self.store.event('configuration_missing', 'system',
+                                 'No se pudieron comparar los ajustes pendientes. Abre Configuración.')
         return s
 
     def _consume_start(self, schedule, result):
@@ -851,15 +865,25 @@ class Worker:
         return {f'{i:02X}': value for i, value in enumerate(values, 0xA0)
                 if self.mode == 'physical' or f'{i:02X}' in LIMITS or i == 0xA3}
 
-    def _configuration_view(self, registers):
+    def _observe_configuration(self, registers, stamp):
+        if self.mode == 'physical' and self.store.observe_configuration(self._memory_source(), registers, stamp):
+            self.store.event('configuration_matched', 'system',
+                             'Los ajustes del CJD coinciden con la propuesta. Ya no quedan cambios pendientes.')
+
+    def _configuration_view(self, registers, *, timestamp=None, confirmed=True, reconstructed=False):
         token = uuid.uuid4().hex
-        stamp = utcnow()
         source = self._memory_source()
+        if timestamp is None:
+            timestamp = utcnow()
+            self._observe_configuration(registers, timestamp)
+        proposal = self.store.configuration_proposal(source) if self.mode == 'physical' else None
         if len(self.configuration_reads) >= 32:
             self.configuration_reads.pop(next(iter(self.configuration_reads)))
-        self.configuration_reads[token] = (source, self.generation, getattr(self.adapter, 'epoch', 0),
-                                           registers.copy(), stamp)
-        return dict(registers=registers, timestamp=stamp, mode=self.mode, token=token, limits=LIMITS, digits=DIGITS,
+        self.configuration_reads[token] = dict(source=source, generation=self.generation,
+            epoch=getattr(self.adapter, 'epoch', 0) if confirmed else None, registers=registers.copy(),
+            timestamp=timestamp, reconstructed=reconstructed, proposal_id=proposal and proposal['id'])
+        return dict(registers=registers, timestamp=timestamp, mode=self.mode, token=token, limits=LIMITS, digits=DIGITS,
+                    confirmed=confirmed, reconstructed=reconstructed, proposal=proposal,
                     presets=self.store.controller_presets(source))
 
     @staticmethod
@@ -870,17 +894,21 @@ class Worker:
     def _configuration(self, operation, data):
         if data.get('mode_generation') != self.generation:
             raise ValueError('Ha cambiado la conexión. Vuelve a abrir la configuración.')
+        source = self._memory_source()
         if operation == 'read_configuration':
             if not self.snapshot(compact=True)['online']:
+                if self.mode == 'physical' and data.get('allow_cached') is True:
+                    cached = self.store.last_configuration(source)
+                    return self._configuration_view(**cached, confirmed=False) if cached else None
                 raise ValueError('Sin comunicación con el programador.')
             return self._configuration_view(self._configuration_block())
         token = data.get('token')
         saved = self.configuration_reads.get(token) if isinstance(token, str) else None
-        source = self._memory_source()
         epoch = getattr(self.adapter, 'epoch', 0)
-        if not saved or saved[:3] != (source, self.generation, epoch):
+        if not saved or saved['source'] != source or saved['generation'] != self.generation:
             raise ValueError('La lectura ya no es válida. Vuelve a abrir la configuración.')
-        registers, stamp = saved[3:]
+        registers, stamp = saved['registers'], saved['timestamp']
+        confirmed = saved['epoch'] is not None and saved['epoch'] == epoch and self.snapshot(compact=True)['online']
         if operation == 'delete_configuration':
             ident = data.get('id')
             if not isinstance(ident, str):
@@ -894,15 +922,44 @@ class Worker:
                 profile = {'B7': registers['B7'], 'C2': registers['C2']} | self._configuration_target(data, registers)
                 self.store.save_controller_preset(source, kind, name.strip(), profile, utcnow())
             elif kind == 'backup':
+                if not confirmed:
+                    raise ValueError('Espera a tener una lectura confirmada para crear una copia.')
                 self.store.save_controller_preset(source, kind, 'Copia manual', registers, stamp)
             else:
                 raise ValueError('Escribe un nombre de perfil de hasta 60 caracteres.')
             return self.store.controller_presets(source)
 
+        pending = self.store.configuration_proposal(source)
+        if (pending and pending['id']) != saved['proposal_id'] or data.get('proposal_id') != saved['proposal_id']:
+            raise ValueError('Los ajustes pendientes han cambiado. Vuelve a abrir la configuración.')
+        if operation in ('queue_configuration', 'discard_configuration'):
+            if self.mode != 'physical' or data.get('confirmed') is not True:
+                raise ValueError('Confirma los cambios pendientes del horno físico.')
+            if operation == 'discard_configuration':
+                if not pending:
+                    raise ValueError('No hay ajustes pendientes.')
+                self.store.discard_configuration(source, pending['id'])
+            else:
+                target = self._configuration_target(data, registers)
+                changes = ordered_changes(target, registers)
+                if not changes:
+                    raise ValueError('No hay cambios para dejar pendientes.')
+                if set(changes) & {'C3', 'C1', 'A9', 'A2', 'AA'} and len(changes) > 1:
+                    raise ValueError('Modifica Sn, CtrL, oPt, CF y Loc de uno en uno, sin otros cambios.')
+                # Preserve the original comparison until the operator explicitly reviews a live reading.
+                baseline = registers if confirmed or not pending else pending['baseline']
+                self.store.queue_configuration(source, baseline, {k:target[k] for k in changes})
+            return self._configuration_view(registers, timestamp=stamp, confirmed=confirmed,
+                                            reconstructed=saved['reconstructed'])
+        if not confirmed:
+            raise ValueError('Vuelve a leer los ajustes del CJD antes de enviarlos.')
         target = self._configuration_target(data, registers)
         if data.get('confirmed') is not True or not self.snapshot(compact=True)['update_idle']:
             raise ValueError('Confirma los cambios con el horno parado, comunicado y sin programación.')
         changes = ordered_changes(target, registers)
+        if pending and {k:target[k] for k in changes} != {
+                k:v for k,v in pending['settings'].items() if v != registers[k]}:
+            raise ValueError('Guarda o descarta la edición pendiente antes de enviar otros valores.')
         if self.mode == 'physical' and registers['C3'] not in (1, 712) and set(changes) != {'C3'}:
             raise ValueError('El teclado está bloqueado. Comprueba Loc antes de modificar otros ajustes.')
         if set(changes) & {'C3', 'C1', 'A9', 'A2', 'AA'} and len(changes) > 1:
@@ -935,7 +992,8 @@ class Worker:
                 and operation in PROTECTED_ACTIONS
                 and (data.get('_permit') is not self.action_permit or data.get('mode_generation') != self.generation)):
             raise ValueError('La orden requiere confirmación con clave desde el panel.')
-        if operation in ('read_configuration', 'save_configuration', 'delete_configuration', 'apply_configuration'):
+        if operation in ('read_configuration', 'save_configuration', 'delete_configuration', 'apply_configuration',
+                         'queue_configuration', 'discard_configuration'):
             if origin != 'app' or time.monotonic() < self.update_until:
                 raise ValueError('Configuración no disponible.')
             return self._configuration(operation, data)

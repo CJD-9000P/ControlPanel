@@ -677,6 +677,14 @@ footer > a {
 #recorded-settings td {font-variant-numeric:tabular-nums}
 #page-configuration {max-width:980px;margin:auto}
 #configuration-title {font-size:clamp(20px,4vw,28px);margin:14px 0 6px}
+#configuration-info .help-icon {background:#421d1b}
+#settings-review-dialog .dialog-actions {flex-wrap:wrap}
+#configuration-comparison {grid-column:1/-1;border-left:3px solid var(--orange)}
+#configuration-comparison .setting-row {display:grid;grid-template-columns:1fr 1fr 1fr 1.15fr;gap:4px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;font-variant-numeric:tabular-nums}
+#configuration-comparison .setting-row span:not(:first-child) {text-align:right}
+#configuration-comparison .conflict {color:#ffbd66}
+#configuration-comparison .proposed {color:var(--green);font-weight:650}
+#configuration-comparison .helper {margin:8px 0}
 #configuration-values {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;align-items:start;margin-top:16px}
 #configuration-values .card {padding:16px;margin:0}
 #configuration-values h2 {font-size:16px;margin:0 0 8px}
