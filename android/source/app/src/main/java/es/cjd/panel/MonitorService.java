@@ -156,7 +156,7 @@ public final class MonitorService extends Service {
             Watch removed = watches.remove(id);
             if (removed == null) continue;
             removed.future.cancel(true);
-            for (int notification = OUTAGE_ID; notification <= 31; notification++) manager().cancel(id, notification);
+            for (int notification = OUTAGE_ID; notification <= ScheduleAlerts.UNCERTAIN; notification++) manager().cancel(id, notification);
         }
         updateStatus();
     }
@@ -189,6 +189,7 @@ public final class MonitorService extends Service {
         private final Alarm difference = new Alarm(24, TEMPERATURE, "Desviación entre PV y SV", null, 3);
         private LocalHistory history;
         private PowerAlerts power;
+        private ScheduleAlerts schedules;
         private JSONObject previousReading;
         private String pendingStart = "";
         private int startChecks;
@@ -213,7 +214,7 @@ public final class MonitorService extends Service {
         private void poll() {
             if (!available()) return;
             HttpURLConnection connection = null;
-            boolean reached = false;
+            boolean reached = false, denied = false;
             long attemptStarted = SystemClock.elapsedRealtime();
             try {
                 String password = settings.password();
@@ -221,13 +222,15 @@ public final class MonitorService extends Service {
                 if (!url.equals(lastUrl) || !password.equals(lastPassword)) {
                     history = LocalHistory.read(settings);
                     power = new PowerAlerts(history);
+                    schedules = new ScheduleAlerts(history);
                     latestReading = null;
                     latestPV = null;
                     connections = UNCONFIRMED;
                     lastUrl = url;
                     lastPassword = password;
                     nextReadingSave = 0;
-                    clearOutage();
+                    outage.reset();
+                    manager().cancel(settings.id, OUTAGE_ID);
                     modbus.forget(); mqtt.forget(); high.forget(); difference.forget();
                     hasReference = false;
                     previousReading = null;
@@ -238,33 +241,28 @@ public final class MonitorService extends Service {
                 int code = connection.getResponseCode();
                 if (!available() || !url.equals(settings.serverUrl())) return;
                 reached = code > 0;
-                if (reached) clearOutage();
-                if (code == 401 || code == 403) {
-                    connections = new Connections(Link.CONFIRMED, Link.UNKNOWN, "El PC responde. Revisa la contraseña.");
-                    status(null);
-                    modbus.pause(); mqtt.pause(); high.pause(); difference.pause();
-                    return;
-                }
-                if (code != 200) throw new IOException("HTTP " + code);
-                JSONObject state = new JSONObject(new String(PanelHttp.read(connection, 2_000_000), StandardCharsets.UTF_8));
-                if (available() && url.equals(settings.serverUrl())) apply(state);
+                denied = code == 401 || code == 403;
+                JSONObject state = PanelOutage.read(connection, code);
+                if (!available() || !url.equals(settings.serverUrl())) return;
+                apply(state);
+                clearOutage();
             } catch (Exception error) {
                 if (!available() || !settings.serverUrl().equals(lastUrl)) return;
-                connections = reached
-                        ? new Connections(Link.CONFIRMED, Link.UNKNOWN, "El PC responde, pero el panel no devuelve un estado válido")
-                        : new Connections(Link.LOST, Link.UNKNOWN, "Panel inaccesible");
-                if (power != null && !reached) {
+                String detail = denied ? "El panel rechazó el acceso. Revisa la contraseña."
+                        : reached ? "El panel responde sin datos válidos." : "Panel inaccesible.";
+                connections = new Connections(reached ? Link.CONFIRMED : Link.LOST, Link.UNKNOWN, detail);
+                if (power != null) {
                     power.unreachable();
                     noteGap();
+                    schedules.unavailable(System.currentTimeMillis(), this::scheduleNotice);
                 }
                 boolean eligible = settings.enabled(PANEL) && (previousReading != null
                         ? previousReading.optInt("state") == 1 && !FiringObservation.active(previousReading).isEmpty()
                         : history != null && history.data.optBoolean("running"));
                 status(eligible ? "Comprobando la conexión con el panel…" : null);
-                if (!eligible) clearOutage();
-                if (!reached && outage.failed(eligible, attemptStarted, SystemClock.elapsedRealtime())) {
-                    post(OUTAGE_ID, CONNECTION, "El móvil no puede conectar con el panel",
-                            "La última lectura confirmada indicaba que la cocción estaba en marcha.");
+                if (outage.failed(eligible, attemptStarted, SystemClock.elapsedRealtime())) {
+                    post(OUTAGE_ID, CONNECTION, "Dos minutos sin datos válidos del panel",
+                            detail+" La última lectura indicaba una cocción en marcha.");
                 }
                 modbus.pause(); mqtt.pause(); high.pause(); difference.pause();
             } finally {
@@ -286,7 +284,7 @@ public final class MonitorService extends Service {
         private void clearOutage() {
             if (outage.reset()) {
                 manager().cancel(settings.id, OUTAGE_ID);
-                if (history != null) history.event("Panel accesible", "El servidor ha vuelto a responder.");
+                if (history != null) history.event("Panel accesible", "El servidor vuelve a enviar datos válidos.");
             }
         }
 
@@ -301,21 +299,30 @@ public final class MonitorService extends Service {
             }
         }
 
+        private void scheduleNotice(int id, String title, String detail) {
+            if (settings.enabled(SCHEDULED)) post(id, CONNECTION, title, detail);
+            else history.event(title, detail);
+        }
+
         private void firingAlerts(JSONObject state, String device) {
             String firing = FiringObservation.active(state);
-            if (!firing.equals(pendingStart) || !settings.enabled(SCHEDULED)) pendingStart = "";
+            boolean legacy = !state.has("schedule_results");
+            if (!legacy || !firing.equals(pendingStart) || !settings.enabled(SCHEDULED)) pendingStart = "";
             if (previousReading != null) {
-                if (settings.enabled(SCHEDULED) && state.optInt("state") == 1 && !firing.isEmpty()
+                if (legacy && settings.enabled(SCHEDULED) && state.optInt("state") == 1 && !firing.isEmpty()
                         && !firing.equals(FiringObservation.active(previousReading))) {
                     pendingStart = firing;
                     startChecks = 0;
                 }
-                if (settings.enabled(FINISH) && FiringObservation.finished(previousReading, state)) {
-                    String completedId = state.optString("completed_firing_id", "");
-                    if (!completedId.matches("[0-9a-f]{32}")) completedId = FiringObservation.active(previousReading);
-                    post(26, CONNECTION, "Cocción finalizada", device + " · Último tramo completado",
-                            completedId.matches("[0-9a-f]{32}") ? "history/" + completedId : "history");
-                }
+            }
+            // After a service restart, only the matching ID in the last confirmed sample proves a finish.
+            String priorId = previousReading == null ? history.data.optString("sampleId")
+                    : FiringObservation.active(previousReading);
+            if (settings.enabled(FINISH) && (previousReading == null
+                    ? FiringObservation.confirmedFinish(priorId,state)
+                    : FiringObservation.finished(previousReading,state))) {
+                post(26, CONNECTION, "Cocción finalizada", device + " · Último tramo completado",
+                        priorId.matches("[0-9a-f]{32}") ? "history/" + priorId : "history");
             }
             previousReading = state;
             if (pendingStart.isEmpty() || state.optInt("state") != 1) return;
@@ -336,6 +343,9 @@ public final class MonitorService extends Service {
             boolean online = state.getBoolean("online");
             boolean simulated = "simulator".equals(state.optString("mode"));
             if (!online) noteGap();
+            boolean awaitingStart = schedules.warned();
+            schedules.observe(state, this::scheduleNotice);
+            if (awaitingStart && !schedules.warned()) manager().cancel(settings.id, ScheduleAlerts.UNCERTAIN);
             power.observe(state, System.currentTimeMillis(), (id, title, detail) -> {
                 PanelSettings.Alert option = id == 30 ? RECOVERED : (id == 29 || id == 31 ? INCIDENT : POWER);
                 if (settings.enabled(option)) post(id, CONNECTION, title, detail);
@@ -372,7 +382,7 @@ public final class MonitorService extends Service {
             String values = device + " · PV " + number(pv) + " °C · SV " + number(sv) + " °C";
             String timestamp = state.optString("timestamp");
             try {
-                java.time.Instant instant = java.time.Instant.parse(timestamp);
+                java.time.Instant instant = java.time.OffsetDateTime.parse(timestamp).toInstant();
                 String time = java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy HH:mm:ss")
                         .withZone(java.time.ZoneId.systemDefault()).format(instant);
                 String display = values + "\nLectura del " + time;

@@ -47,7 +47,8 @@ final class PowerAlerts {
             int currentStep = state.optInt("step"), currentMinute = state.optInt("minutes");
             boolean gap = disconnected;
             if (!previousFiring.isEmpty() && gap) {
-                if (id.isEmpty() && state.optInt("state",-1) == 0 && !state.optBoolean("finish_pending")) {
+                if (id.isEmpty() && state.optInt("state",-1) == 0 && !state.optBoolean("finish_pending")
+                        && !FiringObservation.confirmedFinish(previousFiring,state)) {
                     sink.send(29, "Cocción interrumpida o detenida",
                             "El programador está parado · PV " + state.optString("pv") + " °C" + reading());
                 } else if (!id.isEmpty() && (!previousFiring.equals(id) || currentStep < step

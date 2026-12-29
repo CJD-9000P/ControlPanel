@@ -61,6 +61,14 @@ final class PanelRelease {
                 " · Bloqueada. El horno debe estar comunicado, parado y sin programación ni otra actualización.");
     }
 
+    static String reportedFailure(String root, String password) throws Exception {
+        JSONObject state = PanelHttp.json(root+"api/state?view=web", password, null);
+        JSONObject update = state.optJSONObject("update");
+        if (update == null || update.optBoolean("running") || update.isNull("error")) return "";
+        String error = update.optString("error","").trim();
+        return error.length() > 350 ? error.substring(0,350)+"…" : error;
+    }
+
     boolean request(String root, String password) throws Exception {
         if (!ready()) return false;
         String current = installed(root);

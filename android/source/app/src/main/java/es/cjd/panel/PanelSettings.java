@@ -25,11 +25,11 @@ final class PanelSettings {
         INCIDENT("Interrupción o posible reinicio de la cocción"),
         RECOVERED("Programación recuperada pendiente de confirmar"),
         MODBUS("Modbus desconectado o recuperado"),
-        PANEL("Panel inaccesible durante dos minutos de cocción"),
+        PANEL("Dos minutos sin datos válidos del panel durante una cocción"),
         MQTT("MQTT desconectado o recuperado (si está activo en el panel)"),
         HIGH("Temperatura alta"),
         DEVIATION("Desviación entre temperatura leída/objetivo"),
-        SCHEDULED("Inicio efectivo de una cocción programada"),
+        SCHEDULED("Inicio programado, cancelación automática o falta de confirmación"),
         FINISH("Final del último tramo de una cocción");
 
         final String label;

@@ -27,8 +27,18 @@ Al cambiar de horno, la vista anterior queda atenuada y sin controles activos ha
 
 Al abrir sin conexión se muestran los datos guardados, con su fecha, y se reintenta automáticamente. Si se corta la conexión con el panel ya cargado se conserva la vista actual. No se envían órdenes desde la vista local.
 
-En **Ajustes**, cada horno tiene opciones para avisos de alimentación y batería, incidencias de cocción y programaciones recuperadas. El servidor 0.7.119 o posterior comunica la alimentación del equipo Linux cuando dispone de sensores. El aviso de posible corte combina pérdida de alimentación externa y de Modbus observadas con hasta 15 segundos de diferencia y mantenidas al menos 10 segundos. El estado del cargador no garantiza el del horno. La duración mostrada al volver se cuenta desde la primera detección del móvil.
+En **Ajustes**, cada horno tiene opciones para avisos de alimentación y batería, incidencias de cocción y programaciones recuperadas. El servidor comunica la alimentación del equipo Linux cuando dispone de sensores. El aviso de posible corte combina pérdida de alimentación externa y de Modbus observadas con hasta 15 segundos de diferencia y mantenidas al menos 10 segundos. El estado del cargador no garantiza el del horno. La duración mostrada al volver se cuenta desde la primera detección del móvil.
 
-Con la vigilancia detenida o sin acceso al servidor el móvil no puede observar nuevos cambios en el horno. El aviso de servidor inaccesible requiere dos minutos y una última lectura en marcha. Los avisos pueden retrasarse o perderse.
+### Avisos de programación
 
-Las pruebas usan JDK 17 con org.json y android.jar en el classpath. Ejecuta es.cjd.panel.OfflineTest y es.cjd.panel.PanelReleaseTest con aserciones habilitadas (-ea).
+Con **Android 0.4.30 y panel 0.7.125** o posteriores, activa el aviso de inicio programado en **Ajustes** para cada horno. El panel guarda los ocho resultados más recientes. Tras la primera conexión, Android comprueba los resultados nuevos aunque hayas cambiado de horno o hayas perdido la conexión. Los anteriores a la primera lectura se omiten.
+
+- **Cocción programada iniciada** confirma que el panel ha detectado el arranque en la memoria prevista.
+- **Inicio programado cancelado** indica el motivo, por ejemplo una memoria modificada o la falta de Modbus a la hora prevista. Si tú cancelas desde el panel, normalmente no se genera otro aviso.
+- **No se ha podido confirmar el inicio** aparece si el móvil conocía la programación y sigue sin recibir datos del servidor 30 segundos después de la hora prevista. Al reconectar consulta el resultado. Si el propio servidor tampoco pudo verificar el arranque, verás **Inicio sin confirmar**. Comprueba el programador antes de actuar. El móvil nunca repite la orden de inicio.
+
+Si la última lectura indicaba una cocción en marcha, Android avisa después de dos minutos sin datos válidos del panel. Una contraseña rechazada, un error del servidor o una respuesta incompleta mantienen el contador en marcha. Un panel que informa de una pérdida de Modbus sigue accesible. Puedes consultar los avisos guardados en **⋮ → Historial local**.
+
+Los avisos pueden retrasarse o perderse si Android detiene el servicio o falla la conexión. Comprueba el estado en el programador.
+
+Las pruebas usan JDK 17 con org.json y android.jar en el classpath. Ejecuta es.cjd.panel.OfflineTest, es.cjd.panel.PanelReleaseTest y es.cjd.panel.ScheduleAlertsTest con aserciones habilitadas (-ea). Las dos últimas usan servidores HTTP locales de prueba.

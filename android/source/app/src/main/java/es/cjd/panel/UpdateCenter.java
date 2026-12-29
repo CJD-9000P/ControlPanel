@@ -187,10 +187,21 @@ final class UpdateCenter {
             }
             post(() -> item.status("Esperando el reinicio del panel…",MUTED));
             long end=System.nanoTime()+150_000_000_000L;
+            long nextErrorCheck=System.nanoTime();
             while (System.nanoTime()<end) {
                 Thread.sleep(3000);
                 try {
-                    if (!release.target.equals(PanelRelease.installed(item.root))) continue;
+                    if (!release.target.equals(PanelRelease.installed(item.root))) {
+                        if (System.nanoTime() >= nextErrorCheck && item.root.equals(item.profile.serverUrl())) {
+                            nextErrorCheck=System.nanoTime()+15_000_000_000L;
+                            String reason=PanelRelease.reportedFailure(item.root,item.profile.password());
+                            if (!reason.isEmpty()) {
+                                post(() -> item.status(reason,RED));
+                                return;
+                            }
+                        }
+                        continue;
+                    }
                     post(() -> {
                         item.version.setText("Instalada · "+release.target);
                         item.status("Actualización confirmada",GREEN);

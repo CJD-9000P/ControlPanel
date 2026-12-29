@@ -10,6 +10,7 @@ import org.json.JSONObject;
 public final class PanelReleaseTest {
     static volatile String version = "0.7.124", target = "0.7.125";
     static volatile boolean idle = true;
+    static volatile boolean running = true;
     static volatile int responseCode = 200;
     static AtomicInteger starts = new AtomicInteger();
 
@@ -30,7 +31,8 @@ public final class PanelReleaseTest {
                     result.put("version",target == null ? JSONObject.NULL : target).put("update_idle",idle);
                     break;
                 case "/api/state":
-                    result.put("update_idle",idle).put("update",new JSONObject().put("version",target));
+                    result.put("update_idle",idle).put("update",new JSONObject().put("version",target)
+                            .put("running",running).put("error","No se pudo instalar la actualización."));
                     break;
                 case "/api/update":
                     assert exchange.getRequestMethod().equals("POST");
@@ -77,6 +79,10 @@ public final class PanelReleaseTest {
             responseCode = 200;
             target = "0.7.125";
             assert release.request(root,"");
+            assert starts.get()==1;
+            assert PanelRelease.reportedFailure(root,"").isEmpty();
+            running=false;
+            assert PanelRelease.reportedFailure(root,"").equals("No se pudo instalar la actualización.");
             assert starts.get()==1;
         } finally { server.stop(0); }
         try {
