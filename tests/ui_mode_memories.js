@@ -117,6 +117,11 @@ async function runModeMemoryUITests(source) {
  $('control-curve').value='physical';$('control-curve').onchange();
  check($('program-chart').innerHTML.includes('780 °C')&&$('desktop-curve-value').textContent==='Curva del programador','Previsualiza una curva sin cargarla');
  openLoad(simProfile);
+ await receiveState({...simulator,scheduled_start:{id:'s',memory:4,start_at:'2030-01-01T10:00:00Z'}});
+ check($('load-choices').innerHTML.includes('Reservada para')&&$('load-choices').innerHTML.includes('value="4" required disabled')
+   &&!$('load-choices').innerHTML.includes('value="3" required disabled'),'Proteger M4 en el diálogo ya abierto');
+ await receiveState(simulator);
+ check(!$('load-choices').innerHTML.includes('Reservada para'),'Liberar memoria al cancelar');
  windowPointer('pointerdown',$('connection-mode'));
  const pollBeforeSwitch=request('/api/state?view=web');
  const stalePoll=refresh({events:false});

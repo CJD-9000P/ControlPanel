@@ -202,9 +202,9 @@ function profilePreviewStart(segments){
 }
 function matchingNames(matching){return [...new Set(matching.map(p=>p.name))];}
 function matchLabel(matching){return matching.length?matchingNames(matching).join(' / '):'Sin perfil coincidente';}
-function radioChoice(field,value,name,summary){
- return `<label class="radio-memory">
-  <input type="radio" name="${field}" value="${escapeHTML(value)}" required>
+function radioChoice(field,value,name,summary,reserved=false){
+ return `<label class="radio-memory${reserved?' reserved':''}">
+  <input type="radio" name="${field}" value="${escapeHTML(value)}" required${reserved?' disabled':''}>
   <span class="memory-option-summary">
    <strong>${escapeHTML(name)}</strong>
    <small>${escapeHTML(summary)}</small>
@@ -217,7 +217,9 @@ function memoryOptions(ids, field){
   const confirmed=state.online&&segments?.length===20;
   const name=confirmed?matchLabel(matches(segments)):'Contenido sin confirmar';
   const summary=confirmed?` · ${metrics(segments)}`:'';
-  return radioChoice(field,id,name,`Memoria ${id}${summary}`);
+  const reserved=state.scheduled_start?.memory===id;
+  const detail=reserved?' · Reservada para '+scheduleDisplayTime(state.scheduled_start.start_at):summary;
+  return radioChoice(field,id,name,`Memoria ${id}${detail}`,reserved);
  }).join('');
 }
 function memoryMarkup(){
@@ -818,6 +820,7 @@ function renderState(){
    ?completion?busy||!!state.server_unavailable:scheduleLocked||!profiles.length
    :controlsLocked);
  }
+ if($('load-dialog').open&&$('load-choices').dataset.reservation!==(scheduled?.id||''))renderLoadChoices();
  $('run').textContent=completion?'OK':'▶ Iniciar';
  $('repeat-firing').disabled=!canStartFiring();
  renderMemories();renderProgram();renderSegmentTime();
@@ -1873,10 +1876,15 @@ async function saveProfile(event){
   button.disabled=savingProfile=false;
  }
 }
+function renderLoadChoices(){
+ const choices=$('load-choices');
+ choices.innerHTML=memoryOptions([1,2,3,4],'load-memory');
+ choices.dataset.reservation=state.scheduled_start?.id||'';
+}
 function openLoad(p){
  loadProfileID=p.id;
  $('load-summary').innerHTML=`<span>${escapeHTML(p.name)}</span><span>${metrics(p.segments)}</span>`;
- $('load-choices').innerHTML=memoryOptions([1,2,3,4],'load-memory');
+ renderLoadChoices();
  $('load-dialog').showModal();
 }
 function firingElapsed(f){

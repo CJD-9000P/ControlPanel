@@ -407,6 +407,8 @@ class PanelTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Cancela primero'):
             self.order('run', memory=3)
         self.order('cancel_start')
+        monitor = self.request('state', headers={'QUERY_STRING': 'view=monitor'})['json']
+        self.assertEqual(monitor['schedule_results'][-1]['result'], 'cancelled')
         self.assertIsNone(self.worker.snapshot()['scheduled_start'])
 
         due = (datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat()

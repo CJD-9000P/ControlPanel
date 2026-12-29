@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.125
+
+- Al programar una cocción, la memoria elegida queda reservada. En **Mis curvas → Cargar** se identifica con su hora y las demás memorias siguen disponibles con el horno parado. El servidor comprueba la reserva también en las cargas por MQTT.
+- El panel conserva los ocho resultados más recientes de inicios programados para los avisos de Android. Distingue el arranque confirmado, la cancelación y la falta de confirmación. Una interrupción al enviar la orden nunca provoca su repetición automática.
+
 ## 0.7.124
 
 - Al abrir Configuración durante el arranque, la lectura espera a la conexión. Los fallos temporales permiten un reintento automático y una nueva lectura manual sin salir de la pantalla.

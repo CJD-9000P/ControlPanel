@@ -10,22 +10,33 @@ La app funciona con el **CJD‑9000P**, un adaptador **RS485–USB** y el [servi
 
 ## Avisos y archivos
 
-Activa los avisos que quieras en **Ajustes** y permite las notificaciones en Android. La vigilancia consulta el panel en segundo plano. El recordatorio silencioso es el estado del servicio. Los avisos de cambios se limitan a una cocción activa. Si el último estado confirmado era en marcha y se pierde el acceso al panel, el aviso de corte tarda al menos dos minutos y se retira al reconectar. La confirmación de fin de cocción requiere el servidor Python **0.7.17 o posterior**.
+Activa los avisos que quieras en **Ajustes** y permite las notificaciones en Android. La vigilancia consulta el panel en segundo plano. El recordatorio silencioso es el estado del servicio. Los permisos y la vigilancia en segundo plano deben estar activos para recibir avisos.
+
+### Avisos de programación
+
+Con **Android 0.4.30 y panel 0.7.125** o posteriores, activa el aviso de inicio programado en **Ajustes** para cada horno. El panel guarda los ocho resultados más recientes. Tras la primera conexión, Android comprueba los resultados nuevos aunque hayas cambiado de horno o hayas perdido la conexión. Los anteriores a la primera lectura se omiten.
+
+- **Cocción programada iniciada** confirma que el panel ha detectado el arranque en la memoria prevista.
+- **Inicio programado cancelado** indica el motivo, por ejemplo una memoria modificada o la falta de Modbus a la hora prevista. Si tú cancelas desde el panel, normalmente no se genera otro aviso.
+- **No se ha podido confirmar el inicio** aparece si el móvil conocía la programación y sigue sin recibir datos del servidor 30 segundos después de la hora prevista. Al reconectar consulta el resultado. Si el propio servidor tampoco pudo verificar el arranque, verás **Inicio sin confirmar**. Comprueba el programador antes de actuar. El móvil nunca repite la orden de inicio.
+
+Si la última lectura indicaba una cocción en marcha, Android avisa después de dos minutos sin datos válidos del panel. Una contraseña rechazada, un error del servidor o una respuesta incompleta mantienen el contador en marcha. Un panel que informa de una pérdida de Modbus sigue accesible. Puedes consultar los avisos guardados en **⋮ → Historial local**.
 
 El teléfono tiene que seguir teniendo acceso al panel para recibir sus cambios. Las notificaciones pueden retrasarse o perderse. Comprueba el estado del horno directamente en su programador. Los botones de importación y exportación de CSV abren el selector de archivos de Android.
 
 ## Ayuda y actualizaciones
 
-**⋮ → Ayuda** resume los requisitos y la conexión. En **⋮ → Acerca de** puedes consultar la versión. En **⋮ → Buscar actualización de Android** puedes buscar una nueva versión de la app. Si hay una nueva, la app descarga el APK de GitHub, verifica su integridad y firma y abre la confirmación de instalación de Android. Para autorizar la primera actualización desde la app puede ser necesario concederle permiso de instalación. La actualización con la misma firma conserva la configuración. Si Play Protect bloquea la instalación, detente y comprueba que descargaste el APK desde el enlace del proyecto.
+**⋮ → Ayuda** resume los requisitos y la conexión. En **⋮ → Acerca de** puedes consultar la versión. En **⋮ → Actualizaciones** se revisan Android y los paneles de todos los perfiles.
 
-**Buscar actualización de Android** instala una versión de la app. **Actualizar panel web** consulta la versión que ofrece el servidor y usa las mismas condiciones que el navegador. Si todavía no ha cargado el panel, la app reintenta la conexión automáticamente y puedes pulsar **Reintentar**.
+- **Android** descarga el APK de GitHub, comprueba su integridad y firma y abre la confirmación de instalación. Puede pedir permiso la primera vez. Si Play Protect bloquea la instalación, detente y comprueba el origen del APK.
+- Para un solo panel pulsa **Actualizar** en su tarjeta. Con **Actualizar paneles disponibles** puedes revisar la lista y actualizar por turnos. Deja abierto el centro hasta que acabe. Cada panel debe estar comunicado, parado y sin programación pendiente. Si cambia su estado o versión, la app lo omite. Si el servidor comunica un fallo, verás su mensaje. Cuando el reinicio quede sin confirmar, pulsa **Volver a buscar** antes de reintentarlo.
 
 Si pierdes la conexión con el panel abierto, el icono de red se pone rojo. Verás los últimos datos recibidos y podrás seguir escribiendo en el formulario. Espera a recuperar la conexión para guardar o enviar órdenes. La app recupera las lecturas sin recargar la página. El borrador solo se conserva mientras permanezca abierta esa vista. Las alertas de temperatura abren **Control del horno** y las de final abren la cocción si el servidor dispone de su detalle.
 
 
 ## Perfiles y solución de problemas
 
-Pulsa el nombre del horno para elegir o añadir un perfil. Cada perfil guarda su dirección, contraseña, alias y avisos. Si usas un catálogo compartido en la web, configura los perfiles de avisos desde la app.
+Pulsa el logotipo CJD o el nombre verde del horno para abrir **Mis hornos**. También puedes deslizar desde el borde izquierdo. Toca una tarjeta para cambiar de horno o pulsa **Añadir horno** o **Gestionar hornos** para configurar los perfiles. Cada perfil guarda su dirección, contraseña, alias y avisos. Si usas un catálogo compartido en la web, configura los perfiles de avisos desde la app.
 
 | Mensaje o síntoma | Comprobación |
 |---|---|
@@ -38,4 +49,4 @@ Pulsa el nombre del horno para elegir o añadir un perfil. Cada perfil guarda su
 
 ## Volver desde una comparativa
 
-En Android 0.4.25 con el panel 0.7.111, **Atrás** cierra primero las opciones abiertas o la gráfica ampliada. Desde la comparativa vuelve a **Mis cocciones** con los filtros y la selección que tenías.
+En Android, **Atrás** cierra primero las opciones abiertas o la gráfica ampliada. Desde la comparativa vuelve a **Mis cocciones** con los filtros y la selección que tenías.

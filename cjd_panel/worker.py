@@ -572,16 +572,22 @@ class Worker:
                 self.store.capture_configuration(capture_id, registers)
         return s
 
-    def _cancel_start(self, reason):
+    def _consume_start(self, schedule, result):
+        self.store.consume_start(schedule, result)
+        del self._schedules[schedule['origin']]
+
+    def _cancel_start(self, reason, result):
         with self.lock:
-            scheduled, self.scheduled = self.scheduled, None
+            scheduled = self.scheduled
+            if scheduled is not None:
+                self._consume_start(scheduled, result)
         if scheduled is not None:
             self.store.event("schedule_cancelled", "system", reason)
 
     def _cancel_due_start_without_communication(self):
         scheduled = self.scheduled
         if scheduled is not None and time.time() >= scheduled["timestamp"]:
-            self._cancel_start("Cancelada la próxima cocción: no se confirmó la comunicación Modbus a la hora programada.")
+            self._cancel_start("Cancelada la próxima cocción: no se confirmó la comunicación Modbus a la hora programada.", "no_modbus")
 
     def _expire_inactive_schedules(self):
         with self.lock:
@@ -589,8 +595,8 @@ class Worker:
             expired = []
             for origin, schedule in list(self._schedules.items()):
                 if origin != current and schedule['timestamp'] <= now:
-                    self.store.save_start(origin, None)
-                    expired.append(self._schedules.pop(origin))
+                    self._consume_start(schedule, 'inactive')
+                    expired.append(schedule)
         for schedule in expired:
             self.store.event('schedule_cancelled', 'system',
                              f"Venció la cocción programada en {schedule['source']}: el origen estaba inactivo.")
@@ -606,27 +612,33 @@ class Worker:
             return
         if (self.state.get("state") != 0 or self._schedule_origin() != scheduled["origin"]
                 or self.memories.get(scheduled["memory"]) != scheduled["segments"]):
-            self._cancel_start("Cancelada la próxima cocción: cambió el estado, la conexión o el programa.")
+            self._cancel_start("Cancelada la próxima cocción: cambió el estado, la conexión o el programa.",
+                               "memory_changed" if self.memories.get(scheduled["memory"]) != scheduled["segments"]
+                               else "state_changed")
             return
         remaining = scheduled["timestamp"] - time.time()
         if remaining > 0:
             return
         if scheduled.get('needs_confirmation'):
-            self._cancel_start('Inicio vencido sin confirmar tras reiniciar el servidor.')
+            self._cancel_start('Inicio vencido sin confirmar tras reiniciar el servidor.', 'not_confirmed')
             return
         if remaining < -30:
-            self._cancel_start("Cancelada la próxima cocción: pasó la hora programada.")
+            self._cancel_start("Cancelada la próxima cocción: pasó la hora programada.", "expired")
             return
         with self.lock:
-            self.scheduled = None
+            self._consume_start(scheduled, 'attempting')
         self.command_deadline = time.monotonic() + 30 + remaining
         try:
             self._execute("run", {"memory": scheduled["memory"]}, deadline=self.command_deadline,
                           scheduled=scheduled)
         except Exception as exc:
+            self.store.complete_start(scheduled['id'], None)
             self.store.event("schedule_error", "system", f"Inicio programado: {exc}", self.active)
             if isinstance(exc, (CommunicationError, OSError)):
                 self._offline(exc)
+        else:
+            confirmed = self.state.get('state') == 1 and self.state.get('memory') == scheduled['memory']
+            self.store.complete_start(scheduled['id'], self.active if confirmed else None)
         finally:
             self.command_deadline = None
             self.command_adapter_epoch = None
@@ -660,6 +672,8 @@ class Worker:
             self.store.event("ack_recovered", self.command_origin, "ACK perdido: escritura confirmada por relectura exacta.", self.active)
 
     def _load(self, memory, segments, *, expected=None):
+        if self.scheduled is not None and self.scheduled['memory'] == memory:
+            raise ValueError(f'La memoria {memory} está reservada para una cocción programada. Elige otra memoria.')
         self._stopped()
         pv = self.adapter.read(0xCD)[0]
         integer(pv, "PV inicial", 0, 1200)
@@ -987,7 +1001,7 @@ class Worker:
         if operation == 'cancel_start':
             if 'schedule_id' in data and (self.scheduled is None or self.scheduled['id'] != data['schedule_id']):
                 raise ValueError('La programación ha cambiado. Consulta la hora actual antes de cancelarla.')
-            self._cancel_start("Cocción programada cancelada desde el panel.")
+            self._cancel_start("Cocción programada cancelada desde el panel.", "cancelled")
             return {"message": "Programación cancelada.", "state": self.snapshot()}
         if (self.mode == 'physical' and self.action_permit is not None
                 and operation in ('run', 'resume', 'schedule_start', 'reschedule_start')):

@@ -247,6 +247,53 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.assertEqual(self.store.memory_proposals(self.worker._memory_source()),[])
         self.assertEqual(self.adapter.writes,[])
 
+    def test_reserved_load_blocks_library_and_mqtt_even_for_pv_only_change(self):
+        original = self.worker.memories[4]
+        saved = self.store.save_profile(dict(name='Ensayo', segments=original))
+        self.adapter.registers[0xCD] = 26
+        for op, payload in [('load', dict(profile_id=saved['id'])), ('load_segments', dict(segments=original))]:
+            with self.assertRaisesRegex(ValueError, 'reservada'):
+                self.worker._execute(op, dict(memory=4, **payload))
+        self.assertEqual(self.adapter.writes, [])
+        self.worker._execute('load', dict(memory=3, profile_id=saved['id']))
+        self.assertEqual(self.adapter.writes, [(MEMORIES[3], [26])])
+        self.poll_and_check_schedule()
+        self.assertEqual(self.worker.snapshot()['scheduled_start'], self.schedule)
+        self.clock.advance(60)
+        self.poll_and_check_schedule()
+        self.assertEqual(self.adapter.writes.count((0xC4, [1])), 1)
+        self.assertEqual(self.store.start_results(), [dict(id=self.schedule['id'], memory=4,
+                         start_at=self.schedule['start_at'], result='started', firing_id=self.worker.active)])
+
+    def test_uncertain_command_never_retried(self):
+        with patch.object(self.worker, '_control', side_effect=CommunicationError('sin confirmación')) as send:
+            self.clock.advance(60)
+            self.poll_and_check_schedule()
+            self.poll_and_check_schedule()
+            send.assert_called_once_with('run')
+        self.assertEqual(self.store.start_results()[0]['result'], 'unconfirmed')
+        self.assertIsNone(self.worker.scheduled)
+
+    def test_interruption_between_consumption_and_confirmation(self):
+        self.store.consume_start(self.worker.scheduled, 'attempting')
+        self.assertEqual(self.store.start_results()[0]['result'], 'attempting')
+        self.assertFalse(self.store.recover_starts(self.clock.time()))
+        self.assertEqual(self.store.start_results()[0]['result'], 'unconfirmed')
+
+    def test_expired_on_restart_and_manual_cancel_have_distinct_results(self):
+        self.clock.advance(65)
+        self.assertFalse(self.store.recover_starts(self.clock.time()))
+        self.assertEqual(self.store.start_results()[0]['result'], 'restart_expired')
+
+    def test_bounded_results_and_user_cancellation(self):
+        for i in range(10):
+            self.worker._execute('cancel_start', {})
+            self.worker._execute('schedule_start', dict(memory=4, start_at=self.schedule['start_at']))
+        results = self.store.start_results()
+        self.assertEqual(len(results), 8)
+        self.assertEqual({r['result'] for r in results}, {'cancelled'})
+        self.assertNotIn(self.schedule['id'], [r['id'] for r in results])
+
     def test_scheduled_firing_blocks_memory_update(self):
         item, _ = self.queue_memory_edit()
         self.recover_connection()
@@ -404,6 +451,8 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.poll_and_check_schedule()
         self.assertIsNone(self.worker.snapshot()['scheduled_start'])
         self.assertEqual(self.adapter.writes, [(0xA0, [4]), (0xC4, [1])])
+        self.assertEqual(self.store.start_results(), [dict(id=result['state']['scheduled_start']['id'],
+            memory=4, start_at=start.isoformat(), result='started', firing_id=self.worker.active)])
 
     def test_simulator_schedule_survives_usb_round_trip(self):
         self.worker._execute('set_mode', {'mode': 'simulator'})
@@ -433,6 +482,7 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.poll_and_check_schedule()
         self.assert_cancelled_without_writes()
         self.assertEqual(self.other_usb.writes, [])
+        self.assertEqual(self.store.start_results()[0]['result'], 'inactive')
         self.assertIn('origen estaba inactivo', self.cancelled_events()[0]['message'])
 
     def test_offline_at_due_cancels_and_does_not_run_on_later_recovery(self):
@@ -441,6 +491,7 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.clock.advance(1)
         self.poll_and_check_schedule()
         self.assert_cancelled_without_writes()
+        self.assertEqual(self.store.start_results()[0]['result'], 'no_modbus')
 
         self.clock.advance(1)
         self.recover_connection()
@@ -464,6 +515,7 @@ class ScheduledReconnectionTest(unittest.TestCase):
         self.recover_connection()
         self.assertTrue(self.worker.state['online'])
         self.assert_cancelled_without_writes()
+        self.assertEqual(self.store.start_results()[0]['result'], 'memory_changed')
 
     def test_active_firing_on_recovery_cancels_without_writes(self):
         self.clock.advance(15)

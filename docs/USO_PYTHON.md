@@ -13,6 +13,8 @@ En el editor, las filas finales de **0 minutos** aparecen como **Sin programar**
 
 Durante una cocción en marcha o en pausa, **Mis curvas** muestra la C01 guardada al arrancar en las curvas que coinciden con el programa de la sesión. Las demás conservan los **25 °C de referencia** en la vista previa hasta que el programador vuelve a estar en reposo.
 
+Una programación reserva su memoria hasta el inicio o la cancelación. **Mis curvas → Cargar** muestra la hora de la reserva. Puedes seguir editando la biblioteca y, con el programador parado, cargar en las demás memorias. Para sustituir la curva reservada, cancela la programación y vuelve a programar con la nueva curva. Si cambias la memoria directamente en el CJD, el panel cancela el inicio al detectar la diferencia.
+
 Si se pierde Modbus antes de un inicio programado, el panel conserva la hora y la memoria elegidas. Cuando vuelve la comunicación, comprueba que el programador sigue parado y que el programa coincide. Si llega la hora sin comunicación confirmada, cancela el inicio y registra el motivo en **Actividad reciente**.
 
 Mientras haya una cocción programada, pulsa **Gestionar programación** para abrir sus opciones. Puedes conservarla, cancelarla o elegir **Modificar hora**. El formulario abre con la fecha y hora vigentes en la zona horaria del dispositivo. Al guardar se cambia el momento de inicio y se mantiene la memoria programada.
@@ -128,7 +130,7 @@ En una instalación dedicada al horno físico puedes indicar un puerto como `/de
 
 ### Catálogo de hornos compartido
 
-A partir de la 0.7.89, varios paneles pueden compartir una lista única. Elige un panel accesible de forma habitual como coordinador. En la carpeta de datos de cada panel, configura `oven-directory-member.json` con `id` (32 dígitos hexadecimales únicos), `local_url` (la URL de ese panel), `token` (la misma clave aleatoria de 64 dígitos hexadecimales en todo el grupo) y `coordinator` (la URL del coordinador, vacía en el propio coordinador). Guarda el archivo con permisos `0600` y conecta los miembros por una red privada de confianza o HTTPS.
+Varios paneles pueden compartir una lista única. Elige un panel accesible de forma habitual como coordinador. En la carpeta de datos de cada panel, configura `oven-directory-member.json` con `id` (32 dígitos hexadecimales únicos), `local_url` (la URL de ese panel), `token` (la misma clave aleatoria de 64 dígitos hexadecimales en todo el grupo) y `coordinator` (la URL del coordinador, vacía en el propio coordinador). Guarda el archivo con permisos `0600` y conecta los miembros por una red privada de confianza o HTTPS.
 
 Inicializa `oven-directory.json` en la carpeta de datos de cada miembro con una lista de objetos con `id`, `name` y `url`, incluyendo a su propio panel. Los identificadores deben coincidir con los de los miembros. Tras reiniciar los paneles, usa **Configurar hornos** en cualquiera de ellos para cambiar el catálogo. Las actualizaciones llegan a los demás selectores en unos segundos. Si el coordinador queda inaccesible, los enlaces guardados siguen disponibles y las ediciones se pueden reintentar cuando vuelva. Las credenciales y los perfiles de avisos de Android se gestionan en la app. [Ejemplo completo con cuatro paneles](ACCESO_RED.md#ejemplo-de-cuatro-paneles-en-dos-servidores)
 

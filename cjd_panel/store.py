@@ -78,6 +78,9 @@ class Store:
         self.db.executescript('''
         CREATE TABLE IF NOT EXISTS scheduled_starts (
           source TEXT PRIMARY KEY, payload TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS start_results (
+          id TEXT PRIMARY KEY, start_at TEXT NOT NULL, memory INTEGER NOT NULL,
+          result TEXT NOT NULL, firing_id TEXT);
         CREATE TABLE IF NOT EXISTS controller_presets (
           id TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
           registers TEXT NOT NULL, captured TEXT NOT NULL);
@@ -156,10 +159,33 @@ class Store:
                 self.db.execute('INSERT OR REPLACE INTO scheduled_starts VALUES (?,?)',
                                 (source, json.dumps(schedule, allow_nan=False)))
 
+    def consume_start(self, schedule, result):
+        # Remove authorization and record the outcome together. Never replay a RUN after a crash.
+        with self.lock, self.db:
+            self.db.execute('DELETE FROM scheduled_starts WHERE source=?', (json.dumps(schedule['origin']),))
+            self._record_start(schedule, result)
+
+    def _record_start(self, schedule, result):
+        self.db.execute('INSERT OR REPLACE INTO start_results VALUES (?,?,?,?,NULL)',
+                        (schedule['id'], schedule['start_at'], schedule['memory'], result))
+        self.db.execute('DELETE FROM start_results WHERE rowid NOT IN '
+                        '(SELECT rowid FROM start_results ORDER BY rowid DESC LIMIT 8)')
+
+    def complete_start(self, ident, firing_id):
+        with self.lock, self.db:
+            self.db.execute("UPDATE start_results SET result=?,firing_id=? WHERE id=? AND result='attempting'",
+                            ('started' if firing_id else 'unconfirmed', firing_id, ident))
+
+    def start_results(self):
+        with self.lock:
+            return [dict(row) for row in self.db.execute(
+                "SELECT * FROM start_results ORDER BY rowid")]
+
     def recover_starts(self, now):
         # No se importa esta tabla al restaurar copias. Recuperar nunca autoriza RUN.
         result = {}
         with self.lock, self.db:
+            self.db.execute("UPDATE start_results SET result='unconfirmed' WHERE result='attempting'")
             rows = self.db.execute('SELECT source,payload FROM scheduled_starts').fetchall()
             for source, raw in rows:
                 try:
@@ -169,7 +195,7 @@ class Store:
                     instant = datetime.fromisoformat(data['start_at'])
                     if (mode not in ('simulator', 'physical') or (port is not None and not isinstance(port, str))
                             or list(origin) != data['origin'] or instant.tzinfo is None
-                            or instant.timestamp() != data['timestamp'] or instant.timestamp() <= now
+                            or instant.timestamp() != data['timestamp']
                             or not isinstance(data['id'], str) or not isinstance(data['source'], str)
                             or not isinstance(data['segments'], list) or len(data['segments']) != 20):
                         raise ValueError()
@@ -178,6 +204,11 @@ class Store:
                 except (TypeError, KeyError, ValueError, OverflowError, OSError):
                     self.db.execute('DELETE FROM scheduled_starts WHERE source=?', (source,))
                     self.event('schedule_cancelled', 'system', 'Inicio vencido o inválido al reiniciar. No se enviará RUN.')
+                    continue
+                if instant.timestamp() <= now:
+                    self.db.execute('DELETE FROM scheduled_starts WHERE source=?', (source,))
+                    self._record_start(data, 'restart_expired')
+                    self.event('schedule_cancelled', 'system', 'Inicio vencido al reiniciar. No se enviará RUN.')
                     continue
                 result[origin] = dict(data, origin=origin, needs_confirmation=True)
                 self.event('schedule_recovered', 'system',
@@ -836,6 +867,8 @@ class Store:
                 saved.touch(mode=0o600, exist_ok=False)
                 self.backup(saved)
                 with self.db:
+                    # Do not replay old mobile alerts from either database.
+                    self.db.execute('DELETE FROM start_results')
                     for table in reversed(tables):
                         self.db.execute(f'DELETE FROM {table}')
                     for table in tables:

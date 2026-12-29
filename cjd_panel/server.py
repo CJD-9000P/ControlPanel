@@ -449,6 +449,8 @@ class Application:
             view = parse_qs(env.get("QUERY_STRING", "")).get("view")
             compact = view == ["monitor"]
             state = self.worker.snapshot(compact=compact, include_recent=view != ["web"])
+            if compact:
+                state["schedule_results"] = self.store.start_results()
             if view == ["web"]:
                 state["action_password"] = self.actions.kind
                 state["oven"] = self.oven_directory.panel_view(self.oven) if self.oven_directory else self.oven

@@ -269,6 +269,8 @@ main {padding-top:10px}
   color: var(--muted);
 }
 
+#load-choices .reserved {cursor:not-allowed;background:var(--surface);border-color:var(--line)}
+#load-choices .reserved small {color:var(--orange)}
 .radio-memory input {
   flex-shrink: 0;
 }
