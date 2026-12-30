@@ -9,6 +9,8 @@ La app enlaza con el servidor Python del CJD‑9000P. En **⋮ → Ajustes → P
 
 ## Actualizaciones
 
+Desde Android 0.4.35 y el panel 0.7.134, **Actualizar sin programador** permite actualizar un panel recién instalado sin lectura del equipo físico y sin el puerto USB configurado. Se confirma desde su tarjeta individual.
+
 Abre **⋮ → Actualizaciones** para consultar Android y todos los paneles configurados en el móvil. Cada tarjeta muestra la versión instalada y el resultado de su consulta. La instalación de Android requiere la confirmación del sistema.
 
 Desde Android 0.4.33 y el panel 0.7.130, **Actualizar sin Modbus** se ofrece en la tarjeta individual cuando el servidor sigue accesible, registró **Parado** antes de perder la comunicación y no hay cocciones abiertas, programadas ni pendientes de aceptar. Revisa la hora de la lectura y confirma solo si el horno está apagado. Nunca actualices durante una cocción, aunque esté en pausa. Si vuelve la comunicación, repite la consulta. La actualización en grupo omite estos paneles.
