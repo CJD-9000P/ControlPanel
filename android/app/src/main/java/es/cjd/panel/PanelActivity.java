@@ -1176,7 +1176,7 @@ public final class PanelActivity extends Activity {
         TextView validation = PanelUi.text(this, "", 13, PanelUi.RED, false);
         validation.setVisibility(View.GONE);
         form.addView(validation);
-        TextView saveProfile = PanelUi.action(form, existingProfile ? "Guardar perfil" : "Guardar y seleccionar");
+        TextView saveProfile = PanelUi.action(form, existingProfile ? "Guardar" : "Guardar y seleccionar");
         java.util.function.BooleanSupplier pendingAlerts = existingProfile ? addAlertSettings(body, profile) : () -> false;
         if (existingProfile) {
             String initialPassword = password.getText().toString();
@@ -1330,7 +1330,7 @@ public final class PanelActivity extends Activity {
             alerts.addView(box);
             boxes.put(alert, box);
         }
-        PanelUi.action(alerts, "Guardar notificaciones").setOnClickListener(v -> {
+        PanelUi.action(alerts, "Guardar").setOnClickListener(v -> {
             if (!settings.id.equals(profile.id)) return;
             EnumMap<PanelSettings.Alert, Boolean> chosen = new EnumMap<>(PanelSettings.Alert.class);
             boxes.forEach((alert, box) -> chosen.put(alert, box.isChecked()));

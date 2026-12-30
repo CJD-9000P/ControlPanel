@@ -15,7 +15,7 @@ Abre **⋮ → Actualizaciones** para consultar Android y todos los paneles conf
 
 Desde Android 0.4.33 y el panel 0.7.130, **Actualizar sin Modbus** se ofrece en la tarjeta individual cuando el servidor sigue accesible, registró **Parado** antes de perder la comunicación y no hay cocciones abiertas, programadas ni pendientes de aceptar. Revisa la hora de la lectura y confirma solo si el horno está apagado. Nunca actualices durante una cocción, aunque esté en pausa. Si vuelve la comunicación, repite la consulta. La actualización en grupo omite estos paneles.
 
-En un panel pulsa **Actualizar** para confirmar el reinicio. Si hay varios disponibles, **Actualizar paneles disponibles** muestra la lista antes de continuar. La aplicación vuelve a comprobar cada panel por turno y omite los que cambien de versión o dejen de admitir la actualización. Mantén abierto el centro hasta que termine. Cerrar el centro cancela los turnos pendientes. El panel que ya está actualizándose continúa. Si el reinicio queda sin confirmar, pulsa **Volver a buscar** para comprobar la versión instalada.
+En un panel pulsa **Actualizar** para confirmar el reinicio. Si hay varios disponibles, **Actualizar paneles disponibles** muestra la lista antes de continuar. La aplicación vuelve a comprobar cada panel por turno y omite los que cambien de versión o dejen de admitir la actualización. Mantén abierto el centro hasta que termine. Cerrar el centro cancela los turnos pendientes. El panel que ya está actualizándose continúa. Si el reinicio queda sin confirmar, pulsa **Buscar actualizaciones** para comprobar la versión instalada.
 
 ## Historial local y avisos de alimentación
 
@@ -33,9 +33,9 @@ La marca verde identifica el horno seleccionado. Cada tarjeta indica la conexió
 
 En **⋮ → Ajustes** comprueba el nombre del horno. Para configurar otro, selecciónalo primero en **Mis hornos**.
 
-- **Perfil y conexión** permite editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar perfil** para aplicar los cambios. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
+- **Perfil y conexión** permite editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar** para aplicar los cambios. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
 - **Límites de aviso** permite definir la temperatura máxima y la diferencia entre PV y SV en rampas de subida. Guarda los límites por separado.
-- **Notificaciones** permite elegir qué avisos recibir de ese horno. Pulsa **Guardar notificaciones**. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
+- **Notificaciones** permite elegir qué avisos recibir de ese horno. Pulsa **Guardar**. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
 - **Programador CJD-9000P** abre los parámetros, perfiles y copias del programador del horno seleccionado. Abrir **Ajustes** por sí solo no solicita una lectura al CJD.
 
 Las tres primeras secciones empiezan cerradas. Puedes consultar los ajustes del móvil aunque el servidor esté desconectado. Si el servidor responde y el programador está apagado, el panel puede mostrar la última lectura guardada con su aviso de lectura sin confirmar.

@@ -25,6 +25,7 @@ final class UpdateCenter {
     UpdateCenter(PanelActivity host) {
         this.host = host;
         LinearLayout body = column(host,18);
+        body.setPadding(body.getPaddingLeft(),dp(host,7),body.getPaddingRight(),body.getPaddingBottom());
         dialog = sheet(host,"Actualizaciones",body);
         android = new Item(body,null);
         List<PanelSettings> profiles = PanelSettings.profiles(host);
@@ -32,7 +33,7 @@ final class UpdateCenter {
         for (PanelSettings profile:profiles) panels.add(new Item(body,profile));
         batch = action(body,"Actualizar paneles disponibles");
         batch.setOnClickListener(v -> confirm(ready()));
-        retry = action(body,"Volver a buscar");
+        retry = action(body,"Buscar actualizaciones",false);
         retry.setOnClickListener(v -> search());
         dialog.setOnDismissListener(d -> {
             closed = true;
@@ -145,7 +146,7 @@ final class UpdateCenter {
         boolean idle = !installing && pending==0;
         batch.setVisibility(idle && ready().size()>1 ? View.VISIBLE : View.GONE);
         retry.setEnabled(idle);
-        retry.setText(installing ? "Actualizando paneles…" : idle ? "Volver a buscar" :
+        retry.setText(installing ? "Actualizando paneles…" : idle ? "Buscar actualizaciones" :
                 "Consultando · "+(panels.size()+1-pending)+" de "+(panels.size()+1));
         for (Item item:panels) item.button.setEnabled(!installing);
         android.button.setEnabled(!installing);
