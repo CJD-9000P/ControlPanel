@@ -41,7 +41,7 @@ Si ambos paneles responden en `localhost:8080` y `localhost:8090`, la variable `
 1. Instala cada servicio en su propia carpeta. Verifica las cuatro URL desde otro equipo de la misma red privada.
 2. Elige un coordinador accesible de forma habitual. En este ejemplo sería **Horno Taller**.
 3. En el directorio de datos de cada panel, configura `oven-directory-member.json` con los campos que se muestran abajo. Usa identificadores distintos de 32 dígitos hexadecimales y comparte la misma clave aleatoria de 64 dígitos hexadecimales en los cuatro archivos. Guarda estos archivos con permisos `0600`.
-4. Guarda el mismo `oven-directory.json` en los cuatro paneles. Después de reiniciar los servicios, entra en **Configurar hornos**. Verás los dos servidores, sus nombres y sus cuatro direcciones.
+4. Guarda el mismo `oven-directory.json` en los cuatro paneles. Después de reiniciar los servicios, entra en **Ajustes → Gestión de hornos**. Verás los dos servidores, sus nombres y sus cuatro direcciones.
 
 ```json
 {

@@ -472,12 +472,13 @@ async function runModeMemoryUITests(source) {
  check($('editor-view').hidden&&!$('curves-list-view').hidden&&!dirty,'Cerrar el editor vuelve a mostrar la lista');
  const configuredOven={name:'Casa',peers:[{name:'Taller',url:'http://192.168.1.10:8081'}]};
  await receiveState({...simulator,oven:{name:'',peer_name:'',peer_url:''},oven_settings_allowed:true});
- check(!$('oven-switcher').hidden&&$('oven-destination').options[1].value===configureOvensOption,
-  'Se puede configurar un panel desde el selector aunque todavía no tenga nombre');
+ check($('oven-switcher').hidden&&$('oven-destination').options.length===1,
+  'El selector no incluye gestión de perfiles');
  function openOvenOption(){
-  const picker=$('oven-destination');
-  picker.value=configureOvensOption;
-  picker.onchange({currentTarget:picker});
+  $('configuration-link').onclick();
+  check($('panel-settings').open&&!$('settings-ovens').disabled&&page!=='configuration',
+   'Ajustes permite gestionar un panel sin nombre sin abrir el CJD');
+  $('settings-ovens').onclick();
  }
  openOvenOption();
  check($('oven-settings-dialog').open,'Se abre el formulario de hornos');

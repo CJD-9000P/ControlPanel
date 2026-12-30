@@ -5,7 +5,7 @@ La app funciona con el **CJD‑9000P**, un adaptador **RS485–USB** y el [servi
 ## Instalar y conectar
 
 1. Instala el [APK firmado más reciente](https://raw.githubusercontent.com/CJD-9000P/ControlPanel/refs/heads/codex/android-updates/android/latest.apk). El APK admite Android 8.0 o superior. Si Android lo pide, autoriza la instalación desde la aplicación que abrió el archivo.
-2. En **⋮ → Ajustes**, escribe solo la IP del servidor, por ejemplo `192.168.1.50`. Android busca los paneles en **8080** (horno físico) y **8090** (simulador). Elige el panel que quieras y escribe la contraseña, si está activada. Si usas otro puerto, indica la dirección completa, por ejemplo `192.168.1.50:8081`. También se admiten URLs HTTPS. La app añade `/movil` automáticamente.
+2. Al configurar el primer horno, escribe solo la IP del servidor, por ejemplo `192.168.1.50`. Android busca los paneles en **8080** (horno físico) y **8090** (simulador). Elige el panel que quieras y escribe la contraseña, si está activada. Si usas otro puerto, indica la dirección completa, por ejemplo `192.168.1.50:8081`. También se admiten URLs HTTPS. La app añade `/movil` automáticamente.
 3. Comprueba que cargan **Mis curvas**, **Control del horno** y **Mis cocciones**. Los iconos verdes de información abren la ayuda de cada sección. [Guía práctica del panel](MANUAL_CJD9000P.md) Si el móvil está en otra red, conecta primero el acceso privado entre el móvil y el Linux. Si accedes desde el navegador del móvil, recomendamos añadir `/movil` a la dirección, por ejemplo `http://192.168.1.50:8080/movil`.
 
 ## Avisos y archivos
@@ -36,7 +36,18 @@ Si pierdes la conexión con el panel abierto, el icono de red se pone rojo. Ver�
 
 ## Perfiles y solución de problemas
 
-Pulsa el logotipo CJD o el nombre verde del horno para abrir **Mis hornos**. También puedes deslizar desde el borde izquierdo. Toca una tarjeta para cambiar de horno o pulsa **Añadir horno** o **Gestionar hornos** para configurar los perfiles. Cada perfil guarda su dirección, contraseña, alias y avisos. Si usas un catálogo compartido en la web, configura los perfiles de avisos desde la app.
+Pulsa el logotipo CJD o el nombre verde del horno para abrir **Mis hornos**. También puedes deslizar desde el borde izquierdo. Toca una tarjeta para cambiar de horno. El catálogo compartido en la web y los perfiles de avisos del móvil se gestionan por separado.
+
+## Ajustes del horno seleccionado
+
+En **⋮ → Ajustes** comprueba el nombre del horno. Para configurar otro, selecciónalo primero en **Mis hornos**.
+
+- **Perfil y conexión** permite editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar perfil** para aplicar los cambios. **Añadir horno** crea un perfil y lo selecciona al guardar. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
+- **Límites de aviso** permite definir la temperatura máxima y la diferencia entre PV y SV en rampas de subida. Guarda los límites por separado.
+- **Notificaciones** permite elegir qué avisos recibir de ese horno. Pulsa **Guardar notificaciones**. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
+- **Programador CJD-9000P** abre los parámetros, perfiles y copias del programador del horno seleccionado. Abrir **Ajustes** por sí solo no solicita una lectura al CJD.
+
+Las tres primeras secciones empiezan cerradas. Puedes consultar los ajustes del móvil aunque el servidor esté desconectado. Si el servidor responde y el programador está apagado, el panel puede mostrar la última lectura guardada con su aviso de lectura sin confirmar.
 
 | Mensaje o síntoma | Comprobación |
 |---|---|

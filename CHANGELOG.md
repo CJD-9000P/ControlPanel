@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.128
+
+- El engranaje abre **Ajustes** para el horno seleccionado. Reúne gestión de hornos, programador CJD-9000P, copias de seguridad y actualizaciones. El selector se dedica a cambiar de horno.
+- Con Android 0.4.31 el acceso al CJD pasa a **⋮ → Ajustes** junto al perfil y los avisos del horno activo. Las versiones anteriores de la app conservan el engranaje. Solo se solicita la lectura de parámetros al abrir el programador.
+
 ## 0.7.127
 
 - **Configuración → Transferir configuración** permite exportar los 27 ajustes editables del CJD-9000P a CSV e importarlos como perfil en otro panel. El archivo conserva el horno de origen, la fecha y el tipo de lectura.

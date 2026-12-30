@@ -2,6 +2,10 @@
 
 Abre la dirección que indique el instalador. En el equipo Linux suele ser `http://localhost:8080`. Desde otro dispositivo, usa la IP y el puerto del Linux y la contraseña que hayas configurado. La vista `/movil` mantiene las tres pestañas en la cabecera. Usa la dirección raíz para cambiar el origen de comunicación o actualizar el servidor.
 
+## Ajustes del panel
+
+Pulsa el engranaje a la derecha de **Mis cocciones**. Comprueba el nombre del horno antes de entrar en **Gestión de hornos**, **Programador CJD-9000P**, **Copias de seguridad** o **Actualizaciones**. El selector de hornos sirve para cambiar de panel. En la [aplicación Android](ANDROID.md#ajustes-del-horno-seleccionado) se accede desde **⋮ → Ajustes**.
+
 ## Primer recorrido
 
 1. Comprueba qué panel tienes abierto. Si instalaste un simulador dedicado, elígelo en el selector de hornos. En instalaciones que permiten cambiar de modo, usa **Conexión** para elegir simulador o [RS485–USB](MODBUS_USB.md). Para el CJD‑9000P físico espera a que se confirme la comunicación.
@@ -93,7 +97,7 @@ MQTT es opcional. El servidor guarda el historial de cocciones en SQLite. Si hab
 
 Cada horno tiene su propia instalación, base SQLite y URL. En ubicaciones distintas, configura una instalación en cada equipo y usa desde Android una URL que sea accesible en cada red.
 
-Los puertos habituales son **8080 para el horno físico** y **8090 para el simulador**. En el catálogo compartido, **Configurar hornos** agrupa ambos paneles por servidor. Escribe su IP una sola vez y asigna los nombres de los paneles disponibles. Se muestran las direcciones completas y se conservan las entradas con direcciones personalizadas.
+Los puertos habituales son **8080 para el horno físico** y **8090 para el simulador**. En el catálogo compartido, **Ajustes → Gestión de hornos** agrupa ambos paneles por servidor. Escribe su IP una sola vez y asigna los nombres de los paneles disponibles. Se muestran las direcciones completas y se conservan las entradas con direcciones personalizadas.
 
 Si ambos paneles ya son accesibles desde el navegador del servidor en `localhost:8080` y `localhost:8090`, puedes habilitar el cambio local con la variable `CJD_LOCAL_OVEN_SWITCH=1` en los dos servicios. En el catálogo, sus dos direcciones deben tener el mismo nombre de servidor o IP y usar los puertos 8080 y 8090. Los enlaces a otros equipos y los accesos remotos mantienen las direcciones del catálogo.
 
@@ -107,9 +111,9 @@ En un mismo ordenador, instala en **dos carpetas distintas** y elige puertos HTT
 
 Sustituye la URL y la ruta USB del ejemplo. Asigna un adaptador diferente a cada instalación con una ruta de `ls -l /dev/serial/by-id/ /dev/serial/by-path/`. Si los adaptadores tienen el mismo identificador, usa los enlaces por puerto físico USB y mantén cada adaptador conectado a ese puerto. Cada servicio conserva la elección de simulador o programador físico.
 
-En paneles con listas independientes, abre **Configurar hornos** dentro del selector y guarda el nombre local, el nombre del otro horno y su URL. Selecciona **Añadir horno** para incorporar más destinos y guarda la lista. Puedes quitar un enlace sin borrar el historial ni la configuración del panel remoto. El selector aparece al guardar. Pulsa **Guardar y enlazar ambos** para abrir el otro panel con los datos del enlace de vuelta ya rellenados. Pulsa **Guardar** allí para confirmarlo. Si solo quieres el enlace de ida, pulsa **Guardar** en el primer panel. La asignación fija del adaptador USB se gestiona durante la instalación o con `fixed_serial_port` en la configuración privada. Si ambos paneles usan el mismo broker MQTT, los campos `topic_prefix`, `client_id` y `device_id` deben ser distintos en los dos archivos MQTT. El instalador asigna valores propios al crear la configuración de una instancia con nombre.
+En paneles con listas independientes, abre **Ajustes → Gestión de hornos** y guarda el nombre local, el nombre del otro horno y su URL. Selecciona **Añadir horno** para incorporar más destinos y guarda la lista. Puedes quitar un enlace sin borrar el historial ni la configuración del panel remoto. El selector aparece al guardar. Pulsa **Guardar y enlazar ambos** para abrir el otro panel con los datos del enlace de vuelta ya rellenados. Pulsa **Guardar** allí para confirmarlo. Si solo quieres el enlace de ida, pulsa **Guardar** en el primer panel. La asignación fija del adaptador USB se gestiona durante la instalación o con `fixed_serial_port` en la configuración privada. Si ambos paneles usan el mismo broker MQTT, los campos `topic_prefix`, `client_id` y `device_id` deben ser distintos en los dos archivos MQTT. El instalador asigna valores propios al crear la configuración de una instancia con nombre.
 
-En Android, toca el nombre del horno para elegir un perfil o pulsar **Añadir horno**. Cada uno tiene dirección, contraseña, alias y ajustes de avisos propios. Android vigila los perfiles configurados con el servicio de avisos activo. Al tocar un aviso, se abre el horno cuyo nombre aparece en la notificación. El alias es el nombre declarado en el perfil y aparece al entrar en **Actividad reciente** en paneles con esta función.
+En Android, toca el nombre del horno para elegir un perfil. Para crear otro, abre **⋮ → Ajustes → Perfil y conexión → Añadir horno**. Cada uno tiene dirección, contraseña, alias y ajustes de avisos propios. Android vigila los perfiles configurados con el servicio de avisos activo. Al tocar un aviso, se abre el horno cuyo nombre aparece en la notificación. El alias es el nombre declarado en el perfil y aparece al entrar en **Actividad reciente** en paneles con esta función.
 
 
 ### Simulador con historial propio
@@ -120,7 +124,7 @@ Instala el simulador como un panel dedicado en otra carpeta y puerto. El instala
 ./instalar.sh --dedicated-mode simulator
 ```
 
-En un catálogo compartido, añade el simulador desde **Configurar hornos**. Si usas listas independientes, añade su URL al selector del horno real y usa **Guardar y enlazar ambos** para preparar el enlace de vuelta. En Android, añade el simulador como perfil si quieres vigilarlo desde la app. Desde ese momento usa el panel dedicado para las prácticas, con su propia base SQLite, memorias y actividad. Las cocciones anteriores se conservan en su base original.
+En un catálogo compartido, añade el simulador desde **Ajustes → Gestión de hornos**. Si usas listas independientes, añade su URL al selector del horno real y usa **Guardar y enlazar ambos** para preparar el enlace de vuelta. En Android, añade el simulador como perfil si quieres vigilarlo desde la app. Desde ese momento usa el panel dedicado para las prácticas, con su propia base SQLite, memorias y actividad. Las cocciones anteriores se conservan en su base original.
 
 Para fijar un panel a USB al instalarlo, usa `--dedicated-mode physical --fixed-serial-port "/dev/serial/by-id/ADAPTADOR"`. Un panel dedicado cambia de horno mediante el selector de paneles. Si el panel físico ya está instalado, puedes conservar su carpeta y servicio y aplicar esos ajustes al reinstalarlo. Así conservará sus cocciones.
 
@@ -132,11 +136,11 @@ En una instalación dedicada al horno físico puedes indicar un puerto como `/de
 
 Varios paneles pueden compartir una lista única. Elige un panel accesible de forma habitual como coordinador. En la carpeta de datos de cada panel, configura `oven-directory-member.json` con `id` (32 dígitos hexadecimales únicos), `local_url` (la URL de ese panel), `token` (la misma clave aleatoria de 64 dígitos hexadecimales en todo el grupo) y `coordinator` (la URL del coordinador, vacía en el propio coordinador). Guarda el archivo con permisos `0600` y conecta los miembros por una red privada de confianza o HTTPS.
 
-Inicializa `oven-directory.json` en la carpeta de datos de cada miembro con una lista de objetos con `id`, `name` y `url`, incluyendo a su propio panel. Los identificadores deben coincidir con los de los miembros. Tras reiniciar los paneles, usa **Configurar hornos** en cualquiera de ellos para cambiar el catálogo. Las actualizaciones llegan a los demás selectores en unos segundos. Si el coordinador queda inaccesible, los enlaces guardados siguen disponibles y las ediciones se pueden reintentar cuando vuelva. Las credenciales y los perfiles de avisos de Android se gestionan en la app. [Ejemplo completo con cuatro paneles](ACCESO_RED.md#ejemplo-de-cuatro-paneles-en-dos-servidores)
+Inicializa `oven-directory.json` en la carpeta de datos de cada miembro con una lista de objetos con `id`, `name` y `url`, incluyendo a su propio panel. Los identificadores deben coincidir con los de los miembros. Tras reiniciar los paneles, usa **Ajustes → Gestión de hornos** en cualquiera de ellos para cambiar el catálogo. Las actualizaciones llegan a los demás selectores en unos segundos. Si el coordinador queda inaccesible, los enlaces guardados siguen disponibles y las ediciones se pueden reintentar cuando vuelva. Las credenciales y los perfiles de avisos de Android se gestionan en la app. [Ejemplo completo con cuatro paneles](ACCESO_RED.md#ejemplo-de-cuatro-paneles-en-dos-servidores)
 
 ## Configuración del programador
 
-Pulsa el engranaje a la derecha de **Mis cocciones** para consultar los ajustes del CJD-9000P. Con comunicación, al abrir la pantalla se lee el bloque A0H–C3H una vez. Si la conexión se interrumpe, el panel reintenta la lectura una vez al recibir un estado válido. Si vuelve a fallar, pulsa **Reintentar lectura**. Los valores son los códigos numéricos de los registros, sin convertir a unidades físicas. Por ejemplo, bAud muestra el código de velocidad. Se omiten los parámetros de reserva.
+Abre **Ajustes → Programador CJD-9000P** para consultar los parámetros. Con comunicación, al abrir la pantalla se lee el bloque A0H–C3H una vez. Si la conexión se interrumpe, el panel reintenta la lectura una vez al recibir un estado válido. Si vuelve a fallar, pulsa **Reintentar lectura**. Los valores son los códigos numéricos de los registros, sin convertir a unidades físicas. Por ejemplo, bAud muestra el código de velocidad. Se omiten los parámetros de reserva.
 
 Abre **RUN y AL4 · Inicio y preparación**. El aviso bajo AL4 se adapta a la edición. Con RUN 0110 o 1110 la preparación está desactivada. Con 4110 solo interviene en el primer tramo. AL4 requiere control por curva (CtrL 2). También hay avisos junto a CYC, los términos PID, dFct y los límites de potencia según CtrL y CF. Los avisos no sustituyen la revisión de los ajustes y no cambian valores por sí solos.
 
@@ -151,7 +155,7 @@ Referencias de los códigos y rangos en las [tablas de funciones del CJD-9000P](
 El servidor del panel debe estar accesible. Si falta comunicación Modbus, verás **Sin lectura confirmada** junto a una **i** roja. Comprueba la fecha. La referencia guardada para ese puerto puede diferir de los ajustes del equipo. Si el panel recuperó una copia de una versión anterior, lo indica y tiene en cuenta los cambios verificados del mismo envío. Si todavía no hay una referencia completa, espera a la primera lectura.
 
 1. Edita los parámetros y pulsa **Guardar pendiente**. Confirma la propuesta. El panel guarda los cambios por separado en SQLite y los conserva aunque reinicies el servidor. Puedes modificar la propuesta o descartarla. También puedes dejar ajustes pendientes mientras el horno está ocupado.
-2. Al recuperar la comunicación, consulta **Ajustes pendientes** desde **Control del horno** o abre el engranaje. Si sigues editando, guarda primero el borrador y pulsa **Leer y comparar con el CJD**. Compara **Anterior**, **CJD** y **Propuesta**. El naranja señala cambios en el equipo. Los ajustes sin propuesta conservarán el valor del CJD.
+2. Al recuperar la comunicación, consulta **Ajustes pendientes** desde **Control del horno** o abre **Ajustes → Programador CJD-9000P**. Si sigues editando, guarda primero el borrador y pulsa **Leer y comparar con el CJD**. Compara **Anterior**, **CJD** y **Propuesta**. El naranja señala cambios en el equipo. Los ajustes sin propuesta conservarán el valor del CJD.
 3. Pulsa **Descartar propuesta** para conservar la configuración actual del equipo. Si todos los valores propuestos ya coinciden, el panel retira el aviso automáticamente sin escribir.
 4. Para aplicar cambios, espera a que el horno esté comunicado, parado, sin programación y sin un fin pendiente de confirmar. Pulsa **Revisar y enviar**, comprueba los valores y autoriza el envío con la clave del panel. Si los ajustes han vuelto a cambiar, tendrás que leerlos de nuevo.
 
@@ -159,8 +163,8 @@ La copia de seguridad SQLite incluye las referencias y las propuestas. Restaurar
 
 ### Pasar los ajustes de un horno a otro
 
-1. Abre el panel del **horno de origen** y pulsa el engranaje. En **Transferir configuración**, pulsa **Exportar CSV**. Se guarda un archivo en el dispositivo desde el que abres el panel. Comprueba el nombre del horno y la fecha de la lectura.
-2. Cambia al **horno de destino**. En el engranaje, pulsa **Importar CSV** en la misma sección. Elige el archivo, revisa el origen, el destino, RUN y AL4, y confirma. El panel guarda un perfil independiente. Puedes hacerlo con ambos CJD apagados. Si importas dos veces la misma referencia, el perfil se conserva una sola vez.
+1. Abre el panel del **horno de origen** y entra en **Ajustes → Programador CJD-9000P**. En **Transferir configuración**, pulsa **Exportar CSV**. Se guarda un archivo en el dispositivo desde el que abres el panel. Comprueba el nombre del horno y la fecha de la lectura.
+2. Cambia al **horno de destino**. Abre **Ajustes → Programador CJD-9000P** y pulsa **Importar CSV** en la misma sección. Elige el archivo, revisa el origen, el destino, RUN y AL4, y confirma. El panel guarda un perfil independiente. Puedes hacerlo con ambos CJD apagados. Si importas dos veces la misma referencia, el perfil se conserva una sola vez.
 3. Si el destino nunca se ha comunicado con su programador, usa **Ver valores importados** para consultar el perfil. La primera lectura propia del destino habilitará **Comparar**. La columna **Destino** muestra la referencia local y **Origen** los ajustes importados. Una referencia reconstruida o sin confirmar puede estar desactualizada.
 4. Marca las diferencias que quieras revisar y pulsa **Preparar selección**. Al principio todas están desmarcadas. Si ya hay una propuesta pendiente, resuélvela antes de preparar otra. Prepara Sn, CtrL, oPt, CF y Loc individualmente. Comprueba que coinciden la sonda, las salidas y las características de ambos hornos.
 5. Comprueba el borrador. Puedes deshacerlo, guardarlo pendiente si el horno está desconectado u ocupado, o usar **Revisar y enviar** cuando se cumplan las condiciones de envío. La importación por sí sola nunca escribe en el programador.

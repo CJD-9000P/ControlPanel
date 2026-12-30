@@ -367,7 +367,6 @@ async function respondConnectionPrompt(action){
  }
 }
 let lastOven;
-const configureOvensOption='configure-ovens';
 function ovenPeers(oven){
  return oven?.peers??(oven?.peer_name&&oven?.peer_url?[{name:oven.peer_name,url:oven.peer_url}]:[]);
 }
@@ -378,9 +377,10 @@ function renderOven(oven,settingsAllowed){
  if(key===lastOven)return;
  lastOven=key;
  const name=oven?.name||'',picker=$('oven-destination'),peers=ovenPeers(oven);
- $('oven-switcher').hidden=app||(!name&&!editable);
- picker.replaceChildren(new Option(name||'Este panel',''),...peers.map(peer=>new Option(peer.name,peer.url)),
-  ...(editable?[new Option('Configurar hornos…',configureOvensOption)]:[]));
+ $('oven-switcher').hidden=app||(!name&&!peers.length);
+ picker.replaceChildren(new Option(name||'Este panel',''),...peers.map(peer=>new Option(peer.name,peer.url)));
+ $('settings-ovens').disabled=!editable;
+ $('settings-oven-name').textContent=name||'Este panel';
 }
 function ovenSwitchOrigin(target){
  const origin=ovenOrigin(target);
@@ -399,7 +399,6 @@ $('oven-destination').onchange=event=>{
  const picker=event.currentTarget,target=picker.value;
  picker.value='';
  if(!target)return;
- if(target===configureOvensOption){openOvenSettings(state.oven||{});return;}
  if(busy||savingProfile||requestedUpdate){
   toast('Espera a que termine la operación en el horno actual.');
   return;
@@ -688,6 +687,7 @@ function renderState(){
  $('mqtt-detail-prefix').textContent=mqtt.topic_prefix||'—';
  $('mqtt-detail-pending').textContent=state.server_unavailable?'Sin confirmar':Number.isInteger(mqtt.history_pending)?String(mqtt.history_pending):'—';
  const update=state.update||{};
+ if($('panel-settings').open)renderSettingsUpdate();
  $('update-program').hidden=!update.version||!state.update_idle||!!state.server_unavailable||!!requestedUpdate;
  $('update-program').disabled=busy;
  if(update.error&&update.error!==lastUpdateError){
@@ -1240,7 +1240,60 @@ const configurationGroups=[
   ['BF','Addr','Dirección Modbus'],['C0','bAud','Código de velocidad'],['C1','CF','Funciones del sistema'],['C3','Loc','Bloqueo del teclado']]]
 ];
 let configurationReturn='control',configurationRequest=0;
-$('configuration-link').onclick=safe(()=>navigate('configuration'));
+let checkingPanelVersion=false,checkedPanelVersion='',settingsCheckError='';
+function renderSettingsUpdate(){
+ const update=state.update||{},available=update.version||checkedPanelVersion;
+ const installing=!!(requestedUpdate||update.running);
+ const disabled=!!(busy||state.server_unavailable||installing||checkingPanelVersion);
+ $('settings-version').textContent='Panel instalado · '+(state.version||'—');
+ $('settings-check').disabled=disabled;
+ $('settings-install').hidden=!update.version||!state.update_idle||installing;
+ $('settings-install').disabled=disabled;
+ $('settings-update-result').textContent=state.server_unavailable?'Sin conexión con el servidor.':
+  installing?'Actualizando el panel…':checkingPanelVersion?'Consultando GitHub…':
+  settingsCheckError|| (available?'Disponible · '+available+(state.update_idle?'':' · Espera a que el horno esté comunicado, parado y sin programación.'):
+  checkedPanelVersion===null?'El panel está actualizado.':'');
+}
+$('configuration-link').hidden=!!window.cjdAndroidSettings;
+$('configuration-link').onclick=safe(async()=>{
+ // Older Android builds still use the web gear to open the controller.
+ if(window.cjdAndroidSession){await navigate('configuration');return;}
+ $('settings-updates').open=false;
+ if(!checkingPanelVersion){checkedPanelVersion='';settingsCheckError='';}
+ renderSettingsUpdate();
+ $('panel-settings').showModal();
+});
+$('settings-close').onclick=()=>$('panel-settings').close();
+$('settings-controller').onclick=safe(async()=>{
+ $('panel-settings').close();
+ await navigate('configuration');
+});
+$('settings-ovens').onclick=()=>{
+ if(!state.oven_settings_allowed)return;
+ $('panel-settings').close();
+ openOvenSettings(state.oven||{});
+};
+$('settings-backups').onclick=()=>{
+ $('panel-settings').close();
+ $('backup').click();
+};
+$('settings-check').onclick=async()=>{
+ if(checkingPanelVersion||requestedUpdate)return;
+ checkingPanelVersion=true;
+ settingsCheckError='';
+ renderSettingsUpdate();
+ try{
+  const result=await api('update/check',{method:'POST',body:{}});
+  checkedPanelVersion=result.version||null;
+  await refresh();
+ }catch(error){settingsCheckError=error.message;}
+ finally{checkingPanelVersion=false;renderSettingsUpdate();}
+};
+$('settings-install').onclick=()=>{
+ if(!state.update_idle||!state.update?.version)return;
+ $('panel-settings').close();
+ $('update-program').click();
+};
 $('settings-review').onclick=safe(()=>navigate('configuration'));
 $('configuration-back').onclick=safe(()=>navigate(configurationReturn));
 // Display ranges from the CJD-9000P function table (4.2.5), not raw RTU scaling.
@@ -2855,7 +2908,7 @@ $('memory-sync-list').onclick=safe(async event=>{
 async function maybeOfferUpdate(){
  const version=state.update?.version,dialog=$('update-offer');
  if(!version||!state.update_idle||requestedUpdate||state.server_unavailable||busy||
-    dirty||firingDirty||savingProfile||document.hidden||document.body?.classList.contains('compact-panel')||
+    dirty||firingDirty||savingProfile||configurationBusy||hasConfigurationEdits()||document.hidden||document.body?.classList.contains('compact-panel')||
     sessionStorage.getItem('cjd-update-offered')===version||document.querySelector('dialog[open]'))return;
  $('update-offer-version').textContent=version;
  sessionStorage.setItem('cjd-update-offered',version);

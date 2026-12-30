@@ -667,6 +667,19 @@ footer > a {
 }
 
 #configuration-link {display:grid;place-items:center;flex:0 0 40px;min-width:40px;padding:4px}
+#panel-settings {width:min(420px,94vw);padding:20px;background:var(--surface);border-radius:18px}
+.settings-head {display:flex;align-items:center;justify-content:space-between}
+.settings-head h2 {margin:0}
+#settings-oven-name {color:var(--green);font-weight:650;font-size:13px;letter-spacing:.07em;text-transform:uppercase;overflow-wrap:anywhere}
+.settings-entry {display:flex;width:100%;align-items:center;gap:12px;padding:15px 12px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;font-size:16px;font-weight:650;text-align:left;cursor:pointer;margin-top:9px;list-style:none}
+.settings-entry svg {flex:none;width:22px;height:22px;fill:none;stroke:var(--green);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.settings-entry::after {content:"›";margin-left:auto;color:var(--muted);font-size:22px;line-height:1}
+.settings-entry::-webkit-details-marker {display:none}
+#settings-updates[open] .settings-entry::after {transform:rotate(90deg)}
+#settings-updates p {margin:10px 0}
+#settings-update-result:empty {display:none}
+#settings-install {margin-top:5px}
+@media(hover:hover) { .settings-entry:hover {background:var(--raised)} }
 #configuration-values [data-setting-note] {display:block;color:#ffbd66;font-size:13px;font-weight:500;line-height:1.4;margin-top:6px}
 #configuration-editor h2 {margin-top:16px}
 #recorded-settings small {display:block;color:var(--muted);font-weight:400;white-space:normal}

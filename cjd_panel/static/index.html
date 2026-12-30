@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#161819"><title>CJD-9000P · Control Panel</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
-<body><header class="topbar"><a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a><nav aria-label="Navegación principal"><button class="nav" data-page="curves">Mis curvas</button><button class="nav active" data-page="control">Control del horno</button><button class="nav" data-page="history">Mis cocciones</button><button class="nav" id="configuration-link" aria-label="Configuración del programador" title="Configuración del programador"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2.2 1.3 2.5-.8 2 3.5-2 1.8v3.2l2 1.8-2 3.5-2.5-.8-2.2 1.3L14 22h-4l-.5-2.6-2.2-1.3-2.5.8-2-3.5 2-1.8v-3.2l-2-1.8 2-3.5 2.5.8 2.2-1.3Z"/><circle cx="12" cy="12" r="3.5"/></svg></button></nav><div class="oven-switcher" id="oven-switcher" hidden><select id="oven-destination" aria-label="Seleccionar o configurar hornos"></select></div><div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog" hidden></button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
+<body><header class="topbar"><a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a><nav aria-label="Navegación principal"><button class="nav" data-page="curves">Mis curvas</button><button class="nav active" data-page="control">Control del horno</button><button class="nav" data-page="history">Mis cocciones</button><button class="nav" id="configuration-link" aria-label="Ajustes" title="Ajustes" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2.2 1.3 2.5-.8 2 3.5-2 1.8v3.2l2 1.8-2 3.5-2.5-.8-2.2 1.3L14 22h-4l-.5-2.6-2.2-1.3-2.5.8-2-3.5 2-1.8v-3.2l-2-1.8 2-3.5 2.5.8 2.2-1.3Z"/><circle cx="12" cy="12" r="3.5"/></svg></button></nav><div class="oven-switcher" id="oven-switcher" hidden><select id="oven-destination" aria-label="Seleccionar horno"></select></div><div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog" hidden></button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
 <main><div class="simulation-note"><strong id="mode-label">SIMULADOR AISLADO</strong><span id="mode-description">Datos ficticios · sin conexión al horno físico</span></div>
 <section id="page-control" class="page" aria-label="Control del horno">
 <div id="settings-sync-notice" class="summary-strip section-actions" hidden>
@@ -334,6 +334,35 @@
   <span class="footer-brand">CJD Control Panel <span id="version"></span></span>
   <button id="backup" type="button" class="footer-link" aria-haspopup="dialog">Copia de seguridad</button>
 </footer></main>
+<dialog id="panel-settings" aria-labelledby="panel-settings-title">
+  <div class="settings-head">
+    <h2 id="panel-settings-title">Ajustes</h2>
+    <button class="text-button" type="button" id="settings-close">Cerrar</button>
+  </div>
+  <p id="settings-oven-name"></p>
+  <button type="button" class="settings-entry" id="settings-ovens">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 9h18 M7 6.5h1 M11 6.5h1 M7 13h10v4H7z"/></svg>
+    Gestión de hornos
+  </button>
+  <button type="button" class="settings-entry" id="settings-controller">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3z M7 12l3-4 3 2 4-4 M7 17h2 M15 17h2"/></svg>
+    Programador CJD-9000P
+  </button>
+  <button type="button" class="settings-entry" id="settings-backups">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5 M4 12a8 3 0 0 0 16 0"/></svg>
+    Copias de seguridad
+  </button>
+  <details id="settings-updates">
+    <summary class="settings-entry">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6 M4 19v-6h6 M20 11a8 8 0 0 0-15-3 M4 13a8 8 0 0 0 15 3"/></svg>
+      Actualizaciones
+    </summary>
+    <p id="settings-version" class="helper"></p>
+    <p id="settings-update-result" role="status"></p>
+    <button id="settings-check" type="button" class="button secondary">Buscar actualización</button>
+    <button id="settings-install" type="button" class="button accent" hidden>Actualizar panel</button>
+  </details>
+</dialog>
 <dialog id="oven-settings-dialog" aria-labelledby="oven-settings-title">
   <form id="oven-settings-form">
     <h2 id="oven-settings-title">Configurar hornos</h2>
