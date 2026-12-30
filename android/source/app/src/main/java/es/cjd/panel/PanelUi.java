@@ -79,7 +79,41 @@ final class PanelUi {
         scroll.addView(content);
         return new Builder(c).setTitle(title).setView(scroll).setNegativeButton("Cerrar",null).create();
     }
+    static LinearLayout disclosure(LinearLayout parent,int icon,String title) {
+        Context c=parent.getContext();
+        LinearLayout container=card(parent);
+        LinearLayout toggle=new LinearLayout(c);
+        toggle.setGravity(Gravity.CENTER_VERTICAL);
+        toggle.setMinimumHeight(dp(c,44));
+        toggle.setFocusable(true);
+        toggle.setBackground(new RippleDrawable(ColorStateList.valueOf(0x332ac974),null,
+                box(c,Color.WHITE,Color.WHITE,10)));
+        ImageView glyph=new ImageView(c);
+        glyph.setImageResource(icon);
+        glyph.setColorFilter(GREEN);
+        toggle.addView(glyph,dp(c,22),dp(c,22));
+        TextView label=text(c,title,16,WHITE,true);
+        label.setPadding(dp(c,12),0,dp(c,4),0);
+        toggle.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+        TextView arrow=text(c,"›",22,MUTED,false);
+        toggle.addView(arrow);
+        container.addView(toggle);
+        LinearLayout fields=column(c,0);
+        fields.setVisibility(View.GONE);
+        container.addView(fields);
+        toggle.setContentDescription(title+", contraído");
+        toggle.setOnClickListener(v->{
+            boolean open=fields.getVisibility()!=View.VISIBLE;
+            fields.setVisibility(open?View.VISIBLE:View.GONE);
+            arrow.setRotation(open?90:0);
+            toggle.setContentDescription(title+(open?", expandido":", contraído"));
+        });
+        return fields;
+    }
     static void row(LinearLayout parent,AlertDialog dialog,int icon,String title,String detail,Runnable click) {
+        row(parent,icon,title,detail,()->{dialog.dismiss();click.run();});
+    }
+    static void row(LinearLayout parent,int icon,String title,String detail,Runnable click) {
         Context c=parent.getContext();
         LinearLayout row=card(parent);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -96,7 +130,7 @@ final class PanelUi {
         if (!detail.isEmpty()) labels.addView(text(c,detail,13,MUTED,false));
         row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
         row.addView(text(c,"›",22,MUTED,false));
-        row.setOnClickListener(v->{dialog.dismiss();click.run();});
+        row.setOnClickListener(v->click.run());
     }
     static class Builder extends AlertDialog.Builder {
         Builder(Context c) { super(c,android.R.style.Theme_Material_Dialog_Alert); }

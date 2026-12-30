@@ -30,8 +30,7 @@ final class OvenDrawer extends Dialog {
     private float startX, startY;
     private boolean tracking;
 
-    OvenDrawer(Activity activity, PanelSettings selected, Consumer<PanelSettings> choose,
-               Consumer<PanelSettings> edit) {
+    OvenDrawer(Activity activity, PanelSettings selected, Consumer<PanelSettings> choose) {
         super(activity, android.R.style.Theme_Material_Dialog_NoActionBar);
         Window window = getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -74,18 +73,6 @@ final class OvenDrawer extends Dialog {
             params.bottomMargin=dp(10);
             list.addView(row.card,params);
         }
-        if (profiles.size() < PanelSettings.MAX_PROFILES)
-            action("＋  Añadir horno", GREEN, () -> edit.accept(PanelSettings.newProfile(activity)));
-        if (!profiles.isEmpty()) action("Gestionar hornos", INK, () -> {
-            LinearLayout content = PanelUi.column(activity,18);
-            android.app.AlertDialog menu = PanelUi.sheet(activity,"Gestionar hornos",content);
-            for (PanelSettings profile:profiles) {
-                PanelUi.row(content,menu,R.drawable.menu_settings,profile.name(),
-                        profile.id.equals(selected.id) ? "Seleccionado · Editar perfil" : "Editar perfil",
-                        () -> edit.accept(profile));
-            }
-            menu.show();
-        });
         setContentView(root);
         window.setLayout(MATCH,MATCH);
         refresh();
@@ -188,15 +175,6 @@ final class OvenDrawer extends Dialog {
         view.setImageResource(lost?off:on);
         view.setColorFilter(ok?GREEN:lost?RED:MUTED);
         view.setContentDescription(label+(ok?" conectada":lost?" desconectada":" sin confirmar"));
-    }
-
-    private void action(String name,int color,Runnable run) {
-        TextView button=text(name,15,color,true);
-        button.setGravity(Gravity.CENTER_VERTICAL);
-        button.setMinHeight(dp(46));
-        button.setFocusable(true);
-        button.setOnClickListener(v->{dismiss();run.run();});
-        sheet.addView(button);
     }
 
     private int dp(int value) { return Math.round(value*getContext().getResources().getDisplayMetrics().density); }

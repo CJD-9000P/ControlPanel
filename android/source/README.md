@@ -4,7 +4,7 @@ Para compilar, abre esta carpeta en Android Studio con JDK 17 y la plataforma An
 
 El script `build-apk.sh` es la alternativa sin Android Studio. Necesita `CJD_JDK`, `CJD_ANDROID_JAR`, `CJD_BUILD_TOOLS` y `CJD_TEST_KEYSTORE`. Pásale como argumento la ruta del APK resultante. La clave usada para firmar los APK publicados queda fuera del repositorio. Una compilación firmada con otra clave no puede actualizar un APK público instalado.
 
-La app enlaza con el servidor Python del CJD‑9000P. En Ajustes, introduce la IP del servidor y, si usas un puerto distinto del estándar, el puerto. La app abre la vista móvil automáticamente. Usa el simulador para probar sin operar el horno. [Guía de instalación y uso](https://github.com/CJD-9000P/ControlPanel/blob/main/docs/ANDROID.md)
+La app enlaza con el servidor Python del CJD‑9000P. En **⋮ → Ajustes → Perfil y conexión**, introduce la IP del servidor y, si usas un puerto distinto del estándar, el puerto. La app abre la vista móvil automáticamente. Usa el simulador para probar sin operar el horno. [Guía de instalación y uso](https://github.com/CJD-9000P/ControlPanel/blob/main/docs/ANDROID.md)
 
 
 ## Actualizaciones
@@ -21,7 +21,18 @@ En **⋮ → Historial local** se guardan por perfil hasta 150 entradas y 2880 p
 
 Pulsa el logotipo CJD o el nombre verde del horno. También puedes deslizar hacia la derecha desde el borde izquierdo o desde el centro de **Mis curvas**. Toca una tarjeta para cambiar de horno. Para cerrar el menú sin cambiar, desliza hacia la izquierda, pulsa Atrás o toca fuera del menú.
 
-La marca verde identifica el horno seleccionado. Cada tarjeta indica la conexión al servidor, Modbus (o el símbolo azul del simulador), el estado, la temperatura real (PV) y la consigna (SV). Las tarjetas reutilizan las lecturas de la vigilancia. Si falta la confirmación o pasan más de 15 segundos sin datos, las temperaturas se muestran con guiones. Usa **Añadir horno** o **Gestionar hornos** para configurar los perfiles y sus direcciones.
+La marca verde identifica el horno seleccionado. Cada tarjeta indica la conexión al servidor, Modbus (o el símbolo azul del simulador), el estado, la temperatura real (PV) y la consigna (SV). Las tarjetas reutilizan las lecturas de la vigilancia. Si falta la confirmación o pasan más de 15 segundos sin datos, las temperaturas se muestran con guiones.
+
+## Ajustes del horno seleccionado
+
+En **⋮ → Ajustes** comprueba el nombre del horno. Para configurar otro, selecciónalo primero en **Mis hornos**.
+
+- **Perfil y conexión** permite editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar perfil** para aplicar los cambios. **Añadir horno** crea un perfil y lo selecciona al guardar. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
+- **Límites de aviso** permite definir la temperatura máxima y la diferencia entre PV y SV en rampas de subida. Guarda los límites por separado.
+- **Notificaciones** permite elegir qué avisos recibir de ese horno. Pulsa **Guardar notificaciones**. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
+- **Programador CJD-9000P** abre los parámetros, perfiles y copias del programador del horno seleccionado. Abrir **Ajustes** por sí solo no solicita una lectura al CJD.
+
+Las tres primeras secciones empiezan cerradas. Puedes consultar los ajustes del móvil aunque el servidor esté desconectado. Si el servidor responde y el programador está apagado, el panel puede mostrar la última lectura guardada con su aviso de lectura sin confirmar.
 
 Al cambiar de horno, la vista anterior queda atenuada y sin controles activos hasta que se dibuja el nuevo panel. Si pasan dos segundos, se muestran los datos locales del horno elegido mientras se conecta.
 

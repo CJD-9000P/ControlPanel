@@ -204,20 +204,27 @@ final class PanelSettings {
         return new String(cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)), StandardCharsets.UTF_8);
     }
 
-    void save(String name, String alias, String url, String password, double max, double deviation,
-              java.util.Map<Alert, Boolean> alerts) throws Exception {
+    void saveLimits(double maximum, double difference) {
+        if (!Double.isFinite(maximum) || !Double.isFinite(difference) || maximum < 0 || difference < 0)
+            throw new IllegalArgumentException("Usa valores positivos o cero para desactivar un límite.");
+        prefs.edit().putString("max", Double.toString(maximum))
+                .putString("deviation", Double.toString(difference)).apply();
+    }
+
+    void saveAlerts(java.util.Map<Alert, Boolean> alerts) {
+        SharedPreferences.Editor changes = prefs.edit();
+        alerts.forEach((alert, enabled) -> changes.putBoolean("alert_" + alert.name(), enabled));
+        changes.apply();
+    }
+
+    void saveConnection(String name, String alias, String url, String password) throws Exception {
         if (name.isEmpty() || name.length() > 48 || alias.length() > 64
                 || name.codePoints().anyMatch(Character::isISOControl)
                 || alias.codePoints().anyMatch(Character::isISOControl)) {
             throw new IllegalArgumentException("Revisa el nombre del horno y el alias.");
         }
         SharedPreferences.Editor changes = prefs.edit().putString("url", url)
-                .putString("oven_name", name).putString("operator_alias", alias)
-                .putString("max", Double.toString(max)).putString("deviation", Double.toString(deviation));
-        if (!serverUrl().equals(serverUrl(url))) {
-            changes.remove(LocalHistory.KEY).remove("last_reading").remove("last_reading_server");
-        }
-        alerts.forEach((alert, enabled) -> changes.putBoolean("alert_" + alert.name(), enabled));
+                .putString("oven_name", name).putString("operator_alias", alias);
         if (password.isEmpty()) {
             changes.remove("password").remove("iv");
         } else {
