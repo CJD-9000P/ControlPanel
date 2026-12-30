@@ -11,6 +11,8 @@ La app enlaza con el servidor Python del CJD‑9000P. En **⋮ → Ajustes → P
 
 Abre **⋮ → Actualizaciones** para consultar Android y todos los paneles configurados en el móvil. Cada tarjeta muestra la versión instalada y el resultado de su consulta. La instalación de Android requiere la confirmación del sistema.
 
+Desde Android 0.4.33 y el panel 0.7.130, **Actualizar sin Modbus** se ofrece en la tarjeta individual cuando el servidor sigue accesible, registró **Parado** antes de perder la comunicación y no hay cocciones abiertas, programadas ni pendientes de aceptar. Revisa la hora de la lectura y confirma solo si el horno está apagado. Nunca actualices durante una cocción, aunque esté en pausa. Si vuelve la comunicación, repite la consulta. La actualización en grupo omite estos paneles.
+
 En un panel pulsa **Actualizar** para confirmar el reinicio. Si hay varios disponibles, **Actualizar paneles disponibles** muestra la lista antes de continuar. La aplicación vuelve a comprobar cada panel por turno y omite los que cambien de versión o dejen de admitir la actualización. Mantén abierto el centro hasta que termine. Cerrar el centro cancela los turnos pendientes. El panel que ya está actualizándose continúa. Si el reinicio queda sin confirmar, pulsa **Volver a buscar** para comprobar la versión instalada.
 
 ## Historial local y avisos de alimentación

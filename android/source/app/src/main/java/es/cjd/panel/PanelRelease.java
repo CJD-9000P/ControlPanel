@@ -2,11 +2,16 @@ package es.cjd.panel;
 
 import org.json.JSONObject;
 import java.io.IOException;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 
 /** The panel owns the idle check and validates the version again on installation. */
 final class PanelRelease {
     final String installed, target;
     final boolean idle, legacy;
+    private final String offlineId;
+    final String stoppedAt;
 
     private PanelRelease(String installed, JSONObject result, boolean legacy) throws Exception {
         this.installed = installed;
@@ -15,6 +20,16 @@ final class PanelRelease {
         if (!version.isEmpty() && !valid(version)) throw new IOException("Versión publicada inválida.");
         target = version;
         idle = result.optBoolean("update_idle", false);
+        JSONObject offline = result.optJSONObject("offline_update");
+        if (offline != null && !legacy && !idle) {
+            offlineId = offline.getString("id");
+            if (!offlineId.matches("[0-9a-f]{32}")) throw new IOException("Confirmación sin Modbus inválida.");
+            stoppedAt = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss").withZone(ZoneId.systemDefault())
+                    .format(Instant.parse(offline.getString("stopped_at")));
+        } else {
+            offlineId = null;
+            stoppedAt = null;
+        }
     }
 
     private static boolean valid(String value) {
@@ -54,9 +69,11 @@ final class PanelRelease {
         return false;
     }
     boolean ready() { return available() && idle; }
+    boolean manualOffline() { return available() && offlineId != null; }
 
     String status() {
         if (!available()) return legacy ? "Este panel no admite la consulta inmediata." : "Al día";
+        if (manualOffline()) return "Disponible "+target+" · Sin Modbus. Último estado confirmado: PARADO.";
         return "Disponible "+target+(idle ? "" :
                 " · Bloqueada. El horno debe estar comunicado, parado y sin programación ni otra actualización.");
     }
@@ -70,12 +87,21 @@ final class PanelRelease {
     }
 
     boolean request(String root, String password) throws Exception {
-        if (!ready()) return false;
+        return request(root, password, false);
+    }
+
+    boolean request(String root, String password, boolean confirmOffline) throws Exception {
+        if (confirmOffline ? !manualOffline() : !ready()) return false;
         String current = installed(root);
         if (!installed.equals(current)) return false;
         PanelRelease fresh = check(root, password, current);
-        if (!fresh.ready() || !target.equals(fresh.target)) return false;
-        PanelHttp.json(root+"api/update", password, new JSONObject().put("version",target), 18000);
+        if (!target.equals(fresh.target)) return false;
+        JSONObject request = new JSONObject().put("version",target);
+        if (confirmOffline) {
+            if (!offlineId.equals(fresh.offlineId)) return false;
+            request.put("confirm_offline",offlineId);
+        } else if (!fresh.ready()) return false;
+        PanelHttp.json(root+"api/update", password, request, 18000);
         return true;
     }
 }

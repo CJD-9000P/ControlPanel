@@ -10,6 +10,7 @@ import org.json.JSONObject;
 public final class PanelReleaseTest {
     static volatile String version = "0.7.124", target = "0.7.125";
     static volatile boolean idle = true;
+    static volatile String offline;
     static volatile boolean running = true;
     static volatile int responseCode = 200;
     static AtomicInteger starts = new AtomicInteger();
@@ -29,6 +30,8 @@ public final class PanelReleaseTest {
                     assert "1".equals(exchange.getRequestHeaders().getFirst("X-CJD-Request"));
                     http = responseCode;
                     result.put("version",target == null ? JSONObject.NULL : target).put("update_idle",idle);
+                    if (offline!=null) result.put("offline_update",new JSONObject().put("id",offline)
+                            .put("stopped_at","2026-12-29T14:00:00.000+00:00"));
                     break;
                 case "/api/state":
                     result.put("update_idle",idle).put("update",new JSONObject().put("version",target)
@@ -38,6 +41,8 @@ public final class PanelReleaseTest {
                     assert exchange.getRequestMethod().equals("POST");
                     String body = new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8);
                     assert target.equals(new JSONObject(body).getString("version"));
+                    if (offline==null) assert !new JSONObject(body).has("confirm_offline");
+                    else assert offline.equals(new JSONObject(body).getString("confirm_offline"));
                     starts.incrementAndGet();
                     break;
                 default: throw new AssertionError(path);
@@ -84,6 +89,23 @@ public final class PanelReleaseTest {
             running=false;
             assert PanelRelease.reportedFailure(root,"").equals("No se pudo instalar la actualización.");
             assert starts.get()==1;
+            idle=false;
+            offline="11111111111111111111111111111111";
+            PanelRelease manual=PanelRelease.check(root,"",version);
+            assert manual.manualOffline() && !manual.ready() && manual.status().contains("PARADO");
+            assert !manual.request(root,"");
+            assert !release.request(root,"");
+            assert !release.request(root,"",true);
+            offline="22222222222222222222222222222222";
+            assert !manual.request(root,"",true);
+            offline=null;
+            idle=true;
+            assert !manual.request(root,"",true);
+            assert starts.get()==1;
+            idle=false;
+            offline="11111111111111111111111111111111";
+            assert manual.request(root,"",true);
+            assert starts.get()==2;
         } finally { server.stop(0); }
         try {
             PanelRelease.installed(root);

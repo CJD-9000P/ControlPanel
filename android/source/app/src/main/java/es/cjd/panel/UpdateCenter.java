@@ -108,7 +108,8 @@ final class UpdateCenter {
                         post(() -> {
                             offer = result;
                             status(result.status(),result.ready() || (!result.available() && !result.legacy) ? GREEN : MUTED);
-                            if (result.ready()) {
+                            if (result.ready() || result.manualOffline()) {
+                                button.setText(result.manualOffline() ? "Actualizar sin Modbus" : "Actualizar");
                                 button.setVisibility(View.VISIBLE);
                                 button.setOnClickListener(v -> confirm(java.util.Collections.singletonList(this)));
                             }
@@ -151,13 +152,22 @@ final class UpdateCenter {
     }
     private void confirm(List<Item> items) {
         if (installing || items.isEmpty() || closed) return;
+        PanelRelease single = items.size()==1 ? items.get(0).offer : null;
+        boolean offline = single!=null && single.manualOffline();
+        if (!offline && items.stream().anyMatch(item -> item.offer==null || !item.offer.ready())) return;
         StringBuilder names = new StringBuilder();
         for (Item item:items) names.append(item.name).append("  ·  ").append(item.offer.target).append("\n");
-        new Builder(host).setTitle(items.size()==1 ? "Actualizar panel" : "Actualizar paneles")
-                .setMessage(names+"\nCada panel se reiniciará por turno. Se omitirá si deja de estar disponible. "
-                        +"Si cierras el centro se cancelarán los turnos pendientes.")
+        String message = offline
+                ? names+"\nÚltima lectura confirmada: PARADO · "+single.stoppedAt
+                  +". No hay cocciones abiertas ni programadas en el panel.\n\n"
+                  +"Sin Modbus no se puede comprobar el estado actual. No actualices durante una cocción, "
+                  +"aunque esté en pausa. Confirma que el horno está apagado. El panel se reiniciará."
+                : names+"\nCada panel se reiniciará por turno. Se omitirá si deja de estar disponible. "
+                  +"Si cierras el centro se cancelarán los turnos pendientes.";
+        new Builder(host).setTitle(offline ? "Actualizar sin Modbus" : items.size()==1 ? "Actualizar panel" : "Actualizar paneles")
+                .setMessage(message)
                 .setNegativeButton("Cancelar",null)
-                .setPositiveButton("Actualizar",(d,w) -> {
+                .setPositiveButton(offline ? "Confirmar y actualizar" : "Actualizar",(d,w) -> {
                     if (closed || installing) return;
                     installing=true;
                     controls();
@@ -165,14 +175,14 @@ final class UpdateCenter {
                     pool.execute(() -> {
                         for (Item item:items) {
                             if (closed || Thread.currentThread().isInterrupted()) break;
-                            install(item);
+                            install(item,offline);
                         }
                         post(() -> { installing=false; controls(); });
                     });
                 }).show();
     }
 
-    private void install(Item item) {
+    private void install(Item item, boolean confirmOffline) {
         PanelRelease release=item.offer;
         post(() -> {
             item.offer=null;
@@ -181,7 +191,7 @@ final class UpdateCenter {
         });
         try {
             if (!item.root.equals(item.profile.serverUrl()) ||
-                    !release.request(item.root,item.profile.password())) {
+                    !release.request(item.root,item.profile.password(),confirmOffline)) {
                 post(() -> item.status("Omitida por cambios en el panel. Vuelve a buscar.",MUTED));
                 return;
             }
