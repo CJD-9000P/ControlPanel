@@ -823,6 +823,51 @@ class PanelTest(unittest.TestCase):
         self.assertGreaterEqual(info['total'], info['free'])
         self.assertEqual(info['policy'], policy)
 
+    def test_backup_selection_never_removes_active_database_or_symlinks(self):
+        private = {'REMOTE_ADDR': '127.0.0.1'}
+        public = {'REMOTE_ADDR': '203.0.113.1'}
+        directory = Path(self.temp.name)
+        name = 'cjd.pre-update-20261230T120000000000Z.bak'
+        other = 'cjd.auto-20261230T120000000000Z.sqlite3'
+        link = 'cjd.pre-update-20261230T120001000000Z.bak'
+        self.store.backup(directory/name)
+        self.store.backup(directory/other)
+        (directory/link).symlink_to(self.store.path)
+        listed = self.request('backup/files', headers=private)
+        self.assertEqual({row['name'] for row in listed['json']}, {name,other})
+        for forbidden in ('cjd.sqlite3', '../cjd.sqlite3', link):
+            self.assertEqual(self.request('backup/files','DELETE',{'files':[name,forbidden]},private)['status'],400)
+            self.assertTrue((directory/name).exists())
+        self.assertEqual(self.request('backup/files','DELETE',{'files':[name]},public)['status'],403)
+        report = self.request('backup/files','DELETE',{'files':[name]},private)
+        self.assertEqual(report['json'], {'removed':[name],'failed':[]})
+        self.assertTrue((directory/other).exists())
+        self.assertTrue(self.store.path.exists())
+
+    def test_peer_origin_only_allows_summary_and_updates(self):
+        peer = 'http://127.0.0.1:8090'
+        self.app.oven = {'name':'Actual','peers':[{'name':'Otro','url':peer+'/'}]}
+        private = {'REMOTE_ADDR':'127.0.0.1','HTTP_ORIGIN':peer}
+        summary = self.request('oven-summary', headers=private)
+        self.assertEqual(summary['headers']['Access-Control-Allow-Origin'],peer)
+        self.assertNotIn('memories',summary['json'])
+        self.assertNotIn('Access-Control-Allow-Origin',self.request('state',headers=private)['headers'])
+        preflight = self.request('update/check','OPTIONS',headers={**private,'HTTP_ACCESS_CONTROL_REQUEST_METHOD':'POST'})
+        self.assertEqual(preflight['status'],200)
+        self.assertEqual(preflight['headers']['Access-Control-Allow-Origin'],peer)
+        rejected = self.request('update/check','POST',{},headers={**private,'HTTP_ORIGIN':'http://external.example'})
+        self.assertEqual(rejected['status'],403)
+        self.assertNotIn('Access-Control-Allow-Origin',rejected['headers'])
+        delete = self.request('backup/files','DELETE',{'files':['cjd.sqlite3']},private)
+        self.assertEqual(delete['status'],403)
+
+    def test_panel_serves_distinct_mp3_alerts(self):
+        alarm = self.request('/cjd-temperature.mp3')
+        notice = self.request('/cjd-notice.mp3')
+        self.assertEqual(alarm['headers']['Content-Type'],'audio/mpeg')
+        self.assertEqual(notice['headers']['Content-Type'],'audio/mpeg')
+        self.assertNotEqual(alarm['body'],notice['body'])
+
     def test_periodic_backup_download_includes_photos(self):
         from datetime import datetime, timezone
         private = {'REMOTE_ADDR': '127.0.0.1'}
@@ -870,7 +915,8 @@ class PanelTest(unittest.TestCase):
         previous = self.store.path.parent / result['json']['previous_backup']
         with closing(sqlite3.connect(previous)) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM profiles').fetchone()[0], 2)
-        self.assertEqual(self.store.events()[0]['kind'], 'backup_restored')
+        # A Modbus reconnection may be recorded immediately after the restore.
+        self.assertEqual(sum(event['kind'] == 'backup_restored' for event in self.store.events()), 1)
 
     def test_backup_restore_rejects_invalid_files_and_active_firings(self):
         original = self.store.save_profile(sample('Conservar'))

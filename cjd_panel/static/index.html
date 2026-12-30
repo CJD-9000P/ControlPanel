@@ -1,11 +1,24 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#161819"><title>CJD-9000P · Control Panel</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#161819"><title>CJD-9000P · Control Panel</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script><script defer src="/oven-tools.js"></script></head>
 <body><header class="topbar">
 <button class="nav" id="oven-switcher" type="button" aria-label="Mis hornos" aria-haspopup="dialog" aria-controls="oven-drawer" title="Mis hornos" hidden>
   <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h18 M3 12h18 M3 19h18"/></svg>
 </button>
-<a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a><nav aria-label="Navegación principal"><button class="nav" data-page="curves">Mis curvas</button><button class="nav active" data-page="control">Control del horno</button><button class="nav" data-page="history">Mis cocciones</button><button class="nav" id="configuration-link" aria-label="Ajustes" title="Ajustes" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2.2 1.3 2.5-.8 2 3.5-2 1.8v3.2l2 1.8-2 3.5-2.5-.8-2.2 1.3L14 22h-4l-.5-2.6-2.2-1.3-2.5.8-2-3.5 2-1.8v-3.2l-2-1.8 2-3.5 2.5.8 2.2-1.3Z"/><circle cx="12" cy="12" r="3.5"/></svg></button></nav><span id="current-oven-name" hidden></span><div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog" hidden></button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
-<main><div class="simulation-note"><strong id="mode-label">SIMULADOR AISLADO</strong><span id="mode-description">Datos ficticios · sin conexión al horno físico</span></div>
+<a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a>
+<nav class="main-tabs" aria-label="Navegación principal">
+  <button class="nav" data-page="curves">Mis curvas</button>
+  <button class="nav active" data-page="control" aria-current="page">Control del horno</button>
+  <button class="nav" data-page="history">Mis cocciones</button>
+</nav>
+<div class="oven-identity">
+  <span id="current-oven-name" hidden></span>
+  <button class="nav" id="configuration-link" aria-label="Ajustes" title="Ajustes" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2.2 1.3 2.5-.8 2 3.5-2 1.8v3.2l2 1.8-2 3.5-2.5-.8-2.2 1.3L14 22h-4l-.5-2.6-2.2-1.3-2.5.8-2-3.5 2-1.8v-3.2l-2-1.8 2-3.5 2.5.8 2.2-1.3Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
+</div>
+<div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog" hidden></button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
+<main><aside id="web-alert-banner" class="summary-strip section-actions" hidden>
+  <span id="web-alert-message" role="status"></span>
+  <button type="button" class="button secondary" id="web-alert-dismiss">Cerrar aviso</button>
+</aside><div class="simulation-note"><strong id="mode-label">SIMULADOR AISLADO</strong><span id="mode-description">Datos ficticios · sin conexión al horno físico</span></div>
 <section id="page-control" class="page" aria-label="Control del horno">
 <div id="settings-sync-notice" class="summary-strip section-actions" hidden>
   <strong>Ajustes del CJD pendientes de revisión</strong>
@@ -377,16 +390,65 @@
     <svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5 M4 12a8 3 0 0 0 16 0"/></svg>
     Copias de seguridad
   </button>
+  <button type="button" class="settings-entry" id="settings-alerts">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z M10 20h4"/></svg>
+    Alertas
+  </button>
   <details id="settings-updates">
     <summary class="settings-entry">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6 M4 19v-6h6 M20 11a8 8 0 0 0-15-3 M4 13a8 8 0 0 0 15 3"/></svg>
       Actualizaciones
     </summary>
-    <p id="settings-version" class="helper"></p>
-    <p id="settings-update-result" role="status"></p>
-    <button id="settings-check" type="button" class="button secondary">Buscar actualización</button>
-    <button id="settings-install" type="button" class="button accent" hidden>Actualizar panel</button>
+    <div class="tool-buttons">
+      <button id="settings-check" type="button" class="button secondary">Buscar actualizaciones</button>
+      <button id="update-batch" type="button" class="button accent" hidden>Actualizar paneles disponibles</button>
+    </div>
+    <div class="update-card">
+      <strong id="update-local-name">Este panel</strong>
+      <p id="settings-version" class="helper"></p>
+      <p id="settings-update-result" role="status"></p>
+      <button id="settings-install" type="button" class="button accent" hidden>Actualizar panel</button>
+    </div>
+    <div id="update-peers"></div>
   </details>
+</dialog>
+<dialog id="peer-auth-dialog" aria-labelledby="peer-auth-title">
+  <form method="dialog">
+    <h2 id="peer-auth-title">Contraseña del panel</h2>
+    <p id="peer-auth-name"></p>
+    <label for="peer-auth-secret">Contraseña</label>
+    <input id="peer-auth-secret" type="password" maxlength="256" required>
+    <div class="dialog-actions">
+      <button value="cancel" class="button secondary" formnovalidate>Cancelar</button>
+      <button value="access" class="button accent">Conectar</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="web-alerts" aria-labelledby="web-alert-title">
+  <div class="settings-head">
+    <h2 id="web-alert-title">Alertas</h2>
+    <button type="button" class="text-button" id="web-alert-close">Cerrar</button>
+  </div>
+  <p id="web-alert-oven"></p>
+  <div class="alert-settings">
+    <label><input id="alert-high" type="checkbox"> Temperatura elevada</label>
+    <label>Límite de PV · °C <input id="alert-limit" type="number" min="1" max="9999" step="1"></label>
+    <label><input id="alert-deviation" type="checkbox"> Desviación PV–SV en subida</label>
+    <label>Diferencia · °C <input id="alert-difference" type="number" min="1" max="9999" step="1"></label>
+    <label><input id="alert-server" type="checkbox"> Pérdida de acceso al panel</label>
+    <label><input id="alert-modbus" type="checkbox"> Pérdida de comunicación Modbus</label>
+    <label><input id="alert-mqtt" type="checkbox"> Pérdida de MQTT</label>
+    <label><input id="alert-scheduled" type="checkbox"> Inicio programado fallido</label>
+    <label><input id="alert-finished" type="checkbox"> Cocción finalizada</label>
+  </div>
+  <p class="helper">Los ajustes se guardan en este navegador para este horno. El sonido requiere que el panel siga abierto.</p>
+  <div class="tool-buttons">
+    <button type="button" class="button secondary" id="alert-audio">Activar sonido</button>
+    <button type="button" class="button secondary" id="alert-test-high">Probar temperatura</button>
+    <button type="button" class="button secondary" id="alert-test-notice">Probar aviso</button>
+    <button type="button" class="button accent" id="alert-save">Guardar alertas</button>
+  </div>
+  <p id="alert-audio-status" class="helper" role="status"></p>
 </dialog>
 <dialog id="oven-settings-dialog" aria-labelledby="oven-settings-title">
   <div class="settings-head">
@@ -435,6 +497,12 @@
       <p>Los límites se aplican por separado después de verificar una copia nueva del mismo tipo. Las copias se guardan en este servidor.</p>
       <button id="backup-save" class="button accent" type="button">Guardar ajustes</button>
       <p id="backup-result" role="status" hidden></p>
+    </details>
+    <details id="backup-management">
+      <summary class="settings-entry">Gestionar copias de seguridad</summary>
+      <p id="backup-files-status" role="status"></p>
+      <div id="backup-files"></div>
+      <button type="button" id="backup-delete" class="button danger" disabled>Eliminar selección</button>
     </details>
   </section>
   <form method="dialog">

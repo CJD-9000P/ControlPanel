@@ -31,7 +31,7 @@ from .backups import BackupManager
 from .config import PanelConfig
 from .controller_settings import configuration_csv
 from .oven_directory import (DIRECTORY_PATH, MAX_DIRECTORY_BYTES, DirectoryConflict, DirectoryUnavailable,
-                            OvenDirectory)
+                            OvenDirectory, normalize_url)
 from .model import integer, utcnow
 from .modbus import CommunicationError
 from .store import MAX_PHOTO_BYTES, ProfileNameConflict, validate_capture
@@ -129,12 +129,12 @@ def compress_response(headers, body, accept_encoding):
 def static_response(filename, compact, compressed):
     content_type = mimetypes.guess_type(filename)[0]
     body = (STATIC / filename).read_bytes()
-    if filename != "logo-cjd.png":
+    if filename.endswith((".html", ".js", ".css")):
         content_type += "; charset=utf-8"
     if compact:
         body = body.replace(b"<body>", b'<body class="compact-panel">', 1)
     headers = [("Content-Type", content_type), ("Cache-Control", "private, no-cache")]
-    if filename != "logo-cjd.png":
+    if filename.endswith((".html", ".js", ".css")):
         headers, body = compress_response(headers, body, "gzip" if compressed else "")
     etag = '"' + sha256(body).hexdigest() + '"'
     headers.append(("ETag", etag))
@@ -319,9 +319,46 @@ class Application:
                     del sessions[next(iter(sessions))]
         return self.json({'registered': True})
 
+    def peer_origins(self):
+        if self.oven_directory:
+            oven = self.oven_directory.panel_view(self.oven)
+        else:
+            oven = self.oven
+        origins = set()
+        for item in oven.get('peers', []):
+            url = normalize_url(item['url']).rstrip('/')
+            if re.fullmatch(r'https?://[a-zA-Z0-9._:\[\]%-]+', url):
+                origins.add(url)
+        return origins
+
+    def peer_origin(self, env):
+        path = env.get('PATH_INFO')
+        origin = env.get('HTTP_ORIGIN')
+        if not origin or path not in ('/api/oven-summary', '/api/update/check', '/api/update'):
+            return None
+        if origin in self.peer_origins():
+            return origin
+        if self.local_oven_switch and env.get('REMOTE_ADDR') in ('127.0.0.1', '::1'):
+            # Only the local browser can use the companion service's loopback address.
+            request_host = env.get('HTTP_HOST', '')
+            for name in ('localhost', '127.0.0.1'):
+                for own, peer in ((8080, 8090), (8090, 8080)):
+                    if request_host == f'{name}:{own}' and origin == f'http://{name}:{peer}':
+                        return origin
+        return None
+
     def __call__(self, env, start_response):
+        peer = self.peer_origin(env)
         try:
-            status, headers, body = self.handle(env)
+            if peer and env["REQUEST_METHOD"] == "OPTIONS":
+                methods = "GET" if env["PATH_INFO"] == "/api/oven-summary" else "POST"
+                if env.get("HTTP_ACCESS_CONTROL_REQUEST_METHOD") != methods:
+                    status, headers, body = self.error(405, "Método no permitido.")
+                else:
+                    status, headers, body = 200, [("Access-Control-Allow-Methods", methods),
+                                                  ("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CJD-Request")], b""
+            else:
+                status, headers, body = self.handle(env)
         except ProfileNameConflict as exc:
             status, headers, body = self.json({'error': str(exc), 'suggested_name': exc.suggestion}, 409)
         except KeyError as exc:
@@ -339,12 +376,20 @@ class Application:
         streamed = not isinstance(body, bytes)
         length = os.fstat(body.fileno()).st_size if streamed else len(body)
         headers = list(headers)
+        if peer:
+            headers += [("Access-Control-Allow-Origin", peer), ("Vary", "Origin")]
         if not any(name == "Cache-Control" for name, _ in headers):
             headers.append(("Cache-Control", "no-store"))
         if status != 304:
             headers.append(("Content-Length", str(length)))
+        connect = "'self'"
+        if env.get("PATH_INFO") in ("/", "/movil", "/movil/"):
+            origins = self.peer_origins()
+            if self.local_oven_switch:
+                origins.update(f'http://{host}:{port}' for host in ('localhost', '127.0.0.1') for port in (8080, 8090))
+            connect = ' '.join([connect, *sorted(origins)])
         headers += [("X-Content-Type-Options", "nosniff"),
-                    ("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
+                    ("Content-Security-Policy", f"default-src 'self'; style-src 'self'; script-src 'self'; connect-src {connect}; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
                     ("Referrer-Policy", "no-referrer")]
         try:
             start_response(f"{status} { {200:'OK',201:'Created',304:'Not Modified',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',409:'Conflict',413:'Payload Too Large',500:'Internal Server Error',503:'Service Unavailable',504:'Gateway Timeout'}.get(status,'Error')}", headers)
@@ -386,9 +431,10 @@ class Application:
                 return self.error(405, "Método no permitido.")
             compact = path in {"/movil", "/movil/"}
             filename = "index.html" if path == "/" or compact else path.removeprefix("/")
-            if filename not in {"index.html", "app.js", "style.css", "logo-cjd.png"}:
+            if filename not in {"index.html", "app.js", "oven-tools.js", "style.css", "logo-cjd.png",
+                                "cjd-notice.mp3", "cjd-temperature.mp3"}:
                 raise KeyError("Recurso no encontrado.")
-            compressed = filename != "logo-cjd.png" and accepts_gzip(env.get("HTTP_ACCEPT_ENCODING", ""))
+            compressed = filename.endswith((".html", ".js", ".css")) and accepts_gzip(env.get("HTTP_ACCEPT_ENCODING", ""))
             headers, etag, body = static_response(filename, compact, compressed)
             validators = env.get("HTTP_IF_NONE_MATCH", "").split(",")
             if any(value.strip().removeprefix("W/") in (etag, "*") for value in validators):
@@ -411,7 +457,7 @@ class Application:
             if env.get("HTTP_X_CJD_REQUEST") != "1":
                 return self.error(403, "Falta la cabecera de solicitud local.")
             origin = env.get("HTTP_ORIGIN")
-            if origin and urlsplit(origin).netloc != env.get("HTTP_HOST"):
+            if origin and urlsplit(origin).netloc != env.get("HTTP_HOST") and not self.peer_origin(env):
                 return self.error(403, "Origen de solicitud no permitido.")
             length = int(env.get("CONTENT_LENGTH") or 0)
             if path == "/api/backup" and method == "POST":
@@ -425,7 +471,7 @@ class Application:
             if photo_route and length > MAX_PHOTO_BYTES:
                 return self.error(413, "La foto debe ocupar como máximo 500 KB.")
             raw = env["wsgi.input"].read(length)
-            if method != "DELETE":
+            if method != "DELETE" or path == "/api/backup/files":
                 if photo_route:
                     data = raw
                 elif "application/json" in env.get("CONTENT_TYPE", ""):
@@ -442,6 +488,17 @@ class Application:
             )
         )
         updates_allowed = self.updater and settings_allowed
+        if path == "/api/oven-summary" and method == "GET":
+            state = self.worker.snapshot(compact=True)
+            summary = {key: state.get(key) for key in ("mode", "online", "pv", "sv", "state",
+                       "finish_pending", "communication_status", "update_idle")}
+            summary["scheduled"] = bool(state.get("scheduled_start"))
+            summary["version"] = __version__
+            broker = self.mqtt_bridge.snapshot() if self.mqtt_bridge else {}
+            summary["mqtt"] = {key: bool(broker.get(key)) for key in ("enabled", "connected", "subscribed")}
+            summary["update"] = self.updater.snapshot(state) if updates_allowed else {}
+            summary["can_update"] = bool(updates_allowed)
+            return self.json(summary)
         if path == "/api/backup/settings" and method in ("GET", "PUT"):
             if not settings_allowed:
                 return self.error(403, "Abre el panel desde una red privada o con contraseña para gestionar las copias.")
@@ -454,6 +511,12 @@ class Application:
             copy = self.backups.latest()
             return self.download(copy, "cjd-auto.sqlite3", "application/vnd.sqlite3",
                                  utf8_filename=Path(copy.name).name)
+        if path == "/api/backup/files" and method in ("GET", "DELETE"):
+            if not settings_allowed:
+                return self.error(403, "Abre el panel desde una red privada o con contraseña para gestionar las copias.")
+            if method == "DELETE":
+                return self.json(self.backups.remove(data.get("files")))
+            return self.json(self.backups.list_files())
         if path == "/api/oven-settings" and method == "PUT":
             if not settings_allowed:
                 return self.error(403, "Abre el panel desde una red privada o con contraseña para cambiar los ajustes.")
@@ -464,7 +527,7 @@ class Application:
             view = parse_qs(env.get("QUERY_STRING", "")).get("view")
             compact = view == ["monitor"]
             state = self.worker.snapshot(compact=compact, include_recent=view != ["web"])
-            if compact:
+            if compact or view == ["web"]:
                 state["schedule_results"] = self.store.start_results()
             if view == ["web"]:
                 state["action_password"] = self.actions.kind

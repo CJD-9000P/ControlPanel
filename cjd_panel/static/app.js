@@ -381,7 +381,7 @@ function renderOven(oven,settingsAllowed){
  $('current-oven-name').hidden=app||!name;
  $('current-oven-name').textContent=name;
  $('oven-list').innerHTML=[{name:name||'Este panel',url:''},...peers].map((item,i)=>
-  `<button class="settings-entry" type="button" data-oven="${escapeHTML(item.url)}" ${i?'':'aria-current="true"'}>${escapeHTML(item.name)}</button>`
+  `<button class="settings-entry oven-drawer-card" type="button" data-oven="${escapeHTML(item.url)}" ${i?'':'aria-current="true"'}><span><strong>${escapeHTML(item.name)}</strong><span class="oven-drawer-summary"></span></span></button>`
  ).join('');
  $('oven-add').hidden=!editable||peers.length>=32;
  $('settings-ovens').disabled=!editable;
@@ -651,6 +651,7 @@ function renderState(){
  $('mqtt-detail-pending').textContent=state.server_unavailable?'Sin confirmar':Number.isInteger(mqtt.history_pending)?String(mqtt.history_pending):'—';
  const update=state.update||{};
  if($('panel-settings').open)renderSettingsUpdate();
+ window.cjdOvenToolsState?.();
  $('update-program').hidden=!update.version||!state.update_idle||!!state.server_unavailable||!!requestedUpdate;
  $('update-program').disabled=busy;
  if(update.error&&update.error!==lastUpdateError){
@@ -1832,7 +1833,12 @@ async function navigate(next){
  $('configuration-link').classList.toggle('active',page==='configuration');
  for(const name of pages)$('page-'+name).hidden=name!==page;
  $('help-pages').hidden=!helpPages.includes(page);
- document.querySelectorAll('.topbar [data-page]').forEach(link=>link.classList.toggle('active',link.dataset.page===page));
+ document.querySelectorAll('.topbar [data-page]').forEach(link=>{
+  const active=link.dataset.page===page;
+  link.classList.toggle('active',active);
+  if(active)link.setAttribute('aria-current','page');
+  else link.removeAttribute('aria-current');
+ });
  document.querySelectorAll('.help-nav a').forEach(link=>{
   if(link.dataset.page===page)link.setAttribute('aria-current','page');
   else link.removeAttribute('aria-current');
@@ -3183,12 +3189,14 @@ function setBackupFrequency(){
  $('periodic-limit').hidden=$('backup-days').value==='0';
 }
 $('backup-days').onchange=setBackupFrequency;
-async function loadStorage(){
+async function loadStorage({reset=true}={}){
  const request=++backupRequest;
  $('backup-loading').textContent='Consultando espacio disponible…';
  $('backup-loading').hidden=false;
- $('backup-storage').hidden=$('backup-result').hidden=true;
- $('backup-options').open=false;
+ if(reset){
+  $('backup-storage').hidden=$('backup-result').hidden=true;
+  $('backup-options').open=false;
+ }
  try{
   const data=await api('backup/settings');
   if(request!==backupRequest)return;
@@ -3204,12 +3212,14 @@ async function loadStorage(){
   }
   $('backup-latest').hidden=!data.latest;
   if(data.latest)$('backup-latest').textContent='Descargar última copia periódica · '+date(data.latest);
-  for(const key of ['keep','updates']){
-   const select=$('backup-'+key);
-   select.replaceChildren(new Option('Todas','0'),...[3,7,14,30].map(n=>new Option('Últimas '+n,String(n))));
+  if(reset){
+   for(const key of ['keep','updates']){
+    const select=$('backup-'+key);
+    select.replaceChildren(new Option('Todas','0'),...[3,7,14,30].map(n=>new Option('Últimas '+n,String(n))));
+   }
+   for(const [key,value] of Object.entries(data.policy))$('backup-'+key).value=String(value);
+   setBackupFrequency();
   }
-  for(const [key,value] of Object.entries(data.policy))$('backup-'+key).value=String(value);
-  setBackupFrequency();
   $('backup-loading').hidden=true;
   $('backup-storage').hidden=false;
  }catch(error){if(request===backupRequest)$('backup-loading').textContent=error.message;}

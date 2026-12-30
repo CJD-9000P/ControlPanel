@@ -12,6 +12,8 @@ La app funciona con el **CJD‑9000P**, un adaptador **RS485–USB** y el [servi
 
 Activa los avisos que quieras en **Ajustes** y permite las notificaciones en Android. La vigilancia consulta el panel en segundo plano. El recordatorio silencioso es el estado del servicio. Los permisos y la vigilancia en segundo plano deben estar activos para recibir avisos.
 
+Las alertas del horno tienen un sonido propio de CJD. Puedes cambiarlo desde **Ajustes de Android → Notificaciones**. Si ya habías silenciado el canal o elegido un sonido personalizado en un Android que permite consultarlo, se conserva esa elección.
+
 ### Avisos de programación
 
 Con **Android 0.4.30 y panel 0.7.125** o posteriores, activa el aviso de inicio programado en **Ajustes** para cada horno. El panel guarda los ocho resultados más recientes. Tras la primera conexión, Android comprueba los resultados nuevos aunque hayas cambiado de horno o hayas perdido la conexión. Los anteriores a la primera lectura se omiten.

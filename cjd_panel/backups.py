@@ -142,6 +142,40 @@ class BackupManager:
                 raise KeyError('No hay copias periódicas.')
             return files[0].open('rb')
 
+    def list_files(self):
+        with self.lock:
+            result = []
+            for kind in PATTERNS:
+                for path in copies(self.directory, kind):
+                    try:
+                        info = path.stat(follow_symlinks=False)
+                    except FileNotFoundError:
+                        continue
+                    result.append({"name": path.name, "group": kind, "bytes": info.st_size,
+                                   "modified": datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat()})
+            return sorted(result, key=lambda file: file["modified"], reverse=True)
+
+    def remove(self, names):
+        if (not isinstance(names, list) or not 1 <= len(names) <= 500
+                or not all(isinstance(name, str) for name in names) or len(set(names)) != len(names)):
+            raise ValueError('Selecciona entre 1 y 500 copias distintas.')
+        removed, missing = [], []
+        with self.lock:
+            choices = {path.name: path for kind in PATTERNS for path in copies(self.directory, kind)}
+            if any(name not in choices for name in names):
+                raise ValueError('La lista de copias ha cambiado. Vuelve a cargarla y revisa la selección.')
+            for name in names:
+                path = choices[name]
+                try:
+                    if path.is_symlink():
+                        missing.append(name)
+                    else:
+                        path.unlink()
+                        removed.append(name)
+                except OSError:
+                    missing.append(name)
+        return {"removed": removed, "failed": missing}
+
     def _idle(self):
         state = self.worker.snapshot(compact=True)
         return (not self.stopping.is_set() and not (self.updater and self.updater.running)

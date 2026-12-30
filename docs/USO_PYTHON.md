@@ -88,6 +88,12 @@ El servidor guarda perfiles, cocciones, lecturas, eventos y los cambios en las c
 
 En **Copia de seguridad** puedes consultar el espacio libre, ver cuánto ocupan las fotos y [programar copias diarias o semanales](COPIAS_Y_RECUPERACION.md#espacio-disponible-y-copias-automáticas) por separado en cada panel.
 
+## Alertas del navegador
+
+En **Ajustes → Alertas**, elige los avisos y los límites para este horno. Se guardan en el navegador. La temperatura elevada se comprueba con la PV confirmada, incluso tras parar el horno. La desviación se comprueba durante rampas de subida. Puedes activar también los avisos de comunicación, fallo de inicio programado y fin de cocción.
+
+Pulsa **Activar sonido** o prueba uno de los dos avisos para habilitar el audio de la pestaña. La temperatura elevada tiene un sonido propio y prioridad. Cada incidente suena una vez. Mantén el panel abierto para recibir avisos en el navegador y comprueba el sonido después de recargar. Si vas a cerrar el panel, usa los avisos de Android o de Home Assistant.
+
 ## Acceso desde fuera y MQTT
 
 Si el móvil y el equipo Linux no están en la misma red, la dirección del panel tiene que ser accesible a través de una conexión privada o de un acceso protegido. El panel HTTP local no cifra el tráfico por sí mismo. Evita publicar directamente en Internet la interfaz que controla el horno. [Acceso local, LAN y Tailscale](ACCESO_RED.md)
@@ -98,6 +104,12 @@ MQTT es opcional. El servidor guarda el historial de cocciones en SQLite. Si hab
 ## Varios hornos
 
 Si cambias de horno con una curva, observaciones o parámetros del CJD sin guardar, elige **Cancelar** para seguir editando o **Descartar y cambiar** para salir. Guarda primero los cambios si quieres actualizar el panel o importar una copia de seguridad.
+
+**Mis hornos** consulta los paneles mientras está abierto. Cada tarjeta muestra el estado, PV, SV y los iconos de red y Modbus o simulador. Si MQTT está habilitado, muestra también su estado. Las temperaturas se muestran cuando hay una lectura confirmada.
+
+En **Ajustes → Actualizaciones**, cada panel enlazado tiene su propia tarjeta. Pulsa **Actualizar** en una tarjeta o **Actualizar paneles disponibles** para aprobar una tanda. La tanda revisa cada panel otra vez antes de instalar. Si la página se cierra, los turnos pendientes se interrumpen. Cuando participa el panel abierto, se actualiza al final. Las actualizaciones sin Modbus se confirman individualmente.
+
+Para consultar un panel enlazado desde este menú, ambos necesitan una versión compatible y sus direcciones deben figurar en las listas de hornos de cada uno. Si se pide contraseña, se usa solo para esa dirección durante la sesión. Si cambias el catálogo y falta acceso a una dirección nueva, vuelve a cargar la página una vez guardados los cambios.
 
 Cada horno tiene su propia instalación, base SQLite y URL. En ubicaciones distintas, configura una instalación en cada equipo y usa desde Android una URL que sea accesible en cada red.
 

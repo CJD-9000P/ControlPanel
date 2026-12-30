@@ -1,5 +1,13 @@
 # Cambios del producto
 
+## 0.7.133
+
+- La cabecera destaca el nombre del horno, coloca el engranaje a su derecha y agrupa las tres pestañas principales en un bloque con la pestaña activa resaltada.
+- **Ajustes → Alertas** permite escoger avisos y umbrales en la web. Incluye dos sonidos de prueba y un aviso específico para temperatura elevada.
+- **Mis hornos** muestra PV, SV, el estado y los iconos de conexión de cada panel.
+- **Ajustes → Actualizaciones** lista los paneles enlazados y permite actualizarlos por separado o en una tanda confirmada.
+- **Gestionar copias de seguridad** permite revisar y eliminar copias seleccionadas desde el panel.
+
 ## 0.7.132
 
 - **Mis hornos** pide confirmación si cambias de panel con una curva, observaciones o parámetros del CJD sin guardar. El panel protege también estas ediciones al recargar, actualizar el programa o importar una copia.

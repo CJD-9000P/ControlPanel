@@ -29,6 +29,10 @@ Cada límite se aplica al verificar la siguiente copia de su grupo. Para las cop
 
 Puedes descargar la última copia periódica desde este mismo diálogo. En la carpeta de datos del panel, las periódicas se llaman `cjd.auto-…sqlite3` y las de actualización `cjd.pre-update-…bak`, con fecha UTC. Los ajustes se guardan por separado en `backup-policy.json`. Mantén también una copia en otro equipo para poder recuperarte si falla el disco.
 
+## Eliminar copias guardadas
+
+En el mismo diálogo, despliega **Gestionar copias de seguridad**. La lista muestra el tipo, la fecha, el tamaño y el nombre de cada copia que creó este panel. Marca las que quieras quitar, pulsa **Eliminar selección** y confirma. Si la lista cambió mientras elegías, vuelve a revisarla antes de confirmar. La base en uso y los demás archivos quedan fuera de esta lista.
+
 ## Restaurar o trasladar a otro equipo
 
 1. Instala el panel de destino y comprueba que es el correcto en el selector. Conserva una copia de sus datos actuales.
