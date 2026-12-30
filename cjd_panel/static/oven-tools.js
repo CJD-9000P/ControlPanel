@@ -294,7 +294,7 @@
  const backupManagement = $('backup-management');
  const backupFiles = $('backup-files'), backupFilesStatus = $('backup-files-status'), backupDelete = $('backup-delete');
  let fileRequest = 0;
- const kindLabels = {periodic:'Periódica',updates:'Antes de actualizar',other:'Otra copia del panel'};
+ const kindLabels = {periodic:'Periódica',updates:'Antes de actualizar',other:'Copia de seguridad del panel'};
  const selectedFiles = () => [...backupFiles.querySelectorAll('input:checked')].map(input => input.value);
  async function listBackups() {
   const request = ++fileRequest;

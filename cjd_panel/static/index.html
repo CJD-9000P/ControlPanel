@@ -378,14 +378,25 @@
     <button class="text-button" type="button" id="settings-close">Cerrar</button>
   </div>
   <p id="settings-oven-name"></p>
-  <button type="button" class="settings-entry" id="settings-ovens">
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 9h18 M7 6.5h1 M11 6.5h1 M7 13h10v4H7z"/></svg>
-    Gestión de hornos
-  </button>
-  <button type="button" class="settings-entry" id="settings-controller">
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3z M7 12l3-4 3 2 4-4 M7 17h2 M15 17h2"/></svg>
-    Programador CJD-9000P
-  </button>
+  <details id="oven-settings-dialog">
+    <summary class="settings-entry" id="settings-ovens">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 9h18 M7 6.5h1 M11 6.5h1 M7 13h10v4H7z"/></svg>
+      Gestión de hornos
+    </summary>
+    <div id="oven-settings-list"></div>
+    <p id="oven-settings-error" class="inline-error" role="alert" hidden></p>
+    <details id="oven-settings-editor">
+      <summary class="settings-entry" id="oven-settings-add">Añadir horno</summary>
+      <div id="oven-settings-fields"></div>
+    </details>
+  </details>
+  <details id="settings-controller-group">
+    <summary class="settings-entry" id="settings-controller">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3z M7 12l3-4 3 2 4-4 M7 17h2 M15 17h2"/></svg>
+      Programador CJD-9000P
+    </summary>
+    <div id="settings-controller-fields"></div>
+  </details>
   <button type="button" class="settings-entry" id="settings-backups">
     <svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5 M4 12a8 3 0 0 0 16 0"/></svg>
     Copias de seguridad
@@ -450,15 +461,6 @@
   </div>
   <p id="alert-audio-status" class="helper" role="status"></p>
 </dialog>
-<dialog id="oven-settings-dialog" aria-labelledby="oven-settings-title">
-  <div class="settings-head">
-    <h2 id="oven-settings-title">Gestión de hornos</h2>
-    <button id="oven-settings-close" type="button" class="text-button">Cerrar</button>
-  </div>
-  <div id="oven-settings-list"></div>
-  <p id="oven-settings-error" class="inline-error" role="alert" hidden></p>
-  <button id="oven-settings-add" type="button" class="button secondary"><span aria-hidden="true">+</span> Añadir horno</button>
-</dialog>
 <dialog id="action-dialog" aria-labelledby="action-title">
  <form method="dialog" autocomplete="off">
   <h2 id="action-title">Autorizar orden</h2>
@@ -479,7 +481,7 @@
       <dt id="photo-count">Fotos incluidas</dt><dd id="photos-size"></dd>
       <dt>Copias periódicas</dt><dd id="periodic-size"></dd>
       <dt>Antes de actualizar</dt><dd id="updates-size"></dd>
-      <dt>Otras copias del panel</dt><dd id="other-size"></dd>
+      <dt>Copias de seguridad del panel</dt><dd id="other-size"></dd>
     </dl>
     <p id="backup-low-space" hidden>Queda poco espacio. Guarda una copia fuera de este equipo y revisa el almacenamiento del servidor.</p>
     <button id="backup-latest" type="button" class="footer-link" hidden></button>

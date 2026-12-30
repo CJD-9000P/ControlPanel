@@ -25,7 +25,7 @@ Abre **Ajustes → Copia de seguridad** o usa el enlace del pie. El espacio libr
 
 Por defecto se conservan todas las copias y la frecuencia está desactivada. El servicio comprueba cada minuto si toca hacer una copia. Si todavía no hay ninguna, hace la primera en cuanto el panel queda libre. Espera si hay una cocción en curso, pausada, programada, un fin pendiente de aceptar o una actualización en curso. Puede copiar la base aunque el CJD esté apagado. El panel registra el resultado en **Actividad reciente**. Si no queda espacio para la copia y el margen de 128 MiB, conserva las anteriores y reintenta en una hora.
 
-Cada límite se aplica al verificar la siguiente copia de su grupo. Para las copias de actualización, además debe arrancar correctamente la nueva versión. El límite empieza a funcionar cuando se actualiza **desde** una versión que ya incluye esta función. Las copias anteriores a una restauración, instalación o migración se muestran como **Otras copias del panel** y quedan fuera de la limpieza.
+Cada límite se aplica al verificar la siguiente copia de su grupo. Para las copias de actualización, además debe arrancar correctamente la nueva versión. El límite empieza a funcionar cuando se actualiza **desde** una versión que ya incluye esta función. Las copias anteriores a una restauración, instalación o migración se muestran como **Copias de seguridad del panel** y quedan fuera de la limpieza.
 
 Puedes descargar la última copia periódica desde este mismo diálogo. En la carpeta de datos del panel, las periódicas se llaman `cjd.auto-…sqlite3` y las de actualización `cjd.pre-update-…bak`, con fecha UTC. Los ajustes se guardan por separado en `backup-policy.json`. Mantén también una copia en otro equipo para poder recuperarte si falla el disco.
 

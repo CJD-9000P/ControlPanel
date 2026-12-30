@@ -1,5 +1,11 @@
 # Cambios del producto
 
+## 0.7.137
+
+- **Ajustes** despliega la gestión de hornos, sus formularios y los parámetros del CJD en la misma ventana. Plegar los parámetros conserva la edición.
+- **Copias de seguridad del panel** identifica las copias de restauración, instalación y migración.
+- En Android 0.4.37, **Gestión de hornos** reúne el perfil, la conexión y el acceso a las copias del panel seleccionado.
+
 ## 0.7.136
 
 - El aviso web de temperatura elevada aparece en rojo y se mantiene delante de los demás avisos hasta que lo cierres.

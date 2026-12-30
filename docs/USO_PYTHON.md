@@ -4,7 +4,7 @@ Abre la dirección que indique el instalador. En el equipo Linux suele ser `http
 
 ## Ajustes del panel
 
-Pulsa el engranaje a la derecha de **Mis cocciones**. Comprueba el nombre del horno antes de entrar en **Gestión de hornos**, **Programador CJD-9000P**, **Copias de seguridad** o **Actualizaciones**. Para cambiar de horno o añadirlo, abre **☰ → Mis hornos** a la izquierda del logotipo. En la [aplicación Android](ANDROID.md#ajustes-del-horno-seleccionado) se accede desde **⋮ → Ajustes**.
+Pulsa el engranaje junto al nombre del horno. Comprueba el nombre del horno antes de entrar en **Gestión de hornos**, **Programador CJD-9000P**, **Copias de seguridad** o **Actualizaciones**. Para cambiar de horno o añadirlo, abre **☰ → Mis hornos** a la izquierda del logotipo. En la [aplicación Android](ANDROID.md#ajustes-del-horno-seleccionado) se accede desde **⋮ → Ajustes**.
 
 ## Primer recorrido
 
@@ -117,7 +117,7 @@ Pulsa **☰** para abrir **Mis hornos**. La marca verde indica el horno actual. 
 
 Con una IP como `192.168.1.50` se usa el puerto 8080. Para el simulador indica `192.168.1.50:8090`. También se admiten direcciones completas como `https://horno.example`. Para ver la lista con los nombres y direcciones, pulsa el engranaje y abre **Gestión de hornos**.
 
-Cada horno tiene su propia ficha. Pulsa **Añadir horno** para incorporar otro o **Editar** para cambiar solo la ficha elegida. El horno físico y el simulador se gestionan por separado aunque usen la misma IP. En un panel independiente, la dirección del horno actual corresponde a la del navegador y solo puedes cambiar su nombre.
+Cada horno tiene su propia ficha. Despliega **Añadir horno** para incorporar otro o pulsa **Editar** para abrir el formulario de la ficha elegida dentro de Gestión de hornos. El horno físico y el simulador se gestionan por separado aunque usen la misma IP. En un panel independiente, la dirección del horno actual corresponde a la del navegador y solo puedes cambiar su nombre.
 
 Para quitar un horno, pulsa **Eliminar** y confirma su nombre. Si es el que aparece marcado como **Actual**, cambia primero a otro horno. Se conservan las curvas, las cocciones y los ajustes del equipo. Los paneles que comparten la lista reciben el cambio automáticamente. Las listas independientes solo cambian en el panel donde haces la operación.
 
@@ -162,7 +162,7 @@ Inicializa `oven-directory.json` en la carpeta de datos de cada miembro con una 
 
 ## Configuración del programador
 
-Abre **Ajustes → Programador CJD-9000P** para consultar los parámetros. Con comunicación, al abrir la pantalla se lee el bloque A0H–C3H una vez. Si la conexión se interrumpe, el panel reintenta la lectura una vez al recibir un estado válido. Si vuelve a fallar, pulsa **Reintentar lectura**. Los valores son los códigos numéricos de los registros, sin convertir a unidades físicas. Por ejemplo, bAud muestra el código de velocidad. Se omiten los parámetros de reserva.
+Abre **Ajustes → Programador CJD-9000P** para consultar los parámetros. Con comunicación, al desplegar los ajustes por primera vez se lee el bloque A0H–C3H una vez. Puedes plegar la sección y volver a abrirla sin perder el borrador. Si la conexión se interrumpe, el panel reintenta la lectura una vez al recibir un estado válido. Si vuelve a fallar, pulsa **Reintentar lectura**. Los valores son los códigos numéricos de los registros, sin convertir a unidades físicas. Por ejemplo, bAud muestra el código de velocidad. Se omiten los parámetros de reserva.
 
 Abre **RUN y AL4 · Inicio y preparación**. El aviso bajo AL4 se adapta a la edición. Con RUN 0110 o 1110 la preparación está desactivada. Con 4110 solo interviene en el primer tramo. AL4 requiere control por curva (CtrL 2). También hay avisos junto a CYC, los términos PID, dFct y los límites de potencia según CtrL y CF. Los avisos no sustituyen la revisión de los ajustes y no cambian valores por sí solos.
 

@@ -8,7 +8,7 @@ async function runModeMemoryUITests(source) {
   if(!elements.has(id))elements.set(id,{
    id,value:'',hidden:id==='editor-view',open:false,innerHTML:'',textContent:'',dataset:{},
    clientWidth:id==='program-chart'||id.startsWith('mini-')?320:0,
-   parentElement:{},attributes:{},classList:{toggle(){}},add(){},replaceChildren(...options){this.options=options;this.value=options[0]?.value??'';},addEventListener(){},setAttribute(name,value){this.attributes[name]=value;},getAttribute(name){return this.attributes[name];},
+   parentElement:{},attributes:{},classList:{toggle(){}},add(){},append(){},replaceChildren(...options){this.options=options;this.value=options[0]?.value??'';},addEventListener(){},setAttribute(name,value){this.attributes[name]=value;},getAttribute(name){return this.attributes[name];},
    querySelector(selector){
     if(selector==='.chart-mini')return element('mini-sim');
     if(selector==='svg'&&this.innerHTML.includes('<svg'))return {setAttribute:(name,value)=>svgViews.set(id,value)};
@@ -496,7 +496,7 @@ async function runModeMemoryUITests(source) {
  await receiveState({...simulator,oven:{name:'',peers:[]},oven_settings_allowed:true});
  function openOvenOption(){
   $('configuration-link').onclick();
-  check($('panel-settings').open&&!$('settings-ovens').disabled&&page!=='configuration',
+  check($('panel-settings').open&&$('settings-ovens').getAttribute('aria-disabled')==='false'&&page!=='configuration',
    'Ajustes permite gestionar un panel sin nombre sin abrir el CJD');
   $('settings-ovens').onclick();
  }
@@ -512,7 +512,8 @@ async function runModeMemoryUITests(source) {
  request('/api/oven-settings').resolve({name:'Casa',peers:[]});
  await $('oven-add-form').onsubmit({preventDefault(){}});
  check(ovenBodies.at(-1).name==='Casa'&&!ovenBodies.at(-1).peers.length,'Se puede dar nombre a este horno por separado');
- $('oven-settings-add').onclick();
+ $('oven-settings-add').onclick({preventDefault(){}});
+ check($('oven-settings-editor').open&&!$('oven-add-dialog').open,'El formulario de alta se despliega dentro de Ajustes');
  $('oven-add-name').value='Taller';
  $('oven-add-address').value='192.168.1.10:8081';
  request('/api/oven-settings').resolve(configuredOven);
@@ -527,7 +528,7 @@ async function runModeMemoryUITests(source) {
  request('/api/oven-settings').resolve({name:'Casa',peers:[]});
  await ovenAction({remove:'1'});
  check(!ovenBodies.at(-1).peers.length&&ovenBodies.at(-1).name==='Casa','Quitar solo el horno seleccionado');
- $('oven-settings-close').onclick();
+ $('settings-close').onclick();
  location.hash='#enlazar-hornos?origen=http%3A%2F%2F192.168.1.8%3A8080&horno=Otro';
  await receiveState({...simulator,oven:configuredOven,oven_settings_allowed:true});
  check($('oven-add-dialog').open&&$('oven-add-name').value==='Otro'&&ovenBodies.length===beforeCancel+1,
@@ -595,7 +596,7 @@ async function runModeMemoryUITests(source) {
  await ovenAction({remove:'2'});
  check(ovenBodies.at(-1).peers.map(p=>p.id).join(',')==='b,d,e'&&ovenBodies.at(-1).revision==='changed',
   'Eliminar un horno mantiene el simulador del mismo servidor');
- $('oven-settings-close').onclick();
+ $('settings-close').onclick();
  page='curves';
  function chooseOven(url){
   $('oven-switcher').onclick();
