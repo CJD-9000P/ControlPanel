@@ -769,6 +769,7 @@ footer > a {
 #web-alert-banner.temperature-warning {
   background:#951d31;border-color:#ff7184;color:#fff;font-weight:700;
 }
+#web-alert-banner.temperature-warning #web-alert-message {color:#fff}
 #web-alert-banner.temperature-warning #web-alert-dismiss {
   color:#fff;background:#671323;border-color:#ff7184;
 }
