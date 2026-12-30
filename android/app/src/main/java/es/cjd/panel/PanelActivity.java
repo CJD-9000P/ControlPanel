@@ -348,7 +348,7 @@ public final class PanelActivity extends Activity {
                 "Necesitas un CJD‑9000P, un adaptador RS485–USB y el servidor CJD Control Panel en Linux. "
                 + "Puedes probar primero el simulador sin conectar el horno.<br><br>"
                 + "Conecta el móvil y el servidor a la misma red o a una red privada como Tailscale. "
-                + "En «Ajustes → Perfil y conexión» escribe la IP del servidor. La app buscará el horno en 8080 y el simulador en 8090. "
+                + "En «Ajustes → Gestión de hornos → Perfil y conexión» escribe la IP del servidor. La app buscará el horno en 8080 y el simulador en 8090. "
                 + "Si usas otro puerto, escríbelo junto a la IP.<br><br>"
                 + "Si el icono de red se pone rojo, verás los últimos datos recibidos. "
                 + "Espera a que se recupere la conexión para guardar o enviar órdenes. "
@@ -359,7 +359,7 @@ public final class PanelActivity extends Activity {
                 + "Un posible corte eléctrico combina pérdida de alimentación del servidor y de Modbus. "
                 + "Si el móvil no llega al servidor no puede comprobar la causa.");
         helpCard(body, "Hornos y avisos",
-                "Pulsa el logotipo o el nombre del horno, o desliza desde el borde izquierdo para ver Mis hornos. Allí puedes consultar las lecturas, cambiar de horno o pulsar Añadir horno. En ⋮ → Ajustes → Perfil y conexión puedes editar o quitar el horno seleccionado. "
+                "Pulsa el logotipo o el nombre del horno, o desliza desde el borde izquierdo para ver Mis hornos. Allí puedes consultar las lecturas, cambiar de horno o pulsar Añadir horno. En ⋮ → Ajustes → Gestión de hornos → Perfil y conexión puedes editar o quitar el horno seleccionado. "
                 + "Cada perfil guarda su propia dirección, contraseña y avisos. "
                 + "Permite las notificaciones en Android para recibir los avisos de una cocción activa.");
         helpCard(body, "Pestañas y actualizaciones",
@@ -1005,6 +1005,7 @@ public final class PanelActivity extends Activity {
 
     static String exportFilename(String path) {
         if ("/api/backup".equals(path)) return "cjd-backup.sqlite3";
+        if ("/api/backup/latest".equals(path)) return "cjd-auto.sqlite3";
         if ("/api/profiles/csv".equals(path)) return "biblioteca-curvas.csv";
         if (path == null) return null;
         java.util.regex.Matcher csv = CSV_EXPORT.matcher(path);
@@ -1135,6 +1136,19 @@ public final class PanelActivity extends Activity {
     }
 
     private void openController(PanelSettings profile, AlertDialog dialog) {
+        openWebSettings(profile, dialog, "(() => { if(typeof navigate!=='function'||typeof pages==='undefined'"
+                + "||!pages.includes('configuration'))return false;"
+                + "if(page!=='configuration')safe(navigate)('configuration');return true; })()",
+                "Actualiza el panel web para abrir la configuración del CJD.");
+    }
+
+    private void openPanelBackups(PanelSettings profile, AlertDialog dialog) {
+        openWebSettings(profile, dialog, "(() => { const backup=document.getElementById('backup');"
+                + "if(!backup||!document.getElementById('backup-dialog'))return false;backup.click();return true; })()",
+                "Actualiza el panel web para gestionar sus copias de seguridad.");
+    }
+
+    private void openWebSettings(PanelSettings profile, AlertDialog dialog, String script, String unavailable) {
         WebView current = page;
         if (!profile.id.equals(settings.id) || current == null || !panelRendered || panelUnavailable
                 || current.getUrl() == null || !isPanelPage(Uri.parse(current.getUrl()))
@@ -1142,12 +1156,10 @@ public final class PanelActivity extends Activity {
             showStatus("Espera a que se conecte el panel de " + profile.name() + ".");
             return;
         }
-        current.evaluateJavascript("(() => { if(typeof navigate!=='function'||typeof pages==='undefined'"
-                + "||!pages.includes('configuration'))return false;"
-                + "if(page!=='configuration')safe(navigate)('configuration');return true; })()", result -> {
+        current.evaluateJavascript(script, result -> {
             if (page != current || settingsSheet != dialog) return;
             if ("true".equals(result)) dialog.dismiss();
-            else showStatus("Actualiza el panel web para abrir la configuración del CJD.");
+            else showStatus(unavailable);
         });
     }
 
@@ -1162,7 +1174,8 @@ public final class PanelActivity extends Activity {
         settingsSheet = dialog;
         dialog.setOnDismissListener(d -> { if (settingsSheet == dialog) settingsSheet = null; });
         if (existingProfile) PanelUi.section(body, profile.name());
-        LinearLayout form = existingProfile ? PanelUi.disclosure(body, R.drawable.menu_profile, "Perfil y conexión") : body;
+        LinearLayout ovens = existingProfile ? PanelUi.disclosure(body, R.drawable.menu_settings, "Gestión de hornos") : body;
+        LinearLayout form = existingProfile ? PanelUi.disclosure(ovens, R.drawable.menu_profile, "Perfil y conexión") : body;
         EditText name = field(form, "Nombre del horno", profile.configured() ? profile.name() : "", InputType.TYPE_CLASS_TEXT);
         EditText alias = field(form, "Alias para Actividad reciente", profile.alias(), InputType.TYPE_CLASS_TEXT);
         EditText url = field(form, "IP o dirección del panel", profile.configured() ? profile.address() : "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -1204,6 +1217,10 @@ public final class PanelActivity extends Activity {
                             switchOven(next, null, () -> profile.forget(this));
                         }).show());
             }
+            PanelUi.row(ovens, R.drawable.menu_backup, "Copias de seguridad",
+                    "Importar, exportar y gestionar las copias del panel", () -> {
+                        if (!pendingChanges.getAsBoolean()) openPanelBackups(profile, dialog);
+                    });
             PanelUi.row(body, R.drawable.menu_controller, "Programador CJD-9000P",
                     "Parámetros, perfiles y copias", () -> {
                         if (!pendingChanges.getAsBoolean()) openController(profile, dialog);
