@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.129
+
+- El botón **☰** a la izquierda del logotipo abre **Mis hornos**. El menú lateral sustituye al desplegable y permite cambiar de horno o añadirlo. El horno actual queda marcado y su nombre sigue visible en la cabecera.
+- **Ajustes → Gestión de hornos** conserva la edición y la eliminación de enlaces. La app Android 0.4.32 recupera **Añadir horno** al pie de su menú lateral.
+
 ## 0.7.128
 
 - El engranaje abre **Ajustes** para el horno seleccionado. Reúne gestión de hornos, programador CJD-9000P, copias de seguridad y actualizaciones. El selector se dedica a cambiar de horno.

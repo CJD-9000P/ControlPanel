@@ -1,6 +1,6 @@
 # Acceso por red local y Tailscale
 
-Cada panel tiene su propia dirección. En una instalación de un horno físico y un simulador, los puertos habituales son **8080** y **8090** respectivamente. Usa el puerto que indiquen el instalador y el selector de hornos.
+Cada panel tiene su propia dirección. En una instalación de un horno físico y un simulador, los puertos habituales son **8080** y **8090** respectivamente. Consulta el puerto en el instalador o en **Ajustes → Gestión de hornos**.
 
 | Desde dónde entras | Ejemplo para el horno físico | Condición |
 |---|---|---|

@@ -1,6 +1,10 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#161819"><title>CJD-9000P · Control Panel</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
-<body><header class="topbar"><a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a><nav aria-label="Navegación principal"><button class="nav" data-page="curves">Mis curvas</button><button class="nav active" data-page="control">Control del horno</button><button class="nav" data-page="history">Mis cocciones</button><button class="nav" id="configuration-link" aria-label="Ajustes" title="Ajustes" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2.2 1.3 2.5-.8 2 3.5-2 1.8v3.2l2 1.8-2 3.5-2.5-.8-2.2 1.3L14 22h-4l-.5-2.6-2.2-1.3-2.5.8-2-3.5 2-1.8v-3.2l-2-1.8 2-3.5 2.5.8 2.2-1.3Z"/><circle cx="12" cy="12" r="3.5"/></svg></button></nav><div class="oven-switcher" id="oven-switcher" hidden><select id="oven-destination" aria-label="Seleccionar horno"></select></div><div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog" hidden></button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
+<body><header class="topbar">
+<button class="nav" id="oven-switcher" type="button" aria-label="Mis hornos" aria-haspopup="dialog" aria-controls="oven-drawer" title="Mis hornos" hidden>
+  <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h18 M3 12h18 M3 19h18"/></svg>
+</button>
+<a class="brand" href="#control"><img src="/logo-cjd.png" alt="CJD Control Panel" width="2172" height="724"></a><nav aria-label="Navegación principal"><button class="nav" data-page="curves">Mis curvas</button><button class="nav active" data-page="control">Control del horno</button><button class="nav" data-page="history">Mis cocciones</button><button class="nav" id="configuration-link" aria-label="Ajustes" title="Ajustes" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2.2 1.3 2.5-.8 2 3.5-2 1.8v3.2l2 1.8-2 3.5-2.5-.8-2.2 1.3L14 22h-4l-.5-2.6-2.2-1.3-2.5.8-2-3.5 2-1.8v-3.2l-2-1.8 2-3.5 2.5.8 2.2-1.3Z"/><circle cx="12" cy="12" r="3.5"/></svg></button></nav><span id="current-oven-name" hidden></span><div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog" hidden></button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
 <main><div class="simulation-note"><strong id="mode-label">SIMULADOR AISLADO</strong><span id="mode-description">Datos ficticios · sin conexión al horno físico</span></div>
 <section id="page-control" class="page" aria-label="Control del horno">
 <div id="settings-sync-notice" class="summary-strip section-actions" hidden>
@@ -303,7 +307,7 @@
     <li>Durante una cocción, pulsa <strong>Pausar</strong> para suspender el avance y <strong>Reanudar</strong> para continuar. Para terminarla, pulsa <strong>Parar</strong> y confirma.</li>
     <li>Pulsa la gráfica del programa durante una cocción para ampliarla. Verás PV, SV, el tramo actual, el tiempo real del tramo y el contador CJD (CCH).</li>
     <li>Con el estado <strong>Finalizado</strong> se conserva el avance. Pulsa <strong>OK</strong> para volver a <strong>Parado</strong>.</li>
-    <li>Si tienes un simulador dedicado, búscalo en el selector de hornos. Las instalaciones que permiten cambiar de modo ofrecen <strong>Conexión</strong>. En modo físico, <strong>MODBUS</strong> refleja la comunicación con el programador.</li>
+    <li>Si tienes un simulador dedicado, búscalo en el menú lateral <strong>Mis hornos</strong>. Las instalaciones que permiten cambiar de modo ofrecen <strong>Conexión</strong>. En modo físico, <strong>MODBUS</strong> refleja la comunicación con el programador.</li>
   </ul>
   <a href="#control" data-page="control">Abrir Control del horno</a>
 </section>
@@ -334,6 +338,29 @@
   <span class="footer-brand">CJD Control Panel <span id="version"></span></span>
   <button id="backup" type="button" class="footer-link" aria-haspopup="dialog">Copia de seguridad</button>
 </footer></main>
+<dialog id="oven-drawer" aria-labelledby="oven-drawer-title">
+  <div class="settings-head">
+    <h2 id="oven-drawer-title">Mis hornos</h2>
+    <button class="nav" id="oven-drawer-close" type="button" aria-label="Cerrar menú" autofocus>×</button>
+  </div>
+  <div id="oven-list"></div>
+  <button type="button" id="oven-add" class="nav"><span aria-hidden="true">+</span> Añadir horno</button>
+</dialog>
+<dialog id="oven-add-dialog" aria-labelledby="oven-add-title">
+  <form id="oven-add-form">
+    <h2 id="oven-add-title">Añadir horno</h2>
+    <label id="oven-add-current-label">Nombre de este horno<input id="oven-add-current" maxlength="48"></label>
+    <label>Nombre del nuevo horno<input id="oven-add-name" maxlength="48" required></label>
+    <label>IP o URL del nuevo panel<input id="oven-add-address" maxlength="512" placeholder="192.168.1.50" inputmode="url" required></label>
+    <p>Con solo la IP se usa el puerto 8080. Para el simulador indica el puerto 8090, por ejemplo 192.168.1.50:8090.</p>
+    <p id="oven-add-shared" hidden>El enlace se añadirá a todos los paneles del catálogo compartido.</p>
+    <p id="oven-add-error" class="inline-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button id="oven-add-cancel" class="button secondary" type="button">Cancelar</button>
+      <button id="oven-add-save" class="button accent" type="submit">Añadir horno</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="panel-settings" aria-labelledby="panel-settings-title">
   <div class="settings-head">
     <h2 id="panel-settings-title">Ajustes</h2>

@@ -41,10 +41,11 @@ async function runModeMemoryUITests(source) {
   responses.push({path,body});
   return {resolve:resolveResponse,reject:rejectResponse};
  }
- const accessBodies=[];
+ const accessBodies=[],ovenBodies=[];
  async function fetch(path,options){
   calls.push(path);
   if(path.startsWith('/api/access/'))accessBodies.push(JSON.parse(options.body));
+  if(path==='/api/oven-settings')ovenBodies.push(JSON.parse(options.body));
   const response=responses.shift();
   if(!response||response.path!==path)throw Error('Petición inesperada: '+path);
   const data=await response.body;
@@ -472,8 +473,28 @@ async function runModeMemoryUITests(source) {
  check($('editor-view').hidden&&!$('curves-list-view').hidden&&!dirty,'Cerrar el editor vuelve a mostrar la lista');
  const configuredOven={name:'Casa',peers:[{name:'Taller',url:'http://192.168.1.10:8081'}]};
  await receiveState({...simulator,oven:{name:'',peer_name:'',peer_url:''},oven_settings_allowed:true});
- check($('oven-switcher').hidden&&$('oven-destination').options.length===1,
-  'El selector no incluye gestión de perfiles');
+ check(!$('oven-switcher').hidden&&!$('oven-add').hidden&&$('oven-list').innerHTML.includes('aria-current="true"'),
+  'El menú ofrece añadir incluso antes de dar nombre al primer panel');
+ $('oven-switcher').onclick();
+ $('oven-add').onclick();
+ check(!$('oven-drawer').open&&$('oven-add-dialog').open&&!$('oven-add-current-label').hidden,
+  'La primera alta permite identificar el horno sin nombre');
+ $('oven-add-current').value='Casa';
+ $('oven-add-name').value='Taller';
+ $('oven-add-address').value='192.168.1.1';
+ await $('oven-add-form').onsubmit({preventDefault(){}});
+ check(!$('oven-add-error').hidden&&ovenBodies.length===0,'No se puede enlazar el propio panel');
+ $('oven-add-address').value='192.168.1.10:8081';
+ request('/api/oven-settings').resolve(configuredOven);
+ await $('oven-add-form').onsubmit({preventDefault(){}});
+ check(ovenBodies[0].name==='Casa'&&ovenBodies[0].peers[0].url===configuredOven.peers[0].url
+   &&$('oven-drawer').open&&!visited.length,'Añadir vuelve al menú sin cambiar de horno');
+ $('oven-drawer-close').onclick();
+ check(newOvenAddress('192.168.1.10')==='http://192.168.1.10:8080'
+  &&newOvenAddress('192.168.1.10:8090')==='http://192.168.1.10:8090'
+  &&newOvenAddress('https://horno.example/')==='https://horno.example'
+  &&!newOvenAddress('http://otro/privado'),'Direcciones físicas, simuladas y personalizadas');
+ await receiveState({...simulator,oven:{name:'',peers:[]},oven_settings_allowed:true});
  function openOvenOption(){
   $('configuration-link').onclick();
   check($('panel-settings').open&&!$('settings-ovens').disabled&&page!=='configuration',
@@ -488,7 +509,7 @@ async function runModeMemoryUITests(source) {
  request('/api/oven-settings').resolve(configuredOven);
  await $('oven-settings-form').onsubmit({preventDefault(){}});
  check(!$('oven-settings-dialog').open&&!$('oven-switcher').hidden
-   &&$('oven-destination').options[1].value===configuredOven.peers[0].url,'Al guardar aparece el otro horno en el selector');
+   &&$('oven-list').innerHTML.includes(configuredOven.peers[0].url),'Al guardar aparece el otro horno en el menú');
  openOvenOption();
  request('/api/oven-settings').resolve(configuredOven);
  await $('oven-settings-form').onsubmit({preventDefault(){},submitter:$('oven-settings-pair')});
@@ -506,7 +527,7 @@ async function runModeMemoryUITests(source) {
  check(calls.filter(path=>path==='/api/oven-settings').length===beforePair,'Abrir la invitación no guarda cambios');
  request('/api/oven-settings').resolve({name:'Taller existente',peers:[...alreadyConfigured.peers,{name:'Casa',url:'http://192.168.1.1:8080'}]});
  await $('oven-settings-form').onsubmit({preventDefault(){},submitter:$('oven-settings-save')});
- check(!location.hash&&$('oven-destination').options[2].value==='http://192.168.1.1:8080'
+ check(!location.hash&&$('oven-list').innerHTML.includes('http://192.168.1.1:8080')
    &&visited.length===1,'La confirmación guarda la vuelta y evita abrir otra invitación');
  await receiveState({...awaitingUSB,dedicated_oven:true,communication_status:'offline'});
  check($('connection-mode-label').hidden&&$('connection').textContent==='MODBUS · Sin comunicación',
@@ -526,6 +547,23 @@ async function runModeMemoryUITests(source) {
   {id:'e',name:'Personalizado',url:'https://horno.example/'}
  ];
  const servers=groupOvenServers(sharedEntries);
+ const catalog={...sharedEntries[0],shared:true,revision:'initial',peers:sharedEntries.slice(1,4)};
+ await receiveState({...simulator,oven:catalog,oven_settings_allowed:false});
+ check($('oven-add').hidden&&!$('oven-switcher').hidden,'Sin permiso de edición se puede cambiar de horno');
+ await receiveState({...simulator,oven:catalog,oven_settings_allowed:true});
+ $('oven-switcher').onclick();
+ $('oven-add').onclick();
+ check($('oven-add-current-label').hidden&&!$('oven-add-shared').hidden,'El alta compartida no permite editar el panel actual');
+ $('oven-add-name').value=sharedEntries[4].name;
+ $('oven-add-address').value=sharedEntries[4].url;
+ request('/api/oven-settings').resolve({...catalog,revision:'next',peers:sharedEntries.slice(1)});
+ await $('oven-add-form').onsubmit({preventDefault(){}});
+ const submitted=ovenBodies.at(-1);
+ check(submitted.revision==='initial'&&submitted.name===catalog.name&&submitted.url===catalog.url
+   &&submitted.peers.length===4&&submitted.peers[3].id.length===32
+   &&catalog.peers.every((p,i)=>p.id===submitted.peers[i].id&&p.url===submitted.peers[i].url)
+   &&$('oven-list').innerHTML.includes('Personalizado'),'El alta conserva la revisión y las identidades del catálogo');
+ $('oven-drawer-close').onclick();
  check(servers.length===3&&servers[0].hostname==='192.168.1.50'&&servers[0].entries[8090].id==='b'
    &&servers[1].entries[8080].id==='c'&&servers[2].custom.id==='e','El catálogo agrupa por IP y respeta las direcciones personalizadas');
  const oldDirectory=editingDirectory;
@@ -542,21 +580,23 @@ async function runModeMemoryUITests(source) {
     &&moved.peers[0].id==='b'&&moved.revision==='current','Cambiar la IP modifica ambos enlaces y conserva sus identidades');
  editingDirectory=oldDirectory;
  page='curves';
- const picker=$('oven-destination');
- picker.value=sharedEntries[2].url;
- picker.onchange({currentTarget:picker});
+ function chooseOven(url){
+  $('oven-switcher').onclick();
+  $('oven-list').onclick({target:{closest:()=>({dataset:{oven:url}})}});
+ }
+ chooseOven('');
+ check(!$('oven-drawer').open&&visited.length===1,'La tarjeta activa cierra el menú sin navegar');
+ chooseOven(sharedEntries[2].url);
  check(visited.at(-1)==='http://192.168.1.51:8080/#curves','Al cambiar de horno sigue abierta la pestaña Mis curvas');
  page='history';location.pathname='/movil';
- picker.value=sharedEntries[2].url;
- picker.onchange({currentTarget:picker});
+ chooseOven(sharedEntries[2].url);
  check(visited.at(-1)==='http://192.168.1.51:8080/movil#history','La vista móvil conserva su ruta y la pestaña de historial');
  location.pathname='/';
  const remoteOrigin=location.origin;
  location.origin='http://localhost:8080';
  state.local_oven_switch=true;
  state.oven={shared:true,url:sharedEntries[0].url};
- picker.value=sharedEntries[1].url;
- picker.onchange({currentTarget:picker});
+ chooseOven(sharedEntries[1].url);
  check(visited.at(-1)==='http://localhost:8090/#history','El simulador local conserva localhost y la pestaña');
  location.origin='http://127.0.0.1:8090';
  state.oven.url=sharedEntries[1].url;
@@ -652,8 +692,9 @@ async function runModeMemoryUITests(source) {
  const visited=[];
  const location={hash:'',origin:'http://192.168.1.1:8080',pathname:'/',search:'',assign:url=>visited.push(url)};
  const stubs={
-  document,window,sessionStorage,fetch,request,calls,accessBodies,rowClasses,svgViews,performance:{now:()=>0},
+  document,window,sessionStorage,fetch,request,calls,accessBodies,ovenBodies,rowClasses,svgViews,performance:{now:()=>0},
   URL,URLSearchParams,visited,location,history:{state:null,replaceState(){location.hash='';}},
+  crypto:{getRandomValues:bytes=>bytes.fill(42)},
   windowPointer:(type,target)=>listeners.get(type)?.({target}),
   AbortController:class{constructor(){this.signal={};}abort(){}},
   ResizeObserver:class{observe(){}},

@@ -2,12 +2,12 @@
 
 ## Funcionamiento
 
-En la cabecera web, el **selector de hornos** abre otro panel. El desplegable **Conexión** cambia el modo dentro del panel que ya tienes abierto. Solo aparece en instalaciones que permiten alternar entre el simulador y USB.
+En la cabecera web, el menú lateral **☰ → Mis hornos** abre otro panel. El desplegable **Conexión** cambia el modo dentro del panel que ya tienes abierto. Solo aparece en instalaciones que permiten alternar entre el simulador y USB.
 
 | Instalación | Qué encontrarás |
 |---|---|
 | **Horno físico dedicado** | Trabaja siempre con el adaptador USB asignado al instalarlo. Si el CJD está apagado o el adaptador no está disponible, el panel espera en modo físico. |
-| **Simulador dedicado** | Tiene su propia URL, biblioteca, memorias simuladas e historial. Puedes pasar al horno físico desde el selector de hornos si está en el catálogo. |
+| **Simulador dedicado** | Tiene su propia URL, biblioteca, memorias simuladas e historial. Puedes pasar al horno físico desde **Mis hornos** si está en el catálogo. |
 | **Panel con modos intercambiables** | Abre **Conexión** y elige **Simulador** o el adaptador. La elección se guarda en el servidor en `data/connection.json` y se conserva al reiniciar. Una instalación nueva de este tipo arranca en el simulador. |
 
 El horno real muestra **MODBUS · Conectado** cuando el panel ha confirmado la comunicación con el CJD y sincronizado su estado y las cuatro memorias. Mientras espera o falla la lectura, muestra **Esperando conexión**, **Sin comunicación** o **Sin confirmar**, según el estado. El simulador operativo muestra **SIMULADOR · Activo**. El indicador MQTT aparece cuando MQTT está habilitado y refleja una conexión independiente.

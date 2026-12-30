@@ -36,13 +36,13 @@ Si pierdes la conexión con el panel abierto, el icono de red se pone rojo. Ver�
 
 ## Perfiles y solución de problemas
 
-Pulsa el logotipo CJD o el nombre verde del horno para abrir **Mis hornos**. También puedes deslizar desde el borde izquierdo. Toca una tarjeta para cambiar de horno. El catálogo compartido en la web y los perfiles de avisos del móvil se gestionan por separado.
+Pulsa el logotipo CJD o el nombre verde del horno para abrir **Mis hornos**. También puedes deslizar desde el borde izquierdo. Toca una tarjeta para cambiar de horno. Al pie del menú, **＋ Añadir horno** crea un perfil y lo selecciona al guardar. El catálogo compartido en la web y los perfiles de avisos del móvil se gestionan por separado.
 
 ## Ajustes del horno seleccionado
 
 En **⋮ → Ajustes** comprueba el nombre del horno. Para configurar otro, selecciónalo primero en **Mis hornos**.
 
-- **Perfil y conexión** permite editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar perfil** para aplicar los cambios. **Añadir horno** crea un perfil y lo selecciona al guardar. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
+- **Perfil y conexión** permite editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar perfil** para aplicar los cambios. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
 - **Límites de aviso** permite definir la temperatura máxima y la diferencia entre PV y SV en rampas de subida. Guarda los límites por separado.
 - **Notificaciones** permite elegir qué avisos recibir de ese horno. Pulsa **Guardar notificaciones**. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
 - **Programador CJD-9000P** abre los parámetros, perfiles y copias del programador del horno seleccionado. Abrir **Ajustes** por sí solo no solicita una lectura al CJD.
