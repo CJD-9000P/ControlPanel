@@ -766,6 +766,13 @@ footer > a {
 #web-alerts .tool-buttons,#settings-updates .tool-buttons {flex-wrap:wrap}
 #settings-updates>.tool-buttons {margin:8px 0}
 #web-alert-banner {border-color:var(--orange);margin-bottom:10px}
+#web-alert-banner.temperature-warning {
+  background:#951d31;border-color:#ff7184;color:#fff;font-weight:700;
+}
+#web-alert-banner.temperature-warning #web-alert-dismiss {
+  color:#fff;background:#671323;border-color:#ff7184;
+}
+#web-alert-banner.temperature-warning #web-alert-dismiss:hover {background:#7d172a}
 @media(max-width:440px) {
  #backup-dialog .dialog-actions button {font-size:13px;padding-inline:6px}
  #backup-dialog .dialog-actions button[value=cancel] {order:1;flex-basis:100%}

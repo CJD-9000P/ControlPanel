@@ -1,5 +1,9 @@
 # Cambios del producto
 
+## 0.7.136
+
+- El aviso web de temperatura elevada aparece en rojo y se mantiene delante de los demás avisos hasta que lo cierres.
+
 ## 0.7.135
 
 - **Actualizaciones** unifica el texto de versión y el estado de todos los paneles. Destaca en verde las versiones disponibles y añade **Abrir panel** si falla la consulta directa de un horno enlazado.

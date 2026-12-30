@@ -419,6 +419,7 @@
  $('web-alert-dismiss').onclick = () => {
   alertList = [];
   $('web-alert-banner').hidden = true;
+  $('web-alert-banner').classList.remove('temperature-warning');
   playback++;
   audio.pause();
   playing = null;
@@ -466,12 +467,12 @@
    highActive = deviationActive = false;
    deviationSamples = 0;
   }
-  let playHigh = false;
+  let temperatureWarning = '';
   if (preferences.high && preferences.limit > 0 && confirmed && Number.isFinite(reading.pv)) {
    if (reading.pv < preferences.limit - 3) highActive = false;
    if (!highActive && reading.pv > preferences.limit) {
-    highActive = playHigh = true;
-    alerts.push('Temperatura elevada · PV ' + fmt(reading.pv) + ' °C · Límite ' + preferences.limit + ' °C');
+    highActive = true;
+    temperatureWarning = 'Temperatura elevada · PV ' + fmt(reading.pv) + ' °C · Límite ' + preferences.limit + ' °C';
    }
   } else if (!preferences.high) {
    highActive = false;
@@ -510,11 +511,19 @@
    }
    haveScheduleReference = true;
   }
-  if (!alerts.length) return;
-  alertList = [...new Set([...alerts, ...alertList])].slice(0,5);
-  $('web-alert-message').textContent = alertList.join(' • ');
-  $('web-alert-banner').hidden = false;
-  void sound(playHigh ? 'high' : 'notice');
+  if (!temperatureWarning && !alerts.length) return;
+  const notices = alerts.map(text => ({text, temperature: false}));
+  if (temperatureWarning) notices.unshift({text: temperatureWarning, temperature: true});
+  const unique = new Map();
+  for (const notice of [...notices, ...alertList]) {
+   if (!unique.has(notice.text)) unique.set(notice.text, notice);
+  }
+  alertList = [...unique.values()].sort((a,b) => Number(b.temperature) - Number(a.temperature)).slice(0,5);
+  $('web-alert-message').textContent = alertList.map(notice => notice.text).join(' • ');
+  const banner = $('web-alert-banner');
+  banner.classList.toggle('temperature-warning',alertList.some(notice => notice.temperature));
+  banner.hidden = false;
+  void sound(temperatureWarning ? 'high' : 'notice');
  }
 
  setInterval(() => alertObservation(state),2500);
