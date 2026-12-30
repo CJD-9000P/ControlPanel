@@ -477,17 +477,16 @@ async function runModeMemoryUITests(source) {
   'El menú ofrece añadir incluso antes de dar nombre al primer panel');
  $('oven-switcher').onclick();
  $('oven-add').onclick();
- check(!$('oven-drawer').open&&$('oven-add-dialog').open&&!$('oven-add-current-label').hidden,
-  'La primera alta permite identificar el horno sin nombre');
- $('oven-add-current').value='Casa';
+ check(!$('oven-drawer').open&&$('oven-add-dialog').open&&$('oven-add-name').value==='',
+  'El alta solo pide los datos del nuevo horno');
  $('oven-add-name').value='Taller';
  $('oven-add-address').value='192.168.1.1';
  await $('oven-add-form').onsubmit({preventDefault(){}});
  check(!$('oven-add-error').hidden&&ovenBodies.length===0,'No se puede enlazar el propio panel');
  $('oven-add-address').value='192.168.1.10:8081';
- request('/api/oven-settings').resolve(configuredOven);
+ request('/api/oven-settings').resolve({...configuredOven,name:'Este horno'});
  await $('oven-add-form').onsubmit({preventDefault(){}});
- check(ovenBodies[0].name==='Casa'&&ovenBodies[0].peers[0].url===configuredOven.peers[0].url
+ check(ovenBodies[0].name==='Este horno'&&ovenBodies[0].peers[0].url===configuredOven.peers[0].url
    &&$('oven-drawer').open&&!visited.length,'Añadir vuelve al menú sin cambiar de horno');
  $('oven-drawer-close').onclick();
  check(newOvenAddress('192.168.1.10')==='http://192.168.1.10:8080'
@@ -502,33 +501,38 @@ async function runModeMemoryUITests(source) {
   $('settings-ovens').onclick();
  }
  openOvenOption();
- check($('oven-settings-dialog').open,'Se abre el formulario de hornos');
- $('oven-settings-name').value=configuredOven.name;
- $('oven-settings-peer-name').value=configuredOven.peers[0].name;
- $('oven-settings-peer-url').value=configuredOven.peers[0].url;
+ function ovenAction(data){
+  return $('oven-settings-list').onclick({target:{closest:()=>({dataset:data})}});
+ }
+ check($('oven-settings-dialog').open&&$('oven-settings-list').innerHTML.includes('Actual')
+  &&!$('oven-settings-list').innerHTML.includes('data-remove'),'El horno actual se puede editar, pero no eliminar');
+ await ovenAction({edit:'0'});
+ check($('oven-add-address').readOnly,'En un panel independiente, la dirección local la determina el navegador');
+ $('oven-add-name').value='Casa';
+ request('/api/oven-settings').resolve({name:'Casa',peers:[]});
+ await $('oven-add-form').onsubmit({preventDefault(){}});
+ check(ovenBodies.at(-1).name==='Casa'&&!ovenBodies.at(-1).peers.length,'Se puede dar nombre a este horno por separado');
+ $('oven-settings-add').onclick();
+ $('oven-add-name').value='Taller';
+ $('oven-add-address').value='192.168.1.10:8081';
  request('/api/oven-settings').resolve(configuredOven);
- await $('oven-settings-form').onsubmit({preventDefault(){}});
- check(!$('oven-settings-dialog').open&&!$('oven-switcher').hidden
-   &&$('oven-list').innerHTML.includes(configuredOven.peers[0].url),'Al guardar aparece el otro horno en el menú');
- openOvenOption();
- request('/api/oven-settings').resolve(configuredOven);
- await $('oven-settings-form').onsubmit({preventDefault(){},submitter:$('oven-settings-pair')});
- const invitation=new URL(visited.at(-1));
- check(invitation.origin===configuredOven.peers[0].url&&invitation.hash.startsWith(ovenLinkPrefix),
-   'Enlazar ambos abre el segundo panel con los datos del primero');
- location.hash=invitation.hash;
- location.origin=invitation.origin;
- const alreadyConfigured={name:'Taller existente',peers:[{name:'Estudio',url:'http://192.168.1.30:8080'}]};
- const beforePair=calls.filter(path=>path==='/api/oven-settings').length;
- await receiveState({...simulator,oven:alreadyConfigured,oven_settings_allowed:true});
- check($('oven-settings-dialog').open&&$('oven-settings-peer-url').value==='http://192.168.1.1:8080'
-   &&$('oven-settings-name').value==='Taller existente'&&$('oven-settings-pair').hidden
-   &&peerDraft[0].name==='Estudio','El enlace de vuelta conserva los otros hornos y el nombre del panel');
- check(calls.filter(path=>path==='/api/oven-settings').length===beforePair,'Abrir la invitación no guarda cambios');
- request('/api/oven-settings').resolve({name:'Taller existente',peers:[...alreadyConfigured.peers,{name:'Casa',url:'http://192.168.1.1:8080'}]});
- await $('oven-settings-form').onsubmit({preventDefault(){},submitter:$('oven-settings-save')});
- check(!location.hash&&$('oven-list').innerHTML.includes('http://192.168.1.1:8080')
-   &&visited.length===1,'La confirmación guarda la vuelta y evita abrir otra invitación');
+ await $('oven-add-form').onsubmit({preventDefault(){}});
+ check($('oven-settings-dialog').open&&!$('oven-add-dialog').open&&$('oven-settings-list').innerHTML.includes('Taller')
+    &&!visited.length,'Añadir desde ajustes mantiene el panel actual y actualiza la lista');
+ const beforeCancel=ovenBodies.length;
+ confirmAction=async()=>false;
+ await ovenAction({remove:'1'});
+ check(beforeCancel===ovenBodies.length,'Cancelar la eliminación no modifica la lista');
+ confirmAction=async()=>true;
+ request('/api/oven-settings').resolve({name:'Casa',peers:[]});
+ await ovenAction({remove:'1'});
+ check(!ovenBodies.at(-1).peers.length&&ovenBodies.at(-1).name==='Casa','Quitar solo el horno seleccionado');
+ $('oven-settings-close').onclick();
+ location.hash='#enlazar-hornos?origen=http%3A%2F%2F192.168.1.8%3A8080&horno=Otro';
+ await receiveState({...simulator,oven:configuredOven,oven_settings_allowed:true});
+ check($('oven-add-dialog').open&&$('oven-add-name').value==='Otro'&&ovenBodies.length===beforeCancel+1,
+  'Una solicitud antigua solo rellena el formulario individual');
+ $('oven-add-cancel').onclick();
  await receiveState({...awaitingUSB,dedicated_oven:true,communication_status:'offline'});
  check($('connection-mode-label').hidden&&$('connection').textContent==='MODBUS · Sin comunicación',
    'Un horno físico dedicado sin respuesta no permite cambiar a simulador');
@@ -546,14 +550,13 @@ async function runModeMemoryUITests(source) {
   {id:'d',name:'Simulador taller',url:'http://192.168.1.51:8090/'},
   {id:'e',name:'Personalizado',url:'https://horno.example/'}
  ];
- const servers=groupOvenServers(sharedEntries);
  const catalog={...sharedEntries[0],shared:true,revision:'initial',peers:sharedEntries.slice(1,4)};
  await receiveState({...simulator,oven:catalog,oven_settings_allowed:false});
  check($('oven-add').hidden&&!$('oven-switcher').hidden,'Sin permiso de edición se puede cambiar de horno');
  await receiveState({...simulator,oven:catalog,oven_settings_allowed:true});
  $('oven-switcher').onclick();
  $('oven-add').onclick();
- check($('oven-add-current-label').hidden&&!$('oven-add-shared').hidden,'El alta compartida no permite editar el panel actual');
+ check(!$('oven-add-address').readOnly&&$('oven-add-name').value==='','El alta compartida solo pide el nuevo horno');
  $('oven-add-name').value=sharedEntries[4].name;
  $('oven-add-address').value=sharedEntries[4].url;
  request('/api/oven-settings').resolve({...catalog,revision:'next',peers:sharedEntries.slice(1)});
@@ -564,28 +567,42 @@ async function runModeMemoryUITests(source) {
    &&catalog.peers.every((p,i)=>p.id===submitted.peers[i].id&&p.url===submitted.peers[i].url)
    &&$('oven-list').innerHTML.includes('Personalizado'),'El alta conserva la revisión y las identidades del catálogo');
  $('oven-drawer-close').onclick();
- check(servers.length===3&&servers[0].hostname==='192.168.1.50'&&servers[0].entries[8090].id==='b'
-   &&servers[1].entries[8080].id==='c'&&servers[2].custom.id==='e','El catálogo agrupa por IP y respeta las direcciones personalizadas');
- const oldDirectory=editingDirectory;
- editingDirectory={id:'a',revision:'current'};
- const field={
-  dataset:{scheme:'http:'},
-  querySelectorAll:()=>[{dataset:{id:'a',port:'8080'},value:'Horno casa'},
-                       {dataset:{id:'b',port:'8090'},value:'Simulador casa'}],
-  querySelector:()=>({value:'192.168.1.55'})
- };
- $('oven-settings-servers').children=[field];
- const moved=sharedOvenValues();
- check(moved.url==='http://192.168.1.55:8080/'&&moved.peers[0].url==='http://192.168.1.55:8090/'
-    &&moved.peers[0].id==='b'&&moved.revision==='current','Cambiar la IP modifica ambos enlaces y conserva sus identidades');
- editingDirectory=oldDirectory;
+ openOvenOption();
+ check(($('oven-settings-list').innerHTML.match(/data-edit=/g)||[]).length===5,'Hay una ficha independiente por horno');
+ await ovenAction({edit:'1'});
+ const moved={...sharedEntries[1],name:'Simulador nuevo',url:'http://192.168.1.52:8090'};
+ $('oven-add-name').value=moved.name;
+ $('oven-add-address').value='192.168.1.52:8090';
+ const changed={...catalog,revision:'changed',peers:[moved,...sharedEntries.slice(2)]};
+ request('/api/oven-settings').resolve(changed);
+ await $('oven-add-form').onsubmit({preventDefault(){}});
+ const edited=ovenBodies.at(-1);
+ check(edited.revision==='next'&&edited.url===sharedEntries[0].url&&edited.peers[0].id==='b'
+   &&edited.peers[0].url===moved.url&&edited.peers[3].id==='e','Editar el simulador conserva el horno de la misma IP y sus identificadores');
+ await ovenAction({edit:'0'});
+ $('oven-add-name').value='Casa nueva';
+ $('oven-add-address').value='192.168.1.53';
+ request('/api/oven-settings').resolve({...changed,revision:'newer',name:'Casa nueva',url:'http://192.168.1.53:8080/'});
+ await $('oven-add-form').onsubmit({preventDefault(){}});
+ check(ovenBodies.at(-1).url==='http://192.168.1.53:8080'&&ovenBodies.at(-1).peers[0].url===moved.url,'Editar el horno actual no mueve el simulador');
+ await ovenAction({edit:'2'});
+ const beforeConflict=ovenBodies.length;
+ await receiveState({...simulator,oven:changed,oven_settings_allowed:true});
+ await $('oven-add-form').onsubmit({preventDefault(){}});
+ check(!$('oven-add-error').hidden&&ovenBodies.length===beforeConflict,'Una edición antigua no sobrescribe cambios de otro panel');
+ $('oven-add-cancel').onclick();
+ request('/api/oven-settings').resolve({...changed,revision:'deleted',peers:[moved,sharedEntries[3],sharedEntries[4]]});
+ await ovenAction({remove:'2'});
+ check(ovenBodies.at(-1).peers.map(p=>p.id).join(',')==='b,d,e'&&ovenBodies.at(-1).revision==='changed',
+  'Eliminar un horno mantiene el simulador del mismo servidor');
+ $('oven-settings-close').onclick();
  page='curves';
  function chooseOven(url){
   $('oven-switcher').onclick();
   $('oven-list').onclick({target:{closest:()=>({dataset:{oven:url}})}});
  }
  chooseOven('');
- check(!$('oven-drawer').open&&visited.length===1,'La tarjeta activa cierra el menú sin navegar');
+ check(!$('oven-drawer').open&&!visited.length,'La tarjeta activa cierra el menú sin navegar');
  chooseOven(sharedEntries[2].url);
  check(visited.at(-1)==='http://192.168.1.51:8080/#curves','Al cambiar de horno sigue abierta la pestaña Mis curvas');
  page='history';location.pathname='/movil';

@@ -97,11 +97,13 @@ MQTT es opcional. El servidor guarda el historial de cocciones en SQLite. Si hab
 
 Cada horno tiene su propia instalación, base SQLite y URL. En ubicaciones distintas, configura una instalación en cada equipo y usa desde Android una URL que sea accesible en cada red.
 
-Pulsa **☰** para abrir **Mis hornos**. La marca verde indica el horno actual. Al elegir otro se conserva la pestaña abierta. Pulsa **Añadir horno** al pie del menú y escribe el nombre y la IP o URL de su panel. Si aún no has dado nombre al horno actual, el formulario también te lo pedirá. Al guardar, el menú vuelve a abrirse para que elijas cuándo cambiar de horno.
+Pulsa **☰** para abrir **Mis hornos**. La marca verde indica el horno actual. Al elegir otro se conserva la pestaña abierta. Pulsa **Añadir horno** al pie del menú y escribe el nombre y la IP o URL de su panel. Si todavía no has dado nombre al horno actual, aparecerá como **Este horno** y podrás renombrarlo en Ajustes. Al guardar, el menú vuelve a abrirse para que elijas cuándo cambiar de horno.
 
-Con una IP como `192.168.1.50` se usa el puerto 8080. Para el simulador indica `192.168.1.50:8090`. También se admiten direcciones completas como `https://horno.example`. Para editar o quitar un enlace usa el engranaje y abre **Gestión de hornos**.
+Con una IP como `192.168.1.50` se usa el puerto 8080. Para el simulador indica `192.168.1.50:8090`. También se admiten direcciones completas como `https://horno.example`. Para ver la lista con los nombres y direcciones, pulsa el engranaje y abre **Gestión de hornos**.
 
-Los puertos habituales son **8080 para el horno físico** y **8090 para el simulador**. En el catálogo compartido, **Ajustes → Gestión de hornos** agrupa ambos paneles por servidor. Escribe su IP una sola vez y asigna los nombres de los paneles disponibles. Se muestran las direcciones completas y se conservan las entradas con direcciones personalizadas.
+Cada horno tiene su propia ficha. Pulsa **Añadir horno** para incorporar otro o **Editar** para cambiar solo la ficha elegida. El horno físico y el simulador se gestionan por separado aunque usen la misma IP. En un panel independiente, la dirección del horno actual corresponde a la del navegador y solo puedes cambiar su nombre.
+
+Para quitar un horno, pulsa **Eliminar** y confirma su nombre. Si es el que aparece marcado como **Actual**, cambia primero a otro horno. Se conservan las curvas, las cocciones y los ajustes del equipo. Los paneles que comparten la lista reciben el cambio automáticamente. Las listas independientes solo cambian en el panel donde haces la operación.
 
 Si ambos paneles ya son accesibles desde el navegador del servidor en `localhost:8080` y `localhost:8090`, puedes habilitar el cambio local con la variable `CJD_LOCAL_OVEN_SWITCH=1` en los dos servicios. En el catálogo, sus dos direcciones deben tener el mismo nombre de servidor o IP y usar los puertos 8080 y 8090. Los enlaces a otros equipos y los accesos remotos mantienen las direcciones del catálogo.
 
@@ -115,7 +117,7 @@ En un mismo ordenador, instala en **dos carpetas distintas** y elige puertos HTT
 
 Sustituye la URL y la ruta USB del ejemplo. Asigna un adaptador diferente a cada instalación con una ruta de `ls -l /dev/serial/by-id/ /dev/serial/by-path/`. Si los adaptadores tienen el mismo identificador, usa los enlaces por puerto físico USB y mantén cada adaptador conectado a ese puerto. Cada servicio conserva la elección de simulador o programador físico.
 
-En paneles con listas independientes, abre **Ajustes → Gestión de hornos** y guarda el nombre local, el nombre del otro horno y su URL. Selecciona **Añadir horno** para incorporar más destinos y guarda la lista. Puedes quitar un enlace sin borrar el historial ni la configuración del panel remoto. Pulsa **Guardar y enlazar ambos** para abrir el otro panel con los datos del enlace de vuelta ya rellenados. Pulsa **Guardar** allí para confirmarlo. Si solo quieres el enlace de ida, pulsa **Guardar** en el primer panel. La asignación fija del adaptador USB se gestiona durante la instalación o con `fixed_serial_port` en la configuración privada. Si ambos paneles usan el mismo broker MQTT, los campos `topic_prefix`, `client_id` y `device_id` deben ser distintos en los dos archivos MQTT. El instalador asigna valores propios al crear la configuración de una instancia con nombre.
+La asignación fija del adaptador USB se gestiona durante la instalación o con `fixed_serial_port` en la configuración privada. Si ambos paneles usan el mismo broker MQTT, los campos `topic_prefix`, `client_id` y `device_id` deben ser distintos en los dos archivos MQTT. El instalador asigna valores propios al crear la configuración de una instancia con nombre.
 
 En Android, toca el nombre del horno para elegir un perfil. Para crear otro, pulsa **Añadir horno** al pie de **Mis hornos**. Cada uno tiene dirección, contraseña, alias y ajustes de avisos propios. Android vigila los perfiles configurados con el servicio de avisos activo. Al tocar un aviso, se abre el horno cuyo nombre aparece en la notificación. El alias es el nombre declarado en el perfil y aparece al entrar en **Actividad reciente** en paneles con esta función.
 
@@ -128,7 +130,7 @@ Instala el simulador como un panel dedicado en otra carpeta y puerto. El instala
 ./instalar.sh --dedicated-mode simulator
 ```
 
-En un catálogo compartido, añade el simulador desde **Mis hornos → Añadir horno**. Si usas listas independientes, añade su URL al selector del horno real y usa **Guardar y enlazar ambos** para preparar el enlace de vuelta. En Android, añade el simulador como perfil si quieres vigilarlo desde la app. Desde ese momento usa el panel dedicado para las prácticas, con su propia base SQLite, memorias y actividad. Las cocciones anteriores se conservan en su base original.
+Para añadir el simulador, abre **Mis hornos → Añadir horno** e indica su nombre y su IP con el puerto 8090. En Android, añade el simulador como perfil si quieres vigilarlo desde la app. Desde ese momento usa el panel dedicado para las prácticas, con su propia base SQLite, memorias y actividad. Las cocciones anteriores se conservan en su base original.
 
 Para fijar un panel a USB al instalarlo, usa `--dedicated-mode physical --fixed-serial-port "/dev/serial/by-id/ADAPTADOR"`. Un panel dedicado cambia de horno desde **Mis hornos**. Si el panel físico ya está instalado, puedes conservar su carpeta y servicio y aplicar esos ajustes al reinstalarlo. Así conservará sus cocciones.
 

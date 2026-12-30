@@ -611,7 +611,25 @@ footer > a {
   .topbar {min-height:0;padding-block:4px}
   .topbar .nav {padding:3px 4px;line-height:1.2}
 }
-#oven-settings-form .dialog-actions {flex-wrap:wrap}
+#oven-settings-dialog,#oven-add-dialog {background:var(--surface);padding:clamp(14px,4vw,22px)}
+#oven-settings-dialog {max-width:560px}
+#oven-settings-dialog[open] {display:flex;flex-direction:column;gap:14px;max-height:90dvh}
+#oven-settings-dialog h2,#oven-add-dialog h2 {font-size:20px;margin:0}
+#oven-settings-list {overflow-y:auto;overscroll-behavior:contain;display:grid;gap:9px;padding:2px}
+.oven-item {display:flex;align-items:center;gap:10px;padding:12px;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.oven-item-info {flex:1;min-width:0;overflow-wrap:anywhere}
+.oven-item-info strong {font-size:15px}
+.oven-item-info small {display:block;color:var(--muted);font-size:13px}
+.oven-item-info span {display:inline-block;font-size:11px;font-weight:650;color:var(--green);background:var(--green-dark);border-radius:12px;margin-left:6px;padding:1px 8px;vertical-align:1px}
+.oven-item-actions {display:flex;gap:7px}
+.oven-item-actions .button {min-height:36px;padding:5px 10px}
+.oven-item-actions [data-remove] {color:#ff9992}
+#oven-settings-add {color:var(--green);min-height:40px;font-size:14px}
+#oven-add-address:read-only {color:var(--muted)}
+@media(max-width:500px){
+  .oven-item {align-items:stretch;flex-direction:column;gap:8px}
+  .oven-item-actions .button {flex:1}
+}
 
 .history-loading {
   display:flex;
@@ -637,18 +655,9 @@ footer > a {
   background:var(--surface);
 }
 
-.oven-peer-controls {display:flex;align-items:center;gap:8px}
-.oven-peer-controls select {min-width:0;flex:1}
-
 .unprogrammed-segment {display:block;margin-top:3px;color:var(--muted)}
 .unprogrammed-segment[hidden] {display:none}
 
-.oven-settings-server {min-width:0;margin:0 0 12px;border:1px solid var(--line);border-radius:8px;padding:12px}
-.oven-settings-server label {display:block}
-.oven-settings-server small {display:block;overflow-wrap:anywhere;color:var(--muted)}
-.oven-settings-server .button {margin-top:8px}
-.oven-server-panels {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-@media (max-width:500px){.oven-server-panels {grid-template-columns:1fr}}
 @media (min-width:751px){body:not(.compact-panel) .topbar nav {flex:0 1 auto}
  body:not(.compact-panel) .topbar .connection-statuses {margin-left:auto}}
 #import-profile-conflict p {overflow-wrap:anywhere;white-space:pre-wrap}

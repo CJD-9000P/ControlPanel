@@ -226,7 +226,7 @@ class Application:
         else:
             raise ValueError("La lista de hornos no es válida.")
         if len(candidates) > 32:
-            raise ValueError("Puedes guardar hasta 32 enlaces de hornos en este panel.")
+            raise ValueError("Puedes añadir hasta 32 hornos adicionales.")
         peers, addresses, names = [], set(), {name.casefold()}
         for entry in candidates:
             if not isinstance(entry, dict) or set(entry) != {"name", "url"} or any(

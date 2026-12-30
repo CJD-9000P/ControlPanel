@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.131
+
+- **Ajustes → Gestión de hornos** muestra una ficha con el nombre y la dirección de cada horno. Puedes añadir, editar o eliminar uno sin cambiar los demás, aunque compartan IP. **Mis hornos** conserva su botón **Añadir horno**.
+- La lista se sincroniza en segundo plano entre los paneles que ya la comparten. Eliminar un horno requiere confirmación y mantiene intactas las curvas y cocciones. Si lo añades de nuevo en su dirección original, su panel reconoce la ficha.
+
 ## 0.7.130
 
 - **Ajustes → Actualizaciones** permite actualizar un panel individual con el horno apagado y sin Modbus si la última lectura confirmó **Parado**. Se muestra la hora de esa lectura y se pide confirmar que el horno sigue apagado. Android 0.4.33 ofrece la misma opción en la tarjeta de cada horno.

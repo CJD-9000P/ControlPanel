@@ -49,6 +49,39 @@ class OvenDirectoryTests(unittest.TestCase):
         self.assertEqual(self.secondary.panel_view({'name': 'Taller original'})['peers'], [self.a, self.c])
         self.assertEqual(self.secondary.panel_view({'name': 'Taller original'})['name'], 'Taller original')
 
+    def test_removed_oven_stays_out_until_added_again_and_is_recognised_by_address(self):
+        def send(data=None):
+            if data is None:
+                return self.primary.snapshot()['entries']
+            return self.primary.commit(data['entries'], data['revision'])['entries']
+
+        self.primary.commit([self.a, self.c], self.primary.snapshot()['revision'])
+        with patch.object(self.secondary, 'remote', side_effect=send):
+            self.secondary.refresh()
+            removed = self.secondary.panel_view({})
+            self.assertFalse(removed['listed'])
+            self.secondary.save_panel_view(
+                {'name': removed['name'], 'url': removed['url'], 'peers': [self.a],
+                 'revision': removed['revision']}, {})
+            self.assertEqual(self.primary.snapshot()['entries'], [self.a])
+
+            restored = dict(self.b, name='Taller nuevo', id='d' * 32)
+            self.primary.commit([self.a, restored], self.primary.snapshot()['revision'])
+            self.secondary.refresh()
+            view = self.secondary.panel_view({})
+            self.assertTrue(view['listed'])
+            self.assertEqual(view['name'], restored['name'])
+            self.assertEqual(view['peers'], [self.a])
+            moved = dict(self.b, name='Taller renombrado', url='http://127.0.0.1:8090/')
+            self.secondary.save_panel_view(
+                {'name': moved['name'], 'url': moved['url'], 'peers': [self.a],
+                 'revision': view['revision']}, {})
+            self.assertEqual(self.primary.snapshot()['entries'], [self.a, moved])
+            restarted = OvenDirectory.load(self.root/'secondary')
+            restarted.next_refresh = float('inf')
+            self.assertEqual(restarted.panel_view({})['peers'], [self.a])
+            self.assertEqual(restarted.panel_view({})['url'], moved['url'])
+
     def test_missing_coordinator_retains_cache_and_rejects_mutation(self):
         previous = self.secondary.snapshot()
         with patch.object(self.secondary, 'remote', side_effect=DirectoryUnavailable('Sin conexión')):

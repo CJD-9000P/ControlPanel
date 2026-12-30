@@ -50,7 +50,7 @@ def normalize_url(value):
 
 def validate_entries(entries):
     if not isinstance(entries, list) or not 1 <= len(entries) <= 33:
-        raise ValueError('El catálogo admite entre 1 y 33 hornos.')
+        raise ValueError('La lista admite entre 1 y 33 hornos.')
     result, ids, names, urls = [], set(), set(), set()
     for entry in entries:
         if not isinstance(entry, dict) or set(entry) != {'id', 'name', 'url'}:
@@ -113,6 +113,11 @@ class OvenDirectory:
         with self.lock:
             return {'entries': self.entries, 'revision': revision(self.entries)}
 
+    def _local_entry(self):
+        # A panel added again at its original URL may have received a new ID.
+        local = next((entry for entry in self.entries if entry['id'] == self.member_id), None)
+        return local or next((entry for entry in self.entries if entry['url'] == self.local_url), None)
+
     def panel_view(self, fallback):
         if self.coordinator:
             with self.lock:
@@ -121,10 +126,11 @@ class OvenDirectory:
                     self.next_refresh = now + REFRESH_SECONDS
                     Thread(target=self.refresh, daemon=True, name='oven-directory').start()
         with self.lock:
-            local = next((entry for entry in self.entries if entry['id'] == self.member_id), None)
+            local = self._local_entry()
             return {'name': local['name'] if local else fallback.get('name') or 'Este horno',
-                    'url': local['url'] if local else self.local_url, 'id': self.member_id,
-                    'peers': [entry for entry in self.entries if entry['id'] != self.member_id],
+                    'url': local['url'] if local else self.local_url,
+                    'id': local['id'] if local else self.member_id, 'listed': local is not None,
+                    'peers': [entry for entry in self.entries if entry is not local],
                     'shared': True, 'available': self.available,
                     'revision': revision(self.entries)}
 
@@ -146,7 +152,7 @@ class OvenDirectory:
         entries = validate_entries(entries)
         with self.lock:
             if expected != revision(self.entries):
-                raise DirectoryConflict('La lista cambió en otro panel. Vuelve a abrir Configurar hornos.')
+                raise DirectoryConflict('La lista ha cambiado. Vuelve a abrir Gestión de hornos.')
             if entries != self.entries:
                 self.store(entries)
             return {'entries': self.entries, 'revision': revision(self.entries)}
@@ -169,10 +175,10 @@ class OvenDirectory:
             return entries
         except HTTPError as error:
             if error.code == 409:
-                raise DirectoryConflict('La lista cambió en otro panel. Vuelve a abrir Configurar hornos.') from None
+                raise DirectoryConflict('La lista ha cambiado. Vuelve a abrir Gestión de hornos.') from None
         except (OSError, HTTPException, ValueError, KeyError, TypeError):
             pass
-        raise DirectoryUnavailable('El panel que guarda la lista compartida no está disponible.')
+        raise DirectoryUnavailable('No se puede guardar la lista de hornos. Comprueba la conexión e inténtalo de nuevo.')
 
     def refresh(self):
         if not self.sync_lock.acquire(blocking=False):
@@ -191,12 +197,18 @@ class OvenDirectory:
 
     def save_panel_view(self, data, fallback):
         if not isinstance(data, dict) or set(data) != {'name', 'url', 'peers', 'revision'} or not isinstance(data['peers'], list):
-            raise ValueError('Vuelve a abrir Configurar hornos para cargar la lista compartida.')
-        entries = [{'id': self.member_id, 'name': data['name'], 'url': data['url']}, *data['peers']]
-        entries = validate_entries(entries)
+            raise ValueError('Vuelve a abrir Gestión de hornos para cargar la lista.')
         # Keep the existing order when saving from a different panel.
         with self.lock:
+            local = self._local_entry()
             positions = {entry['id']: index for index, entry in enumerate(self.entries)}
+        # Editing another oven from a removed panel must not silently add it back.
+        entries = list(data['peers'])
+        if local:
+            # Reclaim the configured ID so subsequent address changes survive a restart.
+            positions[self.member_id] = positions[local['id']]
+            entries.append({'id': self.member_id, 'name': data['name'], 'url': data['url']})
+        entries = validate_entries(entries)
         entries.sort(key=lambda entry: positions.get(entry['id'], len(positions)))
         if not self.coordinator:
             self.commit(entries, data['revision'])
