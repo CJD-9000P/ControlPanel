@@ -1205,19 +1205,27 @@ const configurationGroups=[
 ];
 let configurationReturn='control',configurationRequest=0;
 let checkingPanelVersion=false,checkedPanelVersion='',settingsCheckError='';
+function manualUpdateOffer(update){return update?.offline_update||update?.unconnected_update;}
+function manualUpdateMessage(offer){
+ if(offer.kind==='unconnected')return 'Esta instalación aún no tiene una lectura de un programador físico y el puerto USB configurado está ausente. Confirma que no hay ningún programador conectado. El panel se reiniciará.';
+ return `Última lectura confirmada: PARADO · ${date(offer.stopped_at)}. No hay cocciones abiertas ni programadas en el panel.\n\n`
+  +'Sin Modbus no se puede comprobar el estado actual. No actualices durante una cocción, aunque esté en pausa. '
+  +'Confirma que el horno está apagado. El panel se reiniciará.';
+}
+function manualUpdateLabel(offer){return offer?.kind==='unconnected'?'Actualizar sin programador':'Actualizar sin Modbus';}
 function renderSettingsUpdate(){
  const update=state.update||{},available=update.version||checkedPanelVersion;
  const installing=!!(requestedUpdate||update.running);
  const disabled=!!(busy||state.server_unavailable||installing||checkingPanelVersion);
  $('settings-version').textContent='Panel instalado · '+(state.version||'—');
  $('settings-check').disabled=disabled;
- const offline=update.offline_update;
+ const offline=manualUpdateOffer(update);
  $('settings-install').hidden=!update.version||(!state.update_idle&&!offline)||installing;
- $('settings-install').textContent=offline?'Actualizar sin Modbus':'Actualizar panel';
+ $('settings-install').textContent=offline?manualUpdateLabel(offline):'Actualizar panel';
  $('settings-install').disabled=disabled;
  $('settings-update-result').textContent=state.server_unavailable?'Sin conexión con el servidor.':
   installing?'Actualizando el panel…':checkingPanelVersion?'Consultando GitHub…':
-  settingsCheckError|| (available?'Disponible · '+available+(offline?' · Sin Modbus. Último estado confirmado: PARADO.':
+  settingsCheckError|| (available?'Disponible · '+available+(offline?(offline.kind==='unconnected'?' · Instalación sin programador.':' · Sin Modbus. Último estado confirmado: PARADO.'):
   state.update_idle?'':' · Espera a que el horno esté comunicado, parado y sin programación.'):
   checkedPanelVersion===null?'El panel está actualizado.':'');
 }
@@ -1257,16 +1265,13 @@ $('settings-check').onclick=async()=>{
  finally{checkingPanelVersion=false;renderSettingsUpdate();}
 };
 $('settings-install').onclick=safe(async()=>{
- const {version,offline_update:offline}=state.update||{};
+ const version=state.update?.version,offline=manualUpdateOffer(state.update);
  if(!version||state.server_unavailable||(!state.update_idle&&!offline))return;
  $('panel-settings').close();
  if(!allowPanelUpdate())return;
  if(!offline){$('update-program').click();return;}
- const warning=`${state.oven?.name||'Este horno'} · Versión ${version}\n\n`
-  +`Última lectura confirmada: PARADO · ${date(offline.stopped_at)}. No hay cocciones abiertas ni programadas en el panel.\n\n`
-  +'Sin Modbus no se puede comprobar el estado actual. No actualices durante una cocción, aunque esté en pausa. '
-  +'Confirma que el horno está apagado. El panel se reiniciará.';
- if(await confirmAction('Actualizar sin Modbus',warning,{confirmLabel:'Confirmar y actualizar'})){
+ const warning=`${state.oven?.name||'Este horno'} · Versión ${version}\n\n`+manualUpdateMessage(offline);
+ if(await confirmAction(manualUpdateLabel(offline),warning,{confirmLabel:'Confirmar y actualizar'})){
   await requestPanelUpdate(version,offline.id);
  }
 });
@@ -2819,7 +2824,7 @@ $('mqtt-connection').onclick=()=>$('mqtt-dialog').showModal();
 async function requestPanelUpdate(version,offlineId=null){
  if(requestedUpdate||!allowPanelUpdate())return;
  if(state.server_unavailable||state.update?.version!==version
-    ||(offlineId?state.update.offline_update?.id!==offlineId:!state.update_idle)){
+    ||(offlineId?manualUpdateOffer(state.update)?.id!==offlineId:!state.update_idle)){
   toast('El estado del panel ha cambiado. Vuelve a buscar la actualización.',true);
   return;
  }

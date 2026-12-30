@@ -127,17 +127,18 @@
  }
  function peerOffer(item, data, check) {
   const update = data.update || {};
-  const offline = update.offline_update || check?.offline_update;
+  const offline = manualUpdateOffer(update) || manualUpdateOffer(check);
   const available = update.version || check?.version;
   const ready = !!(available && data.update_idle && !update.running);
   item.installed.textContent = data.version ? 'Instalada · ' + data.version : '';
   item.status.textContent = update.error || (!data.can_update ? 'El panel no admite actualizar desde aquí.' :
    update.running ? 'Actualización en curso…' : available ? 'Disponible · ' + available +
-   (offline ? ' · Sin Modbus' : ready ? '' : ' · Esperando a que el horno esté libre') :
+   (offline ? (offline.kind === 'unconnected' ? ' · Instalación sin programador' : ' · Sin Modbus') :
+    ready ? '' : ' · Esperando a que el horno esté libre') :
    check ? 'Al día' : 'Pulsa Buscar actualizaciones para comprobar GitHub.');
   item.offer = (ready || (offline && available && !update.running)) ? {ready,version:available,offline} : null;
   item.button.hidden = !item.offer;
-  item.button.textContent = offline && !ready ? 'Actualizar sin Modbus' : 'Actualizar';
+  item.button.textContent = offline && !ready ? manualUpdateLabel(offline) : 'Actualizar';
   item.button.onclick = safe(() => install([item],false));
  }
  function failedLookup(item, error) {
@@ -207,7 +208,7 @@
   try {
    const {update, update_idle} = await peerAPI(item.origin,'oven-summary');
    if (update.version !== offer.version || update.running || (!offer.ready
-    ? update.offline_update?.id !== offer.offline?.id : !update_idle)) {
+    ? manualUpdateOffer(update)?.id !== offer.offline?.id : !update_idle)) {
     item.status.textContent = 'Omitido · Cambió el estado. Vuelve a buscar.';
     return;
    }
@@ -241,10 +242,9 @@
   if (!names.length) return;
   const offline = jobs.length === 1 && !includeLocal && !jobs[0][1].ready ? jobs[0][1].offline : null;
   const message = names.join('\n') + (offline
-   ? '\n\nÚltima lectura confirmada en PARADO · ' + date(offline.stopped_at) +
-     '. Sin Modbus no se puede comprobar el estado actual. Confirma que el horno está apagado.'
+   ? '\n\n' + manualUpdateMessage(offline)
    : '\n\nSe actualizarán por turno. Si un horno pasa a estar ocupado, se omitirá. Deja abierto el menú para completar la tanda.');
-  if (!await confirmAction(offline ? 'Actualizar sin Modbus' : 'Actualizar paneles',message,
+  if (!await confirmAction(offline ? manualUpdateLabel(offline) : 'Actualizar paneles',message,
    {confirmLabel:'Actualizar'})) return;
   if (!allowPanelUpdate()) return;
   batchBusy = true;

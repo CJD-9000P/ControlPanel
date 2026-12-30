@@ -80,7 +80,12 @@ class Worker:
         self._usb_was_present = False
         self._stop_observed_at = None
         self._offline_offer = None
+        self._initial_offer = None
+        self._physical_seen = self.store.has_physical_reference()
         if self.mode == 'physical':
+            if self._physical_seen:
+                # Preserve evidence from earlier versions even if a backup is restored later.
+                self.store.mark_physical_seen()
             stamp = self.store.offline_stop(self._memory_source())
             if stamp:
                 # Restarting the server never restores a live Modbus state or a user's consent.
@@ -88,13 +93,24 @@ class Worker:
 
     def offline_update_offer(self):
         with self.lock:
-            if (not self._offline_offer or self.mode != 'physical' or not self.offline_reported
+            if (self.mode != 'physical' or not self.offline_reported
                     or not self.thread.is_alive() or self.stop_event.is_set() or self.state['online']
                     or self.state.get('state', 0) != 0 or self.active is not None
                     or self.completed_firing is not None or self._schedules
                     or time.monotonic() < self.update_until or not self.store.update_clear()):
+                self._initial_offer = None
                 return None
-            return self._offline_offer.copy()
+            if self._offline_offer:
+                return self._offline_offer.copy()
+            port = getattr(self.adapter, 'port', None)
+            if (self._physical_seen or self.store.has_physical_reference()
+                    or getattr(self.adapter, 'connection_issue', None) != 'usb_missing'
+                    or not port or not Path(port).is_absolute() or Path(port).exists()):
+                self._initial_offer = None
+                return None
+            if not self._initial_offer:
+                self._initial_offer = {'id': uuid.uuid4().hex, 'kind': 'unconnected'}
+            return self._initial_offer.copy()
 
     def check_update(self, offline_id=None):
         if offline_id is not None:
@@ -106,6 +122,7 @@ class Worker:
 
     def _invalidate_stop(self):
         self._stop_observed_at = None
+        self._initial_offer = None
         if self._offline_offer is not None:
             self.store.remember_offline_stop(self._memory_source(), None)
             self._offline_offer = None
@@ -486,6 +503,9 @@ class Worker:
         # A partial response cannot establish that the previous stop still applies.
         with self.lock:
             self._invalidate_stop()
+            if self.mode == 'physical' and not self._physical_seen:
+                self.store.mark_physical_seen()
+                self._physical_seen = True
         memory = self.adapter.read(0xA0)[0]
         cyc = self.adapter.read(0xA1)[0]
         dp = self.adapter.read(0xA3)[0]
@@ -1111,7 +1131,13 @@ class Worker:
                 # Only a still-unanswered poll can retain the original offline offer.
             self.check_update(offline_id)
             if offline_id is not None:
-                self.store.event('update_offline', 'app', 'Actualización sin Modbus. El usuario confirmó que el horno estaba apagado.')
+                offer = self.offline_update_offer()
+                if not offer or offer['id'] != offline_id:
+                    raise ValueError('Ha cambiado el estado del horno. Vuelve a buscar la actualización.')
+                message = ('Actualización de instalación sin programador. El usuario confirmó que el CJD no está conectado.'
+                           if offer.get('kind') == 'unconnected' else
+                           'Actualización sin Modbus. El usuario confirmó que el horno estaba apagado.')
+                self.store.event('update_offline', 'app', message)
             with self.lock:
                 self.update_until = time.monotonic() + 120
             try:

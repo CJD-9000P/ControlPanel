@@ -89,6 +89,8 @@ class Store:
           source TEXT PRIMARY KEY, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS offline_update_stop (
           source TEXT PRIMARY KEY, observed_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS local_programmer_seen (
+          id INTEGER PRIMARY KEY CHECK(id=1));
         CREATE TABLE IF NOT EXISTS start_results (
           id TEXT PRIMARY KEY, start_at TEXT NOT NULL, memory INTEGER NOT NULL,
           result TEXT NOT NULL, firing_id TEXT);
@@ -174,6 +176,20 @@ class Store:
         with self.lock:
             return not self.db.execute('''SELECT EXISTS(SELECT 1 FROM firings WHERE ended_at IS NULL)
                 OR EXISTS(SELECT 1 FROM scheduled_starts)''').fetchone()[0]
+
+    def has_physical_reference(self):
+        with self.lock:
+            return bool(self.db.execute("""SELECT
+                EXISTS(SELECT 1 FROM local_programmer_seen)
+                OR EXISTS(SELECT 1 FROM memory_observations WHERE source LIKE '["physical",%')
+                OR EXISTS(SELECT 1 FROM configuration_observations WHERE source LIKE '["physical",%')
+                OR EXISTS(SELECT 1 FROM firings WHERE mode='physical')
+                OR EXISTS(SELECT 1 FROM offline_update_stop)
+                """).fetchone()[0])
+
+    def mark_physical_seen(self):
+        with self.lock, self.db:
+            self.db.execute('INSERT OR IGNORE INTO local_programmer_seen VALUES (1)')
 
     def offline_stop(self, source):
         with self.lock:

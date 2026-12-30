@@ -77,7 +77,9 @@ Con el servicio de usuario instalado, **Actualizar programa** aparece en la barr
 
 Con el **horno apagado**, abre **Ajustes → Actualizaciones** y busca una versión nueva. Desde la 0.7.130, **Actualizar sin Modbus** aparece si el panel registró **Parado** antes de perder la comunicación y no hay cocciones abiertas, programadas ni pendientes de aceptar con **OK**. Comprueba el nombre del horno y la hora de la última lectura. Confirma solo si sabes que está apagado. **Nunca actualices durante una cocción, aunque esté en pausa.** Si vuelve la comunicación, se invalida la confirmación.
 
-La primera instalación de esta función en un panel anterior requiere actualizar con Modbus disponible y el horno parado o usar el instalador de terminal. El servidor necesita haber registrado una parada para ofrecer esta opción en futuras desconexiones.
+Desde la 0.7.134, **Actualizar sin programador** se ofrece en una instalación sin lecturas del equipo físico si falta el puerto USB configurado y no hay cocciones abiertas o programadas. Confirma la ausencia del programador en la tarjeta de ese panel. Si vuelve a aparecer el puerto antes de instalar, el servidor vuelve a comprobar el estado. Android necesita la 0.4.35 para mostrar la opción.
+
+Para instalar por primera vez una versión que admita ese caso, usa el instalador de terminal. Si ese panel ya trabajó con un programador, el flujo de desconexión sigue requiriendo haber confirmado **Parado**.
 
 Al confirmar, el servicio descarga el código publicado, repite las comprobaciones y guarda una copia de SQLite en el directorio de datos. Después reinicia el panel y comprueba la versión instalada. Si la versión requiere cambiar dependencias o el panel se ejecuta manualmente, usa el instalador de terminal. Los errores de aplicación se registran en `journalctl --user -u cjd-panel-update.service`.
 

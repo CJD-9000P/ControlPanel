@@ -1,5 +1,9 @@
 # Cambios del producto
 
+## 0.7.134
+
+- **Actualizar sin programador** permite actualizar una instalación cuyo CJD físico aún no se ha conectado y cuyo puerto USB está ausente. Requiere confirmación individual y vuelve a comprobar el estado antes de instalar. Android 0.4.35 incorpora la misma opción.
+
 ## 0.7.133
 
 - La cabecera destaca el nombre del horno, coloca el engranaje a su derecha y agrupa las tres pestañas principales en un bloque con la pestaña activa resaltada.

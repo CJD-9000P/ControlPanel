@@ -1,3 +1,4 @@
+from contextlib import closing
 from http.client import IncompleteRead
 from io import BytesIO
 from pathlib import Path
@@ -225,6 +226,76 @@ class OfflineUpdateTests(unittest.TestCase):
                 self.worker.submit('run', {'memory':1}).result(3)
         self.assertIn((0xC4, [1]), self.device.writes)
         self.assertIsNone(self.worker.offline_update_offer())
+
+
+class InitialUpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.db = self.enterContext(closing(Store(self.root/'cjd.sqlite3')))
+        self.device = MemoryProgrammer()
+        self.device.port = str(self.root/'missing-usb')
+        self.device.connection_issue = 'usb_missing'
+        self.device.connected = False
+        self.enterContext(patch('cjd_panel.updater.published_version', return_value='1.0.0'))
+
+    def start_worker(self):
+        worker = Worker(self.device, self.db, interval=5)
+        worker.start()
+        self.addCleanup(worker.close)
+        return worker
+
+    def read_offline(self, worker):
+        with self.assertRaises(CommunicationError):
+            worker.submit('read').result(3)
+
+    def test_initial_offer_requires_explicit_confirmation(self):
+        worker = self.start_worker()
+        self.read_offline(worker)
+        updater = ProgramUpdater(self.root, self.root, 8080, worker)
+        offer = updater.check_now()['unconnected_update']
+        self.assertEqual(offer.get('kind'), 'unconnected')
+        self.assertNotIn('stopped_at', offer)
+        self.assertNotIn('offline_update', updater.check_now())
+        launch = Mock()
+        with self.assertRaises(ValueError):
+            worker.submit('prepare_update', {'launch': launch}).result(3)
+        worker.submit('prepare_update', {'launch': launch, 'offline_id': offer['id']}).result(3)
+        launch.assert_called_once()
+        self.assertFalse(self.device.writes)
+
+    def test_connection_or_programming_invalidates_initial_offer(self):
+        worker = self.start_worker()
+        self.read_offline(worker)
+        first = worker.offline_update_offer()
+        Path(self.device.port).touch()
+        with self.assertRaises(ValueError):
+            worker.check_update(first['id'])
+        Path(self.device.port).unlink()
+        second = worker.offline_update_offer()
+        self.assertNotEqual(first['id'], second['id'])
+        launch = Mock()
+        self.device.connected = True
+        with self.assertRaises(ValueError):
+            worker.submit('prepare_update', {'launch': launch, 'offline_id': second['id']}).result(3)
+        launch.assert_not_called()
+        self.assertTrue(self.db.has_physical_reference())
+        worker.close()
+        self.device.connected = False
+        self.device.port = str(self.root/'another-usb')
+        restarted = self.start_worker()
+        self.read_offline(restarted)
+        self.assertIsNone(restarted.offline_update_offer())
+
+    def test_no_initial_offer_without_usb_diagnosis_or_with_open_firing(self):
+        self.device.connection_issue = 'no_response'
+        worker = self.start_worker()
+        self.read_offline(worker)
+        self.assertIsNone(worker.offline_update_offer())
+        self.device.connection_issue = 'usb_missing'
+        self.read_offline(worker)
+        self.assertIsNotNone(worker.offline_update_offer())
+        with patch.object(self.db, 'update_clear', return_value=False):
+            self.assertIsNone(worker.offline_update_offer())
 
 
 class ApplyUpdateTests(unittest.TestCase):

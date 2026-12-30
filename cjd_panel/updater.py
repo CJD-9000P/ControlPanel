@@ -167,7 +167,8 @@ class ProgramUpdater:
         with self.lock:
             result = {'version': version, 'update_idle': state['update_idle'] and not self.running}
             if offer := self._offline_offer(state):
-                result['offline_update'] = offer
+                key = 'unconnected_update' if offer.get('kind') == 'unconnected' else 'offline_update'
+                result[key] = offer
             return result
 
     def snapshot(self, state):
@@ -181,8 +182,12 @@ class ProgramUpdater:
                 error = json.loads((self.data_dir / 'update-error.json').read_text())
             except (OSError, ValueError):
                 error = self.error
-            return {'version': available, 'running': self.running or state['update_pending'], 'error': error,
-                    'offline_update': offline}
+            initial = offline if offline and offline.get('kind') == 'unconnected' else None
+            result = {'version': available, 'running': self.running or state['update_pending'], 'error': error,
+                      'offline_update': None if initial else offline}
+            if initial:
+                result['unconnected_update'] = initial
+            return result
 
     def start(self, version, *, offline_id=None):
         with self.lock:
