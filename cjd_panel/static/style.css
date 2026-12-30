@@ -756,6 +756,10 @@ footer > a {
 .update-card {margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}
 .update-card p {margin:3px 0;font-size:14px}
 .update-card button {margin-top:5px}
+.release-available {color:#58d994}
+.release-note {color:var(--muted)}
+.button.release-action {color:#78e3a9;background:#153629;border:1px solid #286347}
+.button.release-action:hover:not(:disabled) {background:#214935}
 .alert-settings {display:grid;gap:8px;margin:12px 0}
 .alert-settings label {display:flex;align-items:center;gap:9px;font-size:14px}
 .alert-settings input[type=number] {margin-left:auto;width:min(45%,140px);padding:6px 8px;min-height:34px}

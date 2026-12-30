@@ -93,7 +93,7 @@
   } finally { drawerBusy = false; }
  }
  function updateCards() {
-  const items = ovenPeers(state.oven).map(item => ({name:item.name, origin:ovenSwitchOrigin(item.url)}))
+  const items = ovenPeers(state.oven).map(item => ({name:item.name, url:item.url, origin:ovenSwitchOrigin(item.url)}))
    .filter(item => item.origin);
   const key = JSON.stringify(items);
   if (key === updateListKey) return;
@@ -106,6 +106,7 @@
    card.innerHTML = '<strong></strong><p class="helper"></p><p class="helper" role="status"></p><button class="button secondary" type="button" hidden>Actualizar</button>';
    const [title, installed, status, button] = card.children;
    title.textContent = item.name;
+   showUpdateVersion(installed);
    Object.assign(item,{installed,status,button,offer:null});
    updateItems.set(item.origin,item);
    $('update-peers').append(card);
@@ -130,14 +131,18 @@
   const offline = manualUpdateOffer(update) || manualUpdateOffer(check);
   const available = update.version || check?.version;
   const ready = !!(available && data.update_idle && !update.running);
-  item.installed.textContent = data.version ? 'Instalada · ' + data.version : '';
-  item.status.textContent = update.error || (!data.can_update ? 'El panel no admite actualizar desde aquí.' :
-   update.running ? 'Actualización en curso…' : available ? 'Disponible · ' + available +
-   (offline ? (offline.kind === 'unconnected' ? ' · Instalación sin programador' : ' · Sin Modbus') :
-    ready ? '' : ' · Esperando a que el horno esté libre') :
-   check ? 'Al día' : 'Pulsa Buscar actualizaciones para comprobar GitHub.');
+  showUpdateVersion(item.installed,data.version);
+  const message = update.error || (!data.can_update ? 'El panel no admite actualizar desde aquí.' :
+   update.running ? 'Actualización en curso…' : null);
+  if (message) item.status.textContent = message;
+  else if (available || check) showAvailableUpdate(item.status,available,
+   !available || ready ? '' : offline ? (offline.kind === 'unconnected'
+    ? 'Instalación sin programador.' : 'Sin Modbus. Último estado confirmado: PARADO.')
+    : 'Espera a que el horno esté comunicado, parado y sin programación.');
+  else item.status.textContent = 'Pulsa Buscar actualizaciones para comprobar GitHub.';
   item.offer = (ready || (offline && available && !update.running)) ? {ready,version:available,offline} : null;
   item.button.hidden = !item.offer;
+  item.button.className = 'button release-action';
   item.button.textContent = offline && !ready ? manualUpdateLabel(offline) : 'Actualizar';
   item.button.onclick = safe(() => install([item],false));
  }
@@ -145,7 +150,16 @@
   item.offer = null;
   item.status.textContent = error.status === 401 ? 'Este panel requiere contraseña.' :
    error.status ? error.message : 'Sin respuesta compatible. Abre este panel para conectarte o actualizarlo.';
-  item.button.hidden = error.status !== 401;
+  item.button.hidden = false;
+  item.button.className = 'button secondary';
+  if (error.status !== 401) {
+   item.button.textContent = 'Abrir panel';
+   item.button.onclick = safe(async () => {
+    if (batchBusy || checking || !ovenPeers(state.oven).some(entry => entry.url === item.url)) return;
+    await openOvenPanel(item.url);
+   });
+   return;
+  }
   item.button.textContent = 'Introducir contraseña';
   item.button.onclick = safe(async () => {
    $('peer-auth-name').textContent = item.name;
@@ -166,6 +180,7 @@
   item.status.textContent = 'Consultando…';
   try {
    let data = await peerAPI(item.origin,'oven-summary');
+   showUpdateVersion(item.installed,data.version);
    const release = check && data.can_update ? await peerAPI(item.origin,'update/check',{}) : null;
    if (release) data = await peerAPI(item.origin,'oven-summary');
    peerOffer(item,data,release);
@@ -221,7 +236,7 @@
     try {
      const next = await peerAPI(item.origin,'oven-summary');
      if (next.version === offer.version) {
-      item.installed.textContent = 'Instalada · ' + next.version;
+      showUpdateVersion(item.installed,next.version);
       item.status.textContent = 'Actualización confirmada.';
       return;
      }

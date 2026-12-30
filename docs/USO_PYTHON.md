@@ -109,7 +109,7 @@ Si cambias de horno con una curva, observaciones o parámetros del CJD sin guard
 
 En **Ajustes → Actualizaciones**, cada panel enlazado tiene su propia tarjeta. Pulsa **Actualizar** en una tarjeta o **Actualizar paneles disponibles** para aprobar una tanda. La tanda revisa cada panel otra vez antes de instalar. Si la página se cierra, los turnos pendientes se interrumpen. Cuando participa el panel abierto, se actualiza al final. Las actualizaciones sin Modbus se confirman individualmente.
 
-Para consultar un panel enlazado desde este menú, ambos necesitan una versión compatible y sus direcciones deben figurar en las listas de hornos de cada uno. Si se pide contraseña, se usa solo para esa dirección durante la sesión. Si cambias el catálogo y falta acceso a una dirección nueva, vuelve a cargar la página una vez guardados los cambios.
+Para consultar un panel enlazado desde este menú, ambos necesitan una versión compatible y sus direcciones deben figurar en las listas de hornos de cada uno. Si el centro no puede consultar un horno, pulsa **Abrir panel** en su tarjeta. Si se pide contraseña, se usa solo para esa dirección durante la sesión. Si cambias el catálogo y falta acceso a una dirección nueva, vuelve a cargar la página una vez guardados los cambios.
 
 Cada horno tiene su propia instalación, base SQLite y URL. En ubicaciones distintas, configura una instalación en cada equipo y usa desde Android una URL que sea accesible en cada red.
 
@@ -197,7 +197,7 @@ El CSV incluye los 27 parámetros editables de la última lectura o referencia r
 
 1. **Crear copia de la lectura** guarda en SQLite los registros leídos al abrir la pantalla, con su fecha. Si has editado algún campo, la copia sigue conservando los valores originales. Pulsa **Ver lectura guardada** para consultarla.
 2. Ajusta AL4, las cuatro cifras de run y los campos de los grupos desplegables. Los campos aceptan enteros del registro. La ayuda explica la escala del instrumento. Un valor dentro del rango puede ser inadecuado para tu sensor, relé o instalación. Comprueba los parámetros en el manual de tu revisión.
-3. **Guardar perfil** conserva AL4, run y los demás campos modificados. **Cargar perfil** y **Preparar restauración** rellenan el editor. **Deshacer edición** recupera la lectura original. dP queda en consulta porque se necesita escala entera. Addr y bAud están vinculados a la conexión y dF3 figura como reservado.
+3. **Guardar** conserva AL4, run y los demás campos modificados. **Cargar perfil** y **Preparar restauración** rellenan el editor. **Deshacer edición** recupera la lectura original. dP queda en consulta porque se necesita escala entera. Addr y bAud están vinculados a la conexión y dF3 figura como reservado.
 4. Pulsa **Revisar y enviar**. Revisa el horno, los valores y el comportamiento al volver la corriente. Envía Sn, CtrL, oPt, CF y Loc individualmente. Si una copia incluye varios de ellos, consulta sus valores y aplícalos uno por uno. Para iniciar una curva física el panel requiere CtrL 2, calefacción y minutos.
 5. Tras la autorización, el servidor valida rangos, códigos, límites y lectura vigente antes de escribir. Exige comunicación, horno parado, sin programación ni fin pendiente de confirmar. Con Loc bloqueado solo se admite cambiar el propio Loc. Se hace una copia previa y se verifica cada escritura.
 

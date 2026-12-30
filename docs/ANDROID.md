@@ -31,7 +31,7 @@ El teléfono tiene que seguir teniendo acceso al panel para recibir sus cambios.
 **⋮ → Ayuda** resume los requisitos y la conexión. En **⋮ → Acerca de** puedes consultar la versión. En **⋮ → Actualizaciones** se revisan Android y los paneles de todos los perfiles.
 
 - **Android** descarga el APK de GitHub, comprueba su integridad y firma y abre la confirmación de instalación. Puede pedir permiso la primera vez. Si Play Protect bloquea la instalación, detente y comprueba el origen del APK.
-- Para un solo panel pulsa **Actualizar** en su tarjeta. Con **Actualizar paneles disponibles** puedes revisar la lista y actualizar por turnos. Deja abierto el centro hasta que acabe. Cada panel debe estar comunicado, parado y sin programación pendiente. Si cambia su estado o versión, la app lo omite. Si el servidor comunica un fallo, verás su mensaje. Cuando el reinicio quede sin confirmar, pulsa **Volver a buscar** antes de reintentarlo.
+- Para un solo panel pulsa **Actualizar** en su tarjeta. Con **Actualizar paneles disponibles** puedes revisar la lista y actualizar por turnos. Deja abierto el centro hasta que acabe. Cada panel debe estar comunicado, parado y sin programación pendiente. Si cambia su estado o versión, la app lo omite. Si el servidor comunica un fallo, verás su mensaje. Cuando el reinicio quede sin confirmar, pulsa **Buscar actualizaciones** antes de reintentarlo.
 - Con Android 0.4.33 y el panel 0.7.130 o posteriores, **Actualizar sin Modbus** permite actualizar un horno apagado desde su tarjeta individual. El servidor debe seguir accesible y haber registrado **Parado** antes de la desconexión. Comprueba el nombre del horno y la hora de la última lectura. Confirma solo si sabes que está apagado. Nunca actualices durante una cocción, aunque esté en pausa. Los paneles sin Modbus quedan fuera de la actualización en grupo.
 
 Si pierdes la conexión con el panel abierto, el icono de red se pone rojo. Verás los últimos datos recibidos y podrás seguir escribiendo en el formulario. Espera a recuperar la conexión para guardar o enviar órdenes. La app recupera las lecturas sin recargar la página. El borrador solo se conserva mientras permanezca abierta esa vista. Las alertas de temperatura abren **Control del horno** y las de final abren la cocción si el servidor dispone de su detalle.
@@ -45,9 +45,9 @@ Pulsa el logotipo CJD o el nombre verde del horno para abrir **Mis hornos**. Tam
 
 En **⋮ → Ajustes** comprueba el nombre del horno. Para configurar otro, selecciónalo primero en **Mis hornos**.
 
-- **Perfil y conexión** permite editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar perfil** para aplicar los cambios. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
+- **Perfil y conexión** permite editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar** para aplicar los cambios. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
 - **Límites de aviso** permite definir la temperatura máxima y la diferencia entre PV y SV en rampas de subida. Guarda los límites por separado.
-- **Notificaciones** permite elegir qué avisos recibir de ese horno. Pulsa **Guardar notificaciones**. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
+- **Notificaciones** permite elegir qué avisos recibir de ese horno. Pulsa **Guardar**. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
 - **Programador CJD-9000P** abre los parámetros, perfiles y copias del programador del horno seleccionado. Abrir **Ajustes** por sí solo no solicita una lectura al CJD.
 
 Las tres primeras secciones empiezan cerradas. Puedes consultar los ajustes del móvil aunque el servidor esté desconectado. Si el servidor responde y el programador está apagado, el panel puede mostrar la última lectura guardada con su aviso de lectura sin confirmar.

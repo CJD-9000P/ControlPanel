@@ -1,5 +1,11 @@
 # Cambios del producto
 
+## 0.7.135
+
+- **Actualizaciones** unifica el texto de versión y el estado de todos los paneles. Destaca en verde las versiones disponibles y añade **Abrir panel** si falla la consulta directa de un horno enlazado.
+- Los avisos de temperatura y los avisos generales suenan durante más tiempo. El botón de alertas y el de perfiles del CJD se llaman **Guardar**.
+- Android 0.4.36 ajusta el espacio superior de Actualizaciones, cambia el botón **Buscar actualizaciones** a un tono oscuro y unifica el fondo de Historial local. Los botones de perfil y notificaciones se llaman **Guardar**.
+
 ## 0.7.134
 
 - **Actualizar sin programador** permite actualizar una instalación cuyo CJD físico aún no se ha conectado y cuyo puerto USB está ausente. Requiere confirmación individual y vuelve a comprobar el estado antes de instalar. Android 0.4.35 incorpora la misma opción.

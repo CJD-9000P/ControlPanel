@@ -412,7 +412,9 @@ $('oven-list').onclick=safe(async event=>{
  const button=event.target.closest('button[data-oven]');
  if(!button)return;
  ovenDrawer.close();
- const target=button.dataset.oven;
+ await openOvenPanel(button.dataset.oven);
+});
+async function openOvenPanel(target){
  if(!target)return;
  if(busy||editorBusy()||requestedUpdate){
   toast('Espera a que termine la operación en el horno actual.');
@@ -430,7 +432,7 @@ $('oven-list').onclick=safe(async event=>{
  const path=location.pathname.startsWith('/movil')?'/movil':'/';
  const tab=['curves','history','control'].includes(page)?page:'control';
  location.assign(destination+path+'#'+tab);
-});
+}
 const ovenSettingsDialog=$('oven-settings-dialog');
 const ovenAddDialog=$('oven-add-dialog');
 function newOvenId(){
@@ -1213,21 +1215,32 @@ function manualUpdateMessage(offer){
   +'Confirma que el horno está apagado. El panel se reiniciará.';
 }
 function manualUpdateLabel(offer){return offer?.kind==='unconnected'?'Actualizar sin programador':'Actualizar sin Modbus';}
+function showUpdateVersion(element,version){
+ element.textContent='Instalada · '+(version||'—');
+}
+function showAvailableUpdate(element,version,detail=''){
+ const label=version?'Disponible · '+version:'Al día';
+ element.innerHTML=`<strong class="release-available">${escapeHTML(label)}</strong>`+
+  (detail?`<span class="release-note"> · ${escapeHTML(detail)}</span>`:'');
+}
 function renderSettingsUpdate(){
  const update=state.update||{},available=update.version||checkedPanelVersion;
  const installing=!!(requestedUpdate||update.running);
  const disabled=!!(busy||state.server_unavailable||installing||checkingPanelVersion);
- $('settings-version').textContent='Panel instalado · '+(state.version||'—');
+ showUpdateVersion($('settings-version'),state.version);
  $('settings-check').disabled=disabled;
  const offline=manualUpdateOffer(update);
  $('settings-install').hidden=!update.version||(!state.update_idle&&!offline)||installing;
- $('settings-install').textContent=offline?manualUpdateLabel(offline):'Actualizar panel';
+ $('settings-install').textContent=offline?manualUpdateLabel(offline):'Actualizar';
  $('settings-install').disabled=disabled;
- $('settings-update-result').textContent=state.server_unavailable?'Sin conexión con el servidor.':
-  installing?'Actualizando el panel…':checkingPanelVersion?'Consultando GitHub…':
-  settingsCheckError|| (available?'Disponible · '+available+(offline?(offline.kind==='unconnected'?' · Instalación sin programador.':' · Sin Modbus. Último estado confirmado: PARADO.'):
-  state.update_idle?'':' · Espera a que el horno esté comunicado, parado y sin programación.'):
-  checkedPanelVersion===null?'El panel está actualizado.':'');
+ const status=$('settings-update-result');
+ const message=state.server_unavailable?'Sin conexión con el servidor.':
+  installing?'Actualizando el panel…':checkingPanelVersion?'Consultando GitHub…':settingsCheckError||update.error;
+ if(message)status.textContent=message;
+ else if(available||checkedPanelVersion===null)showAvailableUpdate(status,available,
+  !available||state.update_idle?'':offline?(offline.kind==='unconnected'?'Instalación sin programador.':'Sin Modbus. Último estado confirmado: PARADO.'):
+  'Espera a que el horno esté comunicado, parado y sin programación.');
+ else status.textContent='';
 }
 $('configuration-link').hidden=!!window.cjdAndroidSettings;
 $('configuration-link').onclick=safe(async()=>{
@@ -1623,7 +1636,7 @@ function renderConfiguration(result){
  <p class="helper">La copia conserva la última lectura completa. El perfil incluye AL4, run y los demás ajustes modificados. Cargar un perfil o una copia prepara los cambios para revisarlos.</p>
  <button id="configuration-backup" class="button secondary">Crear copia de la lectura</button>
  <label>Nombre del perfil<input id="preset-name" maxlength="60" placeholder="Ej. Esmaltes"></label>
- <button id="configuration-save" class="button secondary">Guardar perfil</button>
+ <button id="configuration-save" class="button secondary">Guardar</button>
  <div id="configuration-presets"></div></article>`;
  const origin=result.confirmed?'Lectura':result.reconstructed?'Referencia reconstruida a partir de la copia':'Última lectura guardada';
  $('configuration-status').textContent=`${origin} · ${date(result.timestamp)}`+
