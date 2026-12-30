@@ -240,7 +240,8 @@ public final class PanelActivity extends Activity {
     private void chooseOven() {
         if (isFinishing() || isDestroyed() || fullscreenView != null || ovenDrawer != null) return;
         if (!settings.configured()) { editSettings(); return; }
-        ovenDrawer = new OvenDrawer(this, settings, profile -> switchOven(profile, null));
+        ovenDrawer = new OvenDrawer(this, settings, profile -> switchOven(profile, null),
+                () -> editSettings(PanelSettings.newProfile(this)));
         ovenDrawer.setOnDismissListener(dialog -> { if (ovenDrawer == dialog) ovenDrawer = null; });
         ovenDrawer.show();
     }
@@ -358,7 +359,7 @@ public final class PanelActivity extends Activity {
                 + "Un posible corte eléctrico combina pérdida de alimentación del servidor y de Modbus. "
                 + "Si el móvil no llega al servidor no puede comprobar la causa.");
         helpCard(body, "Hornos y avisos",
-                "Pulsa el logotipo o el nombre del horno, o desliza desde el borde izquierdo para ver Mis hornos. Allí puedes consultar las lecturas y cambiar de horno. En ⋮ → Ajustes se configura el horno seleccionado. Abre Perfil y conexión para añadir o quitar hornos. "
+                "Pulsa el logotipo o el nombre del horno, o desliza desde el borde izquierdo para ver Mis hornos. Allí puedes consultar las lecturas, cambiar de horno o pulsar Añadir horno. En ⋮ → Ajustes → Perfil y conexión puedes editar o quitar el horno seleccionado. "
                 + "Cada perfil guarda su propia dirección, contraseña y avisos. "
                 + "Permite las notificaciones en Android para recibir los avisos de una cocción activa.");
         helpCard(body, "Pestañas y actualizaciones",
@@ -1190,13 +1191,6 @@ public final class PanelActivity extends Activity {
                 return pendingAlerts.getAsBoolean();
             };
             java.util.List<PanelSettings> profiles = PanelSettings.profiles(this);
-            if (profiles.size() < PanelSettings.MAX_PROFILES) {
-                PanelUi.action(form, "Añadir horno").setOnClickListener(v -> {
-                    if (pendingChanges.getAsBoolean()) return;
-                    dialog.dismiss();
-                    editSettings(PanelSettings.newProfile(this));
-                });
-            }
             if (profiles.size() > 1) {
                 TextView remove = PanelUi.action(form, "Quitar este horno");
                 remove.setTextColor(PanelUi.RED);

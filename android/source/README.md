@@ -19,7 +19,7 @@ En **⋮ → Historial local** se guardan por perfil hasta 150 entradas y 2880 p
 
 ### Mis hornos
 
-Pulsa el logotipo CJD o el nombre verde del horno. También puedes deslizar hacia la derecha desde el borde izquierdo o desde el centro de **Mis curvas**. Toca una tarjeta para cambiar de horno. Para cerrar el menú sin cambiar, desliza hacia la izquierda, pulsa Atrás o toca fuera del menú.
+Pulsa el logotipo CJD o el nombre verde del horno. También puedes deslizar hacia la derecha desde el borde izquierdo o desde el centro de **Mis curvas**. Toca una tarjeta para cambiar de horno. Al pie del menú, **＋ Añadir horno** crea un perfil y lo selecciona al guardar. Para cerrar el menú sin cambiar, desliza hacia la izquierda, pulsa Atrás o toca fuera del menú.
 
 La marca verde identifica el horno seleccionado. Cada tarjeta indica la conexión al servidor, Modbus (o el símbolo azul del simulador), el estado, la temperatura real (PV) y la consigna (SV). Las tarjetas reutilizan las lecturas de la vigilancia. Si falta la confirmación o pasan más de 15 segundos sin datos, las temperaturas se muestran con guiones.
 
@@ -27,7 +27,7 @@ La marca verde identifica el horno seleccionado. Cada tarjeta indica la conexió
 
 En **⋮ → Ajustes** comprueba el nombre del horno. Para configurar otro, selecciónalo primero en **Mis hornos**.
 
-- **Perfil y conexión** permite editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar perfil** para aplicar los cambios. **Añadir horno** crea un perfil y lo selecciona al guardar. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
+- **Perfil y conexión** permite editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar perfil** para aplicar los cambios. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
 - **Límites de aviso** permite definir la temperatura máxima y la diferencia entre PV y SV en rampas de subida. Guarda los límites por separado.
 - **Notificaciones** permite elegir qué avisos recibir de ese horno. Pulsa **Guardar notificaciones**. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
 - **Programador CJD-9000P** abre los parámetros, perfiles y copias del programador del horno seleccionado. Abrir **Ajustes** por sí solo no solicita una lectura al CJD.

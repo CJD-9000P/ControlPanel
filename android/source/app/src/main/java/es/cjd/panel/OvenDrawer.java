@@ -30,7 +30,7 @@ final class OvenDrawer extends Dialog {
     private float startX, startY;
     private boolean tracking;
 
-    OvenDrawer(Activity activity, PanelSettings selected, Consumer<PanelSettings> choose) {
+    OvenDrawer(Activity activity, PanelSettings selected, Consumer<PanelSettings> choose, Runnable addOven) {
         super(activity, android.R.style.Theme_Material_Dialog_NoActionBar);
         Window window = getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -72,6 +72,14 @@ final class OvenDrawer extends Dialog {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH,WRAP);
             params.bottomMargin=dp(10);
             list.addView(row.card,params);
+        }
+        if (profiles.size() < PanelSettings.MAX_PROFILES) {
+            TextView add = text("＋  Añadir horno", 15, GREEN, true);
+            add.setGravity(Gravity.CENTER_VERTICAL);
+            add.setMinHeight(dp(46));
+            add.setFocusable(true);
+            add.setOnClickListener(v -> { dismiss(); addOven.run(); });
+            sheet.addView(add);
         }
         setContentView(root);
         window.setLayout(MATCH,MATCH);
