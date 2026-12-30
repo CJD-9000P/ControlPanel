@@ -1070,8 +1070,9 @@ class PanelTest(unittest.TestCase):
             def snapshot(self, state):
                 return {"version": "0.7.99"}
 
-            def start(self, version):
+            def start(self, version, *, offline_id=None):
                 self.started = version
+                self.offline_id = offline_id
 
             def check_now(self):
                 return {"version": "0.7.99", "update_idle": True}
@@ -1083,6 +1084,11 @@ class PanelTest(unittest.TestCase):
                               {**request, 'HTTP_ORIGIN': 'http://100.81.107.89:8081'})
         self.assertEqual(result['status'], 200)
         self.assertEqual(self.request('update/check', 'POST', {}, request)['json']['version'], '0.7.99')
+        for invalid in (True, '', None, 'invalido'):
+            self.assertEqual(self.request('update', 'POST', {'version': '0.7.99', 'confirm_offline': invalid}, request)['status'], 400)
+        confirmed = {'version': '0.7.99', 'confirm_offline':'a'*32}
+        self.assertEqual(self.request('update', 'POST', confirmed, request)['status'], 200)
+        self.assertEqual(self.app.updater.offline_id, confirmed['confirm_offline'])
         for headers in [
             {**request, 'HTTP_HOST': 'panel.example.com'},
             {**request, 'REMOTE_ADDR': '8.8.8.8'},
@@ -1090,6 +1096,7 @@ class PanelTest(unittest.TestCase):
             {**request, 'HTTP_X_CJD_REQUEST': ''},
         ]:
             self.assertEqual(self.request('update', 'POST', {'version': '0.7.99'}, headers)['status'], 403)
+            self.assertEqual(self.request('update', 'POST', confirmed, headers)['status'], 403)
             self.assertEqual(self.request('update/check', 'POST', {}, headers)['status'], 403)
 
     def test_firing_metadata_and_deletion(self):

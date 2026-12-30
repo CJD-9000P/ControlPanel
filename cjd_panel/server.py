@@ -477,7 +477,13 @@ class Application:
                     return self.error(503, 'El panel no pudo consultar la versión publicada en GitHub.')
             if not isinstance(data, dict):
                 raise ValueError('Se esperaba una versión publicada.')
-            self.updater.start(data.get('version'))
+            if 'confirm_offline' in data:
+                offline_id = data['confirm_offline']
+                if not isinstance(offline_id, str) or not re.fullmatch('[0-9a-f]{32}', offline_id):
+                    raise ValueError('Confirma que el horno está apagado antes de actualizar.')
+                self.updater.start(data.get('version'), offline_id=offline_id)
+            else:
+                self.updater.start(data.get('version'))
             return self.json({'message': 'Preparando la actualización del programa.'})
         if path == "/api/events" and method == "GET":
             query = parse_qs(env.get("QUERY_STRING", ""), keep_blank_values=True)

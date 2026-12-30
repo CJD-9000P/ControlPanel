@@ -75,7 +75,11 @@ Descarga el código de su propia rama `version/VERSION`, comprueba la versión s
 
 Con el servicio de usuario instalado, **Actualizar programa** aparece en la barra superior cuando el panel detecta una versión nueva y confirma que el programador está parado, comunicado y sin una cocción programada. La consulta de versiones necesita Internet en el PC del panel. Durante las pruebas, el servicio admite la actualización desde la red privada o Tailscale aunque el panel esté configurado sin contraseña. Abre la dirección raíz del panel. Si hay una contraseña configurada, sigue siendo necesaria.
 
-Al confirmar, el servicio descarga el código publicado, vuelve a comprobar el estado del programador y guarda una copia de SQLite en el directorio de datos. Después reinicia el panel y comprueba la versión instalada. Si la versión requiere cambiar dependencias o el panel se ejecuta manualmente, usa el instalador de terminal. Los errores de aplicación se registran en `journalctl --user -u cjd-panel-update.service`.
+Con el **horno apagado**, abre **Ajustes → Actualizaciones** y busca una versión nueva. Desde la 0.7.130, **Actualizar sin Modbus** aparece si el panel registró **Parado** antes de perder la comunicación y no hay cocciones abiertas, programadas ni pendientes de aceptar con **OK**. Comprueba el nombre del horno y la hora de la última lectura. Confirma solo si sabes que está apagado. **Nunca actualices durante una cocción, aunque esté en pausa.** Si vuelve la comunicación, se invalida la confirmación.
+
+La primera instalación de esta función en un panel anterior requiere actualizar con Modbus disponible y el horno parado o usar el instalador de terminal. El servidor necesita haber registrado una parada para ofrecer esta opción en futuras desconexiones.
+
+Al confirmar, el servicio descarga el código publicado, repite las comprobaciones y guarda una copia de SQLite en el directorio de datos. Después reinicia el panel y comprueba la versión instalada. Si la versión requiere cambiar dependencias o el panel se ejecuta manualmente, usa el instalador de terminal. Los errores de aplicación se registran en `journalctl --user -u cjd-panel-update.service`.
 
 ## Comprobar el acceso y resolver fallos
 

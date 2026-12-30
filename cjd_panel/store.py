@@ -87,6 +87,8 @@ class Store:
         self.db.executescript('''
         CREATE TABLE IF NOT EXISTS scheduled_starts (
           source TEXT PRIMARY KEY, payload TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS offline_update_stop (
+          source TEXT PRIMARY KEY, observed_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS start_results (
           id TEXT PRIMARY KEY, start_at TEXT NOT NULL, memory INTEGER NOT NULL,
           result TEXT NOT NULL, firing_id TEXT);
@@ -129,6 +131,7 @@ class Store:
           state INTEGER NOT NULL, step INTEGER NOT NULL, minutes INTEGER NOT NULL,
           memory INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS readings_firing_time ON readings(firing_id,timestamp);
+        CREATE INDEX IF NOT EXISTS open_firings ON firings(id) WHERE ended_at IS NULL;
         CREATE TABLE IF NOT EXISTS events (
           id INTEGER PRIMARY KEY, firing_id TEXT REFERENCES firings(id),
           timestamp TEXT NOT NULL, kind TEXT NOT NULL, origin TEXT NOT NULL,
@@ -159,11 +162,30 @@ class Store:
             active = self.db.execute("""SELECT id, COALESCE(
                 (SELECT timestamp FROM readings WHERE firing_id=firings.id ORDER BY id DESC LIMIT 1),
                 started_at) AS last_seen FROM firings WHERE ended_at IS NULL""").fetchall()
+            if active:
+                self.db.execute('DELETE FROM offline_update_stop')
             for row in active:
                 self.event("interrupted", "system", "Servicio reiniciado: sesión anterior interrumpida; continuidad no confirmada.", row["id"])
                 self.db.execute("UPDATE firings SET ended_at=?, status='interrupted' WHERE id=?",
                                 (row["last_seen"], row["id"]))
                 self._queue_firing_end(row['id'], row['last_seen'], confirmed=False, reason='servicio_reiniciado')
+
+    def update_clear(self):
+        with self.lock:
+            return not self.db.execute('''SELECT EXISTS(SELECT 1 FROM firings WHERE ended_at IS NULL)
+                OR EXISTS(SELECT 1 FROM scheduled_starts)''').fetchone()[0]
+
+    def offline_stop(self, source):
+        with self.lock:
+            row = self.db.execute('SELECT observed_at FROM offline_update_stop WHERE source=?', (source,)).fetchone()
+            return row[0] if row else None
+
+    def remember_offline_stop(self, source, stamp):
+        # Local observation only. Never copy it from a restored database.
+        with self.lock, self.db:
+            self.db.execute('DELETE FROM offline_update_stop')
+            if stamp:
+                self.db.execute('INSERT INTO offline_update_stop VALUES (?,?)', (source, stamp))
 
     def save_start(self, origin, schedule):
         source = json.dumps(origin)
@@ -976,6 +998,7 @@ class Store:
                     self.db.execute('DELETE FROM start_results')
                     self.db.execute('DELETE FROM configuration_proposals')
                     self.db.execute('DELETE FROM configuration_observations')
+                    self.db.execute('DELETE FROM offline_update_stop')
                     for table in reversed(tables):
                         self.db.execute(f'DELETE FROM {table}')
                     for table in tables:

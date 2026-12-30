@@ -12,6 +12,7 @@ Empieza por comprobar en qué parte se interrumpe el recorrido: navegador o Andr
 | Cambié una temperatura y la gráfica no cambia | Revisa la duración del tramo. Las filas finales de **0 min** aparecen como **Sin programar**. Cambia la temperatura final del último tramo con duración o asigna tiempo a un nuevo tramo. |
 | Android abre el panel y no avisa | Revisa el perfil del horno, el permiso de notificaciones, los avisos elegidos y si había una cocción activa. Comprueba el alcance del móvil con la pantalla bloqueada. |
 | No aparece **Actualizar programa** | Comprueba si existe una actualización, si Linux puede consultar GitHub y si el panel está parado, comunicado y sin inicio programado. Android separa la actualización de la app de la del servidor. |
+| El horno está apagado y no aparece **Actualizar sin Modbus** | Busca la actualización en **Ajustes → Actualizaciones** o en la tarjeta individual de Android. Se necesita el panel 0.7.130 o posterior, una parada registrada antes de la desconexión y ninguna cocción abierta, programada o pendiente de aceptar. Consulta [Actualizar desde el panel](../INSTALLACION.md#actualizar-desde-el-panel). |
 | Se ven enlaces de hornos, pero no se pueden editar | Comprueba que el coordinador del catálogo esté disponible. La lista guardada permanece accesible. |
 
 ## Comprobaciones en Linux

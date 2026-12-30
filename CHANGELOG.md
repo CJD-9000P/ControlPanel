@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.130
+
+- **Ajustes → Actualizaciones** permite actualizar un panel individual con el horno apagado y sin Modbus si la última lectura confirmó **Parado**. Se muestra la hora de esa lectura y se pide confirmar que el horno sigue apagado. Android 0.4.33 ofrece la misma opción en la tarjeta de cada horno.
+- Se mantiene el bloqueo durante una cocción, una pausa, un inicio programado o un fin pendiente de aceptar. La confirmación caduca si vuelve la comunicación. Las actualizaciones en grupo requieren Modbus.
+
 ## 0.7.129
 
 - El botón **☰** a la izquierda del logotipo abre **Mis hornos**. El menú lateral sustituye al desplegable y permite cambiar de horno o añadirlo. El horno actual queda marcado y su nombre sigue visible en la cabecera.

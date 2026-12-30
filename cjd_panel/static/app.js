@@ -82,7 +82,7 @@ async function download(path,name){
  link.href=url;link.download=filename||name;link.click();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-async function confirmAction(title,message,{allowSchedule=false}={}){const dialog=$('confirm-dialog');if(dialog.open)return false;$('confirm-title').textContent=title;$('confirm-message').textContent=message;$('confirm-schedule').hidden=!allowSchedule;$('confirm-submit').textContent=allowSchedule?'Iniciar ahora':'Confirmar';dialog.returnValue='cancel';dialog.showModal();return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(allowSchedule&&dialog.returnValue==='schedule'?'schedule':dialog.returnValue==='confirm'),{once:true}));}
+async function confirmAction(title,message,{allowSchedule=false,confirmLabel='Confirmar'}={}){const dialog=$('confirm-dialog');if(dialog.open)return false;$('confirm-title').textContent=title;$('confirm-message').textContent=message;$('confirm-schedule').hidden=!allowSchedule;$('confirm-submit').textContent=allowSchedule?'Iniciar ahora':confirmLabel;dialog.returnValue='cancel';dialog.showModal();return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(allowSchedule&&dialog.returnValue==='schedule'?'schedule':dialog.returnValue==='confirm'),{once:true}));}
 function timeScale(maximum,{roundUp=false,exactEnd=false}={}){
  const elapsed=maximum>0?maximum*60:1;
  const steps=[1,2,5,10,15,20,30,60,120,300,600,900,1800,3600,7200,14400,21600,43200,86400];
@@ -1322,11 +1322,14 @@ function renderSettingsUpdate(){
  const disabled=!!(busy||state.server_unavailable||installing||checkingPanelVersion);
  $('settings-version').textContent='Panel instalado · '+(state.version||'—');
  $('settings-check').disabled=disabled;
- $('settings-install').hidden=!update.version||!state.update_idle||installing;
+ const offline=update.offline_update;
+ $('settings-install').hidden=!update.version||(!state.update_idle&&!offline)||installing;
+ $('settings-install').textContent=offline?'Actualizar sin Modbus':'Actualizar panel';
  $('settings-install').disabled=disabled;
  $('settings-update-result').textContent=state.server_unavailable?'Sin conexión con el servidor.':
   installing?'Actualizando el panel…':checkingPanelVersion?'Consultando GitHub…':
-  settingsCheckError|| (available?'Disponible · '+available+(state.update_idle?'':' · Espera a que el horno esté comunicado, parado y sin programación.'):
+  settingsCheckError|| (available?'Disponible · '+available+(offline?' · Sin Modbus. Último estado confirmado: PARADO.':
+  state.update_idle?'':' · Espera a que el horno esté comunicado, parado y sin programación.'):
   checkedPanelVersion===null?'El panel está actualizado.':'');
 }
 $('configuration-link').hidden=!!window.cjdAndroidSettings;
@@ -1364,11 +1367,19 @@ $('settings-check').onclick=async()=>{
  }catch(error){settingsCheckError=error.message;}
  finally{checkingPanelVersion=false;renderSettingsUpdate();}
 };
-$('settings-install').onclick=()=>{
- if(!state.update_idle||!state.update?.version)return;
+$('settings-install').onclick=safe(async()=>{
+ const {version,offline_update:offline}=state.update||{};
+ if(!version||state.server_unavailable||(!state.update_idle&&!offline))return;
  $('panel-settings').close();
- $('update-program').click();
-};
+ if(!offline){$('update-program').click();return;}
+ const warning=`${state.oven?.name||'Este horno'} · Versión ${version}\n\n`
+  +`Última lectura confirmada: PARADO · ${date(offline.stopped_at)}. No hay cocciones abiertas ni programadas en el panel.\n\n`
+  +'Sin Modbus no se puede comprobar el estado actual. No actualices durante una cocción, aunque esté en pausa. '
+  +'Confirma que el horno está apagado. El panel se reiniciará.';
+ if(await confirmAction('Actualizar sin Modbus',warning,{confirmLabel:'Confirmar y actualizar'})){
+  await requestPanelUpdate(version,offline.id);
+ }
+});
 $('settings-review').onclick=safe(()=>navigate('configuration'));
 $('configuration-back').onclick=safe(()=>navigate(configurationReturn));
 // Display ranges from the CJD-9000P function table (4.2.5), not raw RTU scaling.
@@ -2903,12 +2914,18 @@ for(const link of document.querySelectorAll('[data-page]'))link.onclick=safe(asy
 });
 document.querySelector('.brand').onclick=safe(async e=>{e.preventDefault();await navigate('control');});
 $('mqtt-connection').onclick=()=>$('mqtt-dialog').showModal();
-async function requestPanelUpdate(version){
- if(!state.update_idle||state.update?.version!==version||requestedUpdate)return;
+async function requestPanelUpdate(version,offlineId=null){
+ if(requestedUpdate)return;
+ if(state.server_unavailable||state.update?.version!==version
+    ||(offlineId?state.update.offline_update?.id!==offlineId:!state.update_idle)){
+  toast('El estado del panel ha cambiado. Vuelve a buscar la actualización.',true);
+  return;
+ }
  requestedUpdate=version;
  lastUpdateError=null;
  try{
-  const result=await api('update',{method:'POST',body:{version}});
+  const body=offlineId?{version,confirm_offline:offlineId}:{version};
+  const result=await api('update',{method:'POST',body});
   toast(result.message);
  }catch(error){
   requestedUpdate=null;

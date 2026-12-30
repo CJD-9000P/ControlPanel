@@ -156,35 +156,44 @@ class ProgramUpdater:
                 self.next_check = time.monotonic() + 300
                 return version
 
+    def _offline_offer(self, state):
+        if self.version and not self.running and state.get('communication_status') == 'offline':
+            return self.worker.offline_update_offer()
+        return None
+
     def check_now(self):
         version = self._check(fresh=True)
-        idle = self.worker.snapshot(compact=True)['update_idle']
+        state = self.worker.snapshot(compact=True)
         with self.lock:
-            return {'version': version, 'update_idle': idle and not self.running}
+            result = {'version': version, 'update_idle': state['update_idle'] and not self.running}
+            if offer := self._offline_offer(state):
+                result['offline_update'] = offer
+            return result
 
     def snapshot(self, state):
         with self.lock:
             if time.monotonic() >= self.next_check:
                 self.next_check = time.monotonic() + 300
                 threading.Thread(target=self._check, daemon=True).start()
-            available = self.version if state['update_idle'] and not self.running else None
+            offline = self._offline_offer(state)
+            available = self.version if (state['update_idle'] or offline) and not self.running else None
             try:
                 error = json.loads((self.data_dir / 'update-error.json').read_text())
             except (OSError, ValueError):
                 error = self.error
-            return {'version': available, 'running': self.running or state['update_pending'], 'error': error}
+            return {'version': available, 'running': self.running or state['update_pending'], 'error': error,
+                    'offline_update': offline}
 
-    def start(self, version):
+    def start(self, version, *, offline_id=None):
         with self.lock:
             if self.running or not self.version or version != self.version:
                 raise ValueError('No hay una actualización disponible para iniciar.')
-            if not self.worker.snapshot()['update_idle']:
-                raise ValueError('El programador debe estar parado y comunicado, sin una cocción programada.')
+            self.worker.check_update(offline_id)
             (self.data_dir / 'update-error.json').unlink(missing_ok=True)
             self.running, self.error = True, None
-        threading.Thread(target=self._prepare, args=(version,), daemon=True).start()
+        threading.Thread(target=self._prepare, args=(version, offline_id), daemon=True).start()
 
-    def _prepare(self, version):
+    def _prepare(self, version, offline_id=None):
         directory = None
         try:
             directory = Path(tempfile.mkdtemp(prefix='.cjd-update-', dir=self.root))
@@ -213,7 +222,7 @@ class ProgramUpdater:
                     check=True, timeout=8,
                 )
 
-            self.worker.submit('prepare_update', {'launch': launch}).result()
+            self.worker.submit('prepare_update', {'launch': launch, 'offline_id': offline_id}).result()
             directory = None  # The transient service owns the staged files.
         except (OSError, ValueError, RuntimeError, SyntaxError, EOFError, HTTPException, sqlite3.Error,
                 tarfile.TarError, subprocess.SubprocessError) as exc:

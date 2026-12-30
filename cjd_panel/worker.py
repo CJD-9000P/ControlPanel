@@ -78,6 +78,37 @@ class Worker:
         self._last_usb_diagnosis = None
         self._usb_removed = False
         self._usb_was_present = False
+        self._stop_observed_at = None
+        self._offline_offer = None
+        if self.mode == 'physical':
+            stamp = self.store.offline_stop(self._memory_source())
+            if stamp:
+                # Restarting the server never restores a live Modbus state or a user's consent.
+                self._offline_offer = {'id': uuid.uuid4().hex, 'stopped_at': stamp}
+
+    def offline_update_offer(self):
+        with self.lock:
+            if (not self._offline_offer or self.mode != 'physical' or not self.offline_reported
+                    or not self.thread.is_alive() or self.stop_event.is_set() or self.state['online']
+                    or self.state.get('state', 0) != 0 or self.active is not None
+                    or self.completed_firing is not None or self._schedules
+                    or time.monotonic() < self.update_until or not self.store.update_clear()):
+                return None
+            return self._offline_offer.copy()
+
+    def check_update(self, offline_id=None):
+        if offline_id is not None:
+            offer = self.offline_update_offer()
+            if not offer or offer['id'] != offline_id:
+                raise ValueError('Ha cambiado el estado del horno. Vuelve a buscar la actualización.')
+        elif not self.snapshot(compact=True)['update_idle'] or not self.store.update_clear():
+            raise ValueError('El programador debe estar parado y comunicado, sin una cocción programada.')
+
+    def _invalidate_stop(self):
+        self._stop_observed_at = None
+        if self._offline_offer is not None:
+            self.store.remember_offline_stop(self._memory_source(), None)
+            self._offline_offer = None
 
     def _schedule_origin(self):
         port = (getattr(self.adapter, 'port', None) or self.selected_port or self.default_port
@@ -265,6 +296,12 @@ class Worker:
             was_online = self.state.get("online")
             self.state = {**self.state, "online": False, "error": str(exc)}
             if self.mode == 'physical':
+                if not isinstance(exc, (CommunicationError, OSError)):
+                    self._invalidate_stop()
+                elif (was_online and self._stop_observed_at and self.state.get('state') == 0
+                      and self.active is None and self.completed_firing is None):
+                    self.store.remember_offline_stop(self._memory_source(), self._stop_observed_at)
+                    self._offline_offer = {'id': uuid.uuid4().hex, 'stopped_at': self._stop_observed_at}
                 for reading in self.configuration_reads.values():
                     reading['epoch'] = None
                 issue = getattr(self.adapter, 'connection_issue', None) or 'invalid_response'
@@ -446,6 +483,9 @@ class Worker:
 
     def _poll(self, origin="observed", name=None, *, refresh_memories=True, manual_stop=False):
         v = self.adapter.read(0xC9, 6)
+        # A partial response cannot establish that the previous stop still applies.
+        with self.lock:
+            self._invalidate_stop()
         memory = self.adapter.read(0xA0)[0]
         cyc = self.adapter.read(0xA1)[0]
         dp = self.adapter.read(0xA3)[0]
@@ -548,6 +588,8 @@ class Worker:
             self.previous = s["state"]
             self.state, self.memories = s, memories
             if self.mode == 'physical':
+                if s['state'] == 0:
+                    self._stop_observed_at = s['timestamp']
                 self._physical_confirmed = True
                 self._connection_prompt = None
                 self._pending_usb_switch = None
@@ -660,6 +702,7 @@ class Worker:
 
     def _stopped(self):
         if self.adapter.read(0xCA)[0] != 0:
+            self._invalidate_stop()
             raise ValueError("El programador debe estar PARADO para modificar memorias.")
         if self.adapter.read(0xA3)[0] != 0:
             raise ValueError("Solo se admite dP=0; escala decimal pendiente de comprobar.")
@@ -712,6 +755,8 @@ class Worker:
     def _control(self, action):
         command, allowed, target = {"run": (1, {0}, 1), "stop": (2, {0,1,2}, 0),
                                     "pause": (3, {1}, 2), "resume": (4, {2}, 1)}[action]
+        # RUN may reach the controller even if the acknowledgement is lost.
+        self._invalidate_stop()
         state = self.adapter.read(0xCA)[0]
         if state == target:
             return
@@ -763,6 +808,7 @@ class Worker:
                 os.fsync(f.fileno())
             os.replace(temporary,self.settings_path)
         with self.lock:
+            self._invalidate_stop()
             self.state = {**self.state,'online':False,'error':'Cambiando el origen de comunicación…'}
         self._close_connection_probe()
         self.adapter.close()
@@ -1053,11 +1099,19 @@ class Worker:
             return {'message': 'Copia de seguridad restaurada.', 'previous_backup': saved}
         if operation == 'prepare_update':
             launch = data.get('launch')
-            if not callable(launch) or not self.snapshot()['update_idle']:
-                raise ValueError('El programador debe estar parado y comunicado, sin una cocción programada.')
-            self._poll()
-            if not self.snapshot()['update_idle']:
-                raise ValueError('El programador ya no está disponible para actualizar.')
+            offline_id = data.get('offline_id')
+            if origin != 'app' or not callable(launch):
+                raise ValueError('Solicitud de actualización no válida.')
+            self.check_update(offline_id)
+            try:
+                self._poll()
+            except (CommunicationError, OSError):
+                if offline_id is None:
+                    raise
+                # Only a still-unanswered poll can retain the original offline offer.
+            self.check_update(offline_id)
+            if offline_id is not None:
+                self.store.event('update_offline', 'app', 'Actualización sin Modbus. El usuario confirmó que el horno estaba apagado.')
             with self.lock:
                 self.update_until = time.monotonic() + 120
             try:

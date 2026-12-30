@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from cjd_panel.modbus import SimulatedRTU
+from cjd_panel.modbus import SimulatedRTU, CommunicationError
+from test_scheduled_reconnection import MemoryProgrammer
 from cjd_panel.store import Store
 from cjd_panel.worker import Worker
 from cjd_panel.updater import ProgramUpdater, download_archive
@@ -98,6 +99,132 @@ class UpdateWorkerTests(unittest.TestCase):
             finally:
                 worker.close()
                 store.close()
+
+
+class OfflineUpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.db = Store(self.root/'cjd.sqlite3')
+        self.addCleanup(self.db.close)
+        self.device = MemoryProgrammer()
+        self.device.port = 'usb-test'
+        self.worker = self.start_worker()
+        self.worker.submit('read').result(3)
+        self.updater = ProgramUpdater(self.root, self.root, 8080, self.worker)
+        self.enterContext(patch('cjd_panel.updater.published_version', return_value='1.0.0'))
+
+    def start_worker(self):
+        worker = Worker(self.device, self.db, interval=5)
+        worker.start()
+        self.addCleanup(worker.close)
+        return worker
+
+    def disconnect(self, worker=None):
+        self.device.connected = False
+        worker = worker or self.worker
+        with self.assertRaises(CommunicationError):
+            worker.submit('read').result(3)
+        return worker.offline_update_offer()
+
+    def test_confirmed_offline_launch_is_manual_only(self):
+        offer = self.disconnect()
+        self.assertFalse(self.worker.snapshot()['update_idle'])
+        self.assertEqual(self.updater.check_now(), {'version':'1.0.0', 'update_idle':False, 'offline_update':offer})
+        self.assertEqual(self.updater.snapshot(self.worker.snapshot())['offline_update'], offer)
+        with self.assertRaises(ValueError):
+            self.updater.start('1.0.0')
+        with self.assertRaises(ValueError):
+            self.updater.start('1.0.0', offline_id='f'*32)
+        launch = Mock()
+        with self.assertRaises(ValueError):
+            self.worker.submit('restore_backup', {'restore':launch}).result(3)
+        with self.assertRaises(ValueError):
+            self.worker.submit('prepare_update', {'launch':launch}).result(3)
+        launch.assert_not_called()
+        self.worker.submit('prepare_update', {'launch':launch, 'offline_id':offer['id']}).result(3)
+        launch.assert_called_once()
+        self.assertTrue(self.worker.snapshot()['update_pending'])
+        self.assertNotIn('offline_update', self.updater.check_now())
+        self.assertFalse(self.device.writes)
+
+    def test_unavailable_if_database_has_open_firing_or_schedule(self):
+        offer = self.disconnect()
+        self.db.save_start(('physical','other'), {'id':'pending'})
+        self.assertNotIn('offline_update', self.updater.check_now())
+        self.db.save_start(('physical','other'), None)
+        self.db.start('Abierta', 1, self.worker.memories[1], 'app')
+        self.assertNotIn('offline_update', self.updater.check_now())
+        with self.assertRaises(ValueError):
+            self.worker.check_update(offer['id'])
+
+    def test_active_paused_pending_finish_and_simulator_are_excluded(self):
+        for state in (1, 2):
+            self.device.connected = True
+            self.device.registers[0xCA] = state
+            self.worker.submit('read').result(3)
+            self.assertIsNone(self.disconnect())
+        self.worker.close()
+        self.device.connected = True
+        self.device.registers[0xCA] = 0
+        worker = self.start_worker()
+        worker.submit('read').result(3)
+        worker.completed_firing = {'id':'pending'}
+        self.assertIsNone(self.disconnect(worker))
+        worker.close()
+        self.device.mode = 'simulator'
+        self.device.connected = True
+        sim = self.start_worker()
+        sim.submit('read').result(3)
+        self.assertIsNone(self.disconnect(sim))
+
+    def test_reconnect_during_download_then_another_outage_requires_new_consent(self):
+        first = self.disconnect()
+        self.device.connected = True
+        self.device.registers[0xCA] = 1
+        launch = Mock()
+        with self.assertRaises(ValueError):
+            self.worker.submit('prepare_update', {'offline_id':first['id'], 'launch':launch}).result(3)
+        launch.assert_not_called()
+        self.assertIsNotNone(self.worker.active)
+        self.device.registers[0xCA] = 0
+        self.worker.submit('read').result(3)
+        self.assertNotEqual(first['id'], self.disconnect()['id'])
+        with self.assertRaises(ValueError):
+            self.worker.check_update(first['id'])
+
+    def test_offline_restart_retains_only_observation_for_same_port(self):
+        first = self.disconnect()
+        self.worker.close()
+        other = self.start_worker()
+        second = self.disconnect(other)
+        self.assertNotEqual(first['id'], second['id'])
+        self.assertEqual(first['stopped_at'], second['stopped_at'])
+        self.assertFalse(other.snapshot()['online'])
+        other.close()
+        self.device.port='usb-different'
+        self.assertIsNone(self.disconnect(self.start_worker()))
+
+    def test_partial_reconnect_or_uncertain_run_invalidates_stop(self):
+        first = self.disconnect()
+        self.device.connected = True
+        self.device.on_memory_read = lambda: setattr(self.device,'connected',False)
+        launch = Mock()
+        with self.assertRaises(ValueError):
+            self.worker.submit('prepare_update', {'offline_id':first['id'], 'launch':launch}).result(3)
+        launch.assert_not_called()
+        self.assertIsNone(self.worker.offline_update_offer())
+        self.device.connected = True
+        self.worker.submit('read').result(3)
+        write = self.device.write
+        def drop_after_run(address, values):
+            write(address, values)
+            if address == 0xC4:
+                self.device.connected = False
+        with patch.object(self.device, 'write', side_effect=drop_after_run):
+            with self.assertRaises(CommunicationError):
+                self.worker.submit('run', {'memory':1}).result(3)
+        self.assertIn((0xC4, [1]), self.device.writes)
+        self.assertIsNone(self.worker.offline_update_offer())
 
 
 class ApplyUpdateTests(unittest.TestCase):
