@@ -407,9 +407,38 @@
  </form>
 </dialog>
 <dialog id="backup-dialog" aria-labelledby="backup-title">
+  <h2 id="backup-title">Copia de seguridad</h2>
+  <p id="backup-loading" role="status">Consultando espacio disponible…</p>
+  <section id="backup-storage" hidden>
+    <h3>Espacio en el servidor</h3>
+    <dl id="backup-sizes">
+      <dt>Disponible</dt><dd id="disk-free"></dd>
+      <dt>Base de datos</dt><dd id="database-size"></dd>
+      <dt id="photo-count">Fotos incluidas</dt><dd id="photos-size"></dd>
+      <dt>Copias periódicas</dt><dd id="periodic-size"></dd>
+      <dt>Antes de actualizar</dt><dd id="updates-size"></dd>
+      <dt>Otras copias del panel</dt><dd id="other-size"></dd>
+    </dl>
+    <p id="backup-low-space" hidden>Queda poco espacio. Guarda una copia fuera de este equipo y revisa el almacenamiento del servidor.</p>
+    <button id="backup-latest" type="button" class="footer-link" hidden></button>
+    <details id="backup-options">
+      <summary class="settings-entry">Copias automáticas</summary>
+      <label>Frecuencia
+        <select id="backup-days">
+          <option value="0">Desactivadas</option>
+          <option value="1">Cada día</option>
+          <option value="7">Cada semana</option>
+        </select>
+      </label>
+      <label id="periodic-limit">Conservar periódicas<select id="backup-keep"></select></label>
+      <label>Conservar de actualización<select id="backup-updates"></select></label>
+      <p>Los límites se aplican por separado después de verificar una copia nueva del mismo tipo. Las copias se guardan en este servidor.</p>
+      <button id="backup-save" class="button accent" type="button">Guardar ajustes</button>
+      <p id="backup-result" role="status" hidden></p>
+    </details>
+  </section>
   <form method="dialog">
-    <h2 id="backup-title">Copia de seguridad</h2>
-    <p id="backup-help">Exporta una copia SQLite o restaura una copia anterior del panel.</p>
+    <p id="backup-help">Exporta una copia SQLite para guardarla fuera del servidor.</p>
     <p id="backup-unavailable" hidden>Para importar, el programador debe estar parado, comunicado y sin cocciones programadas.</p>
     <div class="dialog-actions">
       <button value="cancel" class="button secondary">Cerrar</button>

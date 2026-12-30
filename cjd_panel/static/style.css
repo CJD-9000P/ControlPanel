@@ -706,7 +706,26 @@ footer > a {
 .settings-entry svg {flex:none;width:22px;height:22px;fill:none;stroke:var(--green);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .settings-entry::after {content:"›";margin-left:auto;color:var(--muted);font-size:22px;line-height:1}
 .settings-entry::-webkit-details-marker {display:none}
-#settings-updates[open] .settings-entry::after {transform:rotate(90deg)}
+#settings-updates[open] .settings-entry::after, #backup-options[open] .settings-entry::after {transform:rotate(90deg)}
+#backup-dialog {padding:clamp(14px,4vw,24px);max-width:540px}
+#backup-dialog h2 {margin:0 0 14px}
+#backup-storage h3 {font-size:15px;margin:0;color:var(--muted)}
+#backup-dialog p {font-size:14px;color:var(--muted);margin:10px 0}
+#backup-sizes {display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:6px 12px;font-size:14px;margin:8px 0}
+#backup-sizes dd {margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#disk-free,#backup-dialog #backup-result {color:var(--green)}
+#backup-dialog #backup-low-space,#disk-free.warning {color:var(--orange)}
+#backup-dialog #backup-result.error {color:var(--red)}
+#backup-options {margin:14px 0}
+#backup-options .settings-entry {padding:10px 12px;background:var(--surface);cursor:pointer}
+#backup-options label:not([hidden]) {display:grid;grid-template-columns:1fr minmax(136px,45%);align-items:center;gap:8px;margin-top:8px;font-size:14px}
+#backup-options select {min-width:0;min-height:40px;padding:6px 8px;font-size:15px}
+#backup-dialog .dialog-actions {flex-wrap:wrap;margin-top:14px;gap:9px}
+#backup-dialog .dialog-actions button {flex:1 0 auto;padding-inline:10px}
+@media(max-width:440px) {
+ #backup-dialog .dialog-actions button {font-size:13px;padding-inline:6px}
+ #backup-dialog .dialog-actions button[value=cancel] {order:1;flex-basis:100%}
+}
 #settings-updates p {margin:10px 0}
 #settings-update-result:empty {display:none}
 #settings-install {margin-top:5px}

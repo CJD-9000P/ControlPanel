@@ -44,7 +44,7 @@ async function api(path,options={}){
   throw Error('Sin conexión con el panel. Espera a que se recupere antes de guardar o enviar órdenes.');
  let timeoutMs=method==='GET'?12000:20000;
  let timeoutMessage='El servidor local no responde a tiempo; consulta el estado antes de repetir una orden.';
- if(route==='backup'){
+ if(route==='backup'||route==='backup/latest'){
   timeoutMs=300000;
   timeoutMessage='La copia está tardando demasiado. Comprueba el estado antes de reintentar.';
  }else if(method==='GET'&&route==='firings'){
@@ -407,22 +407,30 @@ $('oven-drawer-close').onclick=()=>ovenDrawer.close();
 ovenDrawer.onclick=event=>{
  if(event.target===ovenDrawer&&event.clientX>=ovenDrawer.getBoundingClientRect().right)ovenDrawer.close();
 };
-$('oven-list').onclick=event=>{
+let approvedOvenSwitch=false;
+$('oven-list').onclick=safe(async event=>{
  const button=event.target.closest('button[data-oven]');
  if(!button)return;
  ovenDrawer.close();
  const target=button.dataset.oven;
  if(!target)return;
- if(busy||savingProfile||requestedUpdate){
+ if(busy||editorBusy()||requestedUpdate){
   toast('Espera a que termine la operación en el horno actual.');
   return;
  }
  const destination=ovenSwitchOrigin(target);
  if(!destination)return;
+ if(hasPendingEdits()){
+  if(!await confirmAction('¿Cambiar de horno?','Se perderán los cambios sin guardar de este panel. Puedes cancelar para guardarlos antes de cambiar.',{confirmLabel:'Descartar y cambiar'}))return;
+  if(busy||editorBusy()||requestedUpdate)return;
+  // Avoid a second browser prompt for this one approved navigation.
+  approvedOvenSwitch=true;
+  setTimeout(()=>{approvedOvenSwitch=false;},1000);
+ }
  const path=location.pathname.startsWith('/movil')?'/movil':'/';
  const tab=['curves','history','control'].includes(page)?page:'control';
  location.assign(destination+path+'#'+tab);
-};
+});
 const ovenSettingsDialog=$('oven-settings-dialog');
 const ovenAddDialog=$('oven-add-dialog');
 function newOvenId(){
@@ -653,7 +661,7 @@ function renderState(){
  if(!update.error)lastUpdateError=null;
  if(requestedUpdate&&state.version===requestedUpdate&&!state.server_unavailable){
   requestedUpdate=null;
-  if(!dirty&&!firingDirty&&!savingProfile)location.reload();
+  if(!hasPendingEdits()&&!editorBusy())location.reload();
   else toast('Programa actualizado. Guarda tus cambios y recarga el panel.');
  }
  const physical=state.mode==='physical',simulated=state.mode==='simulator';
@@ -1251,6 +1259,7 @@ $('settings-install').onclick=safe(async()=>{
  const {version,offline_update:offline}=state.update||{};
  if(!version||state.server_unavailable||(!state.update_idle&&!offline))return;
  $('panel-settings').close();
+ if(!allowPanelUpdate())return;
  if(!offline){$('update-program').click();return;}
  const warning=`${state.oven?.name||'Este horno'} · Versión ${version}\n\n`
   +`Última lectura confirmada: PARADO · ${date(offline.stopped_at)}. No hay cocciones abiertas ni programadas en el panel.\n\n`
@@ -1750,6 +1759,13 @@ function hasConfigurationEdits(){
  if(!configuration?.registers||page!=='configuration')return false;
  try{return !!$('preset-name').value||configurationEdited(configurationDraft());}
  catch{return true;}
+}
+function hasPendingEdits(){return dirty||firingDirty||hasConfigurationEdits();}
+function editorBusy(){return savingProfile||configurationBusy||restoringBackup;}
+function allowPanelUpdate(){
+ if(!hasPendingEdits()&&!editorBusy())return true;
+ toast('Termina de guardar o descarta tus cambios antes de actualizar el panel.',true);
+ return false;
 }
 function showConfiguration(){
  configuration=null;
@@ -2795,7 +2811,7 @@ for(const link of document.querySelectorAll('[data-page]'))link.onclick=safe(asy
 document.querySelector('.brand').onclick=safe(async e=>{e.preventDefault();await navigate('control');});
 $('mqtt-connection').onclick=()=>$('mqtt-dialog').showModal();
 async function requestPanelUpdate(version,offlineId=null){
- if(requestedUpdate)return;
+ if(requestedUpdate||!allowPanelUpdate())return;
  if(state.server_unavailable||state.update?.version!==version
     ||(offlineId?state.update.offline_update?.id!==offlineId:!state.update_idle)){
   toast('El estado del panel ha cambiado. Vuelve a buscar la actualización.',true);
@@ -2813,6 +2829,7 @@ async function requestPanelUpdate(version,offlineId=null){
  }finally{await refresh();}
 }
 $('update-program').onclick=safe(async()=>{
+ if(!allowPanelUpdate())return;
  const version=state.update?.version;
  if(version&&await confirmAction('Actualizar programa',`Se instalará la versión ${version} y el panel se reiniciará. Guarda antes cualquier cambio pendiente.`)){
   await requestPanelUpdate(version);
@@ -2880,7 +2897,7 @@ $('memory-sync-list').onclick=safe(async event=>{
 async function maybeOfferUpdate(){
  const version=state.update?.version,dialog=$('update-offer');
  if(!version||!state.update_idle||requestedUpdate||state.server_unavailable||busy||
-    dirty||firingDirty||savingProfile||configurationBusy||hasConfigurationEdits()||document.hidden||document.body?.classList.contains('compact-panel')||
+    hasPendingEdits()||editorBusy()||document.hidden||document.body?.classList.contains('compact-panel')||
     sessionStorage.getItem('cjd-update-offered')===version||document.querySelector('dialog[open]'))return;
  $('update-offer-version').textContent=version;
  sessionStorage.setItem('cjd-update-offered',version);
@@ -3155,12 +3172,81 @@ $('export-firing').onclick=safe(()=>download('firings/'+detailID+'/csv',firingFi
 $('firing-form').oninput=()=>{firingDirty=true;};
 $('firing-form').onsubmit=safe(async e=>{e.preventDefault();const id=detailID;await api('firings/'+id,{method:'PUT',body:{name:$('firing-name').value,notes:$('firing-notes').value}});pendingFiringDetails.delete(id);if(detailID===id)firingDirty=false;await loadHistory();if(detailID===id)await showFiring([id]);toast('Nombre y observaciones guardados.');});
 $('delete-firing').onclick=safe(async()=>{if(await confirmAction('Eliminar esta cocción','Se eliminarán sus lecturas, eventos y observaciones. Los perfiles y las memorias no se modifican.')){await api('firings/'+detailID,{method:'DELETE'});selectedFirings.delete(detailID);returnToHistory();await loadHistory();toast('Cocción eliminada.');}});
-let restoringBackup=false;
+let restoringBackup=false,backupRequest=0;
+function storageSize(bytes){
+ const units=['B','KiB','MiB','GiB','TiB'];
+ let unit=0;
+ while(bytes>=1024&&unit<units.length-1){bytes/=1024;unit++;}
+ return bytes.toLocaleString('es-ES',{maximumFractionDigits:1})+' '+units[unit];
+}
+function setBackupFrequency(){
+ $('periodic-limit').hidden=$('backup-days').value==='0';
+}
+$('backup-days').onchange=setBackupFrequency;
+async function loadStorage(){
+ const request=++backupRequest;
+ $('backup-loading').textContent='Consultando espacio disponible…';
+ $('backup-loading').hidden=false;
+ $('backup-storage').hidden=$('backup-result').hidden=true;
+ $('backup-options').open=false;
+ try{
+  const data=await api('backup/settings');
+  if(request!==backupRequest)return;
+  $('disk-free').textContent=storageSize(data.free)+' de '+storageSize(data.total);
+  const lowSpace=data.free<Math.max(data.total*0.1,data.database+128*1024**2);
+  $('disk-free').classList.toggle('warning',lowSpace);
+  $('backup-low-space').hidden=!lowSpace;
+  $('database-size').textContent=storageSize(data.database);
+  $('photo-count').textContent=data.photos===1?'1 foto incluida':data.photos+' fotos incluidas';
+  $('photos-size').textContent=storageSize(data.photo_bytes);
+  for(const kind of ['periodic','updates','other']){
+   $(kind+'-size').textContent=data[kind].count+' · '+storageSize(data[kind].bytes);
+  }
+  $('backup-latest').hidden=!data.latest;
+  if(data.latest)$('backup-latest').textContent='Descargar última copia periódica · '+date(data.latest);
+  for(const key of ['keep','updates']){
+   const select=$('backup-'+key);
+   select.replaceChildren(new Option('Todas','0'),...[3,7,14,30].map(n=>new Option('Últimas '+n,String(n))));
+  }
+  for(const [key,value] of Object.entries(data.policy))$('backup-'+key).value=String(value);
+  setBackupFrequency();
+  $('backup-loading').hidden=true;
+  $('backup-storage').hidden=false;
+ }catch(error){if(request===backupRequest)$('backup-loading').textContent=error.message;}
+}
+$('backup-save').onclick=safe(async()=>{
+ const request=backupRequest;
+ const policy={days:Number($('backup-days').value),keep:Number($('backup-keep').value),updates:Number($('backup-updates').value)};
+ const limits=[];
+ if(policy.days&&policy.keep)limits.push(policy.keep+' periódicas');
+ if(policy.updates)limits.push(policy.updates+' previas a actualizaciones');
+ const result=$('backup-result');
+ result.hidden=true;
+ if(limits.length&&!await confirmAction('¿Limitar las copias?',
+   'Se conservarán las últimas '+limits.join(' y ')+'. Las más antiguas de cada grupo se eliminarán cuando se verifique una copia nueva de ese grupo. Las demás copias se conservarán.',
+   {confirmLabel:'Guardar límites'}))return;
+ $('backup-save').disabled=true;
+ try{
+  await api('backup/settings',{method:'PUT',body:policy});
+  if(request!==backupRequest)return;
+  result.className='';
+  result.textContent='Ajustes de copias guardados.';
+  result.hidden=false;
+ }catch(error){
+  if(request!==backupRequest)return;
+  result.className='error';result.textContent=error.message;result.hidden=false;
+ }finally{$('backup-save').disabled=false;}
+});
+$('backup-latest').onclick=()=>$('backup-dialog').close('latest');
 $('backup').onclick=safe(async()=>{
+ if($('backup-dialog').open)return;
+ void loadStorage();
  const allowed=!!state.update_idle&&!restoringBackup;
  $('import-backup').disabled=!allowed;
  $('backup-unavailable').hidden=allowed;
  const action=await scheduleDialogChoice($('backup-dialog'));
+ backupRequest++;
+ if(action==='latest')await download('backup/latest','cjd-auto.sqlite3');
  if(action==='export')await download('backup','cjd-backup.sqlite3');
  if(action==='import'&&allowed){
   $('backup-file').value='';
@@ -3171,12 +3257,13 @@ $('backup-file').onchange=safe(async()=>{
  const file=$('backup-file').files[0];
  if(!file||restoringBackup)return;
  if(file.size>512*1024*1024)throw Error('La copia supera 512 MiB.');
- if(dirty||firingDirty)throw Error('Guarda o descarta los cambios que tienes abiertos antes de importar.');
+ if(hasPendingEdits()||editorBusy())throw Error('Guarda o descarta los cambios que tienes abiertos antes de importar.');
  if(!await confirmAction('Restaurar copia de seguridad',
   'La copia sustituirá las curvas, las cocciones, la actividad y las memorias del simulador. Se guardará una copia de la base actual en el servidor. ¿Quieres continuar?'))return;
  restoringBackup=true;
  try{
   await api('backup',{method:'POST',headers:{'Content-Type':'application/vnd.sqlite3'},body:file});
+  restoringBackup=false;
   sessionStorage.setItem('cjd-backup-restored','1');
   if(location.hash.startsWith('#history/'))history.replaceState(null,'','#history');
   location.reload();
@@ -3264,7 +3351,10 @@ $('csv-file').onchange=safe(async()=>{
  }
 });
 $('auth-form').onsubmit=safe(async e=>{e.preventDefault();token=$('access-token').value;await api(webStatePath);sessionStorage.setItem('cjd-token',token);$('access-token').value='';$('auth-dialog').close();await loadProfiles();await refresh();await openPanelRoute();});
-window.addEventListener('beforeunload',e=>{if(dirty||firingDirty||savingProfile){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{
+ if(approvedOvenSwitch){approvedOvenSwitch=false;return;}
+ if(hasPendingEdits()||editorBusy()){e.preventDefault();e.returnValue='';}
+});
 async function openPanelRoute(){
  const route=location.hash.slice(1),firing=route.match(/^history\/([0-9a-f]{32})$/);
  if(firing){

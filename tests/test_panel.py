@@ -805,6 +805,46 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.request('state')['status'],401)
         self.assertEqual(self.request('state',headers={'HTTP_AUTHORIZATION':'Bearer '+self.app.token})['status'],200)
 
+    def test_backup_settings_access_and_validation(self):
+        private = {'REMOTE_ADDR': '127.0.0.1'}
+        public = {'REMOTE_ADDR': '203.0.113.1'}
+        route = 'backup/settings'
+        policy = dict(days=7, keep=3, updates=14)
+        self.assertEqual(self.request(route, headers=public)['status'], 403)
+        self.assertEqual(self.request(route, 'PUT', policy, public)['status'], 403)
+        self.assertEqual(self.request(route, 'PUT', policy, {**private, 'HTTP_ORIGIN':'http://example.org'})['status'], 403)
+        self.assertEqual(self.request('backup/latest', headers=private)['status'], 404)
+        self.assertEqual(self.request(route, 'PUT', policy, private)['json'], policy)
+        for bad in [{}, dict(policy, days=True), dict(policy, keep=-1), dict(policy, updates='0'),
+                    dict(policy, path='/tmp'), dict(policy, days=4)]:
+            self.assertEqual(self.request(route, 'PUT', bad, private)['status'], 400)
+        info = self.request(route, headers=private)['json']
+        self.assertGreater(info['database'], 0)
+        self.assertGreaterEqual(info['total'], info['free'])
+        self.assertEqual(info['policy'], policy)
+
+    def test_periodic_backup_download_includes_photos(self):
+        from datetime import datetime, timezone
+        private = {'REMOTE_ADDR': '127.0.0.1'}
+        saved = self.store.start('Foto', 1, sample()['segments'], 'app')
+        self.store.finish(saved)
+        jpeg = bytes.fromhex('ffd8 ffc0 000b 08 0001 0001 01 011100 ffd9')
+        self.request('firings/'+saved+'/photo', 'PUT', jpeg, {'CONTENT_TYPE':'image/jpeg'})
+        self.app.backups.save(dict(days=1, keep=3, updates=0))
+        self.app.backups.run_due(datetime.now(timezone.utc))
+        info = self.request('backup/settings', headers=private)['json']
+        self.assertEqual((info['photos'], info['photo_bytes']), (1, len(jpeg)))
+        self.assertEqual(info['periodic']['count'], 1)
+        self.assertEqual(self.request('backup/latest', headers={'REMOTE_ADDR':'203.0.113.1'})['status'], 403)
+        download = self.request('backup/latest', headers=private)
+        self.assertEqual(download['status'], 200)
+        backup = Path(self.temp.name)/'download.sqlite3'
+        backup.write_bytes(download['body'])
+        with closing(sqlite3.connect(backup)) as copied:
+            self.assertEqual(copied.execute('SELECT photo FROM firing_photos').fetchone()[0], jpeg)
+        self.store.restore_backup(backup)
+        self.assertEqual(self.request('firings/'+saved+'/photo')['body'], jpeg)
+
     def test_backup_is_consistent(self):
         p=self.store.save_profile(sample())
         self.order('run',memory=1)

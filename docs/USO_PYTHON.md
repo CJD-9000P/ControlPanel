@@ -86,6 +86,8 @@ En **Mis cocciones**, abre **Configuración del programador** dentro de un detal
 
 El servidor guarda perfiles, cocciones, lecturas, eventos y los cambios en las cuatro memorias del simulador en `data/cjd.sqlite3`. El simulador recupera sus programas al reiniciar y al volver del modo USB. Las memorias físicas se leen del programador. El CSV de una cocción conserva las lecturas con su marca de tiempo UTC. La primera fila incluye el programa original, si se guardó con la cocción, en `cjd_program`, y el resumen de tiempos observados en segundos por memoria y tramo en `cjd_segment_times`. La configuración y su fecha se incluyen en la primera fila en `cjd_configuration` si hay captura. Al importar, el panel recupera esa captura, el programa y vuelve a calcular los tiempos a partir de las lecturas. Los CSV antiguos siguen siendo compatibles. El CSV de una curva contiene sus puntos y metadatos. **Actividad reciente** consulta la tabla de eventos en SQLite. La copia de la base incluye todos estos datos. En el pie de página, abre **Copia de seguridad** para exportar o importar un archivo SQLite. Para restaurar, el panel debe estar comunicado, parado y sin cocciones programadas. La restauración sustituye los datos y guarda una copia de la base anterior en el servidor. [Qué se guarda y cómo recuperar una instalación](COPIAS_Y_RECUPERACION.md)
 
+En **Copia de seguridad** puedes consultar el espacio libre, ver cuánto ocupan las fotos y [programar copias diarias o semanales](COPIAS_Y_RECUPERACION.md#espacio-disponible-y-copias-automáticas) por separado en cada panel.
+
 ## Acceso desde fuera y MQTT
 
 Si el móvil y el equipo Linux no están en la misma red, la dirección del panel tiene que ser accesible a través de una conexión privada o de un acceso protegido. El panel HTTP local no cifra el tráfico por sí mismo. Evita publicar directamente en Internet la interfaz que controla el horno. [Acceso local, LAN y Tailscale](ACCESO_RED.md)
@@ -94,6 +96,8 @@ MQTT es opcional. El servidor guarda el historial de cocciones en SQLite. Si hab
 
 
 ## Varios hornos
+
+Si cambias de horno con una curva, observaciones o parámetros del CJD sin guardar, elige **Cancelar** para seguir editando o **Descartar y cambiar** para salir. Guarda primero los cambios si quieres actualizar el panel o importar una copia de seguridad.
 
 Cada horno tiene su propia instalación, base SQLite y URL. En ubicaciones distintas, configura una instalación en cada equipo y usa desde Android una URL que sea accesible en cada red.
 

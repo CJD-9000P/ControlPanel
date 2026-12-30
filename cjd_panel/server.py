@@ -27,6 +27,7 @@ from wsgiref.util import FileWrapper
 from socketserver import ThreadingMixIn
 from . import __version__
 from .auth import PROTECTED_ACTIONS, ActionAccess, PasswordVerifier, supplied_password
+from .backups import BackupManager
 from .config import PanelConfig
 from .controller_settings import configuration_csv
 from .oven_directory import (DIRECTORY_PATH, MAX_DIRECTORY_BYTES, DirectoryConflict, DirectoryUnavailable,
@@ -183,6 +184,7 @@ class Application:
         self.worker, self.store, self.token, self.host = worker, store, token, host
         self.mqtt_bridge = mqtt_bridge
         self.updater = updater
+        self.backups = BackupManager(store, worker, updater) if store is not None else None
         self.local_oven_switch = local_oven_switch
         self.oven = self.validate_oven_settings(
             {"name": oven_name, "peer_name": peer_name, "peer_url": peer_url})
@@ -440,6 +442,18 @@ class Application:
             )
         )
         updates_allowed = self.updater and settings_allowed
+        if path == "/api/backup/settings" and method in ("GET", "PUT"):
+            if not settings_allowed:
+                return self.error(403, "Abre el panel desde una red privada o con contraseña para gestionar las copias.")
+            if method == "PUT":
+                return self.json(self.backups.save(data))
+            return self.json(self.backups.stats())
+        if path == "/api/backup/latest" and method == "GET":
+            if not settings_allowed:
+                return self.error(403, "Acceso a las copias no autorizado.")
+            copy = self.backups.latest()
+            return self.download(copy, "cjd-auto.sqlite3", "application/vnd.sqlite3",
+                                 utf8_filename=Path(copy.name).name)
         if path == "/api/oven-settings" and method == "PUT":
             if not settings_allowed:
                 return self.error(403, "Abre el panel desde una red privada o con contraseña para cambiar los ajustes.")

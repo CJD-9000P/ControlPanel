@@ -40,7 +40,7 @@ El sandbox permite PTY, SQLite y llamadas directas a la aplicación WSGI, pero i
 - Adaptador físico implementado con parámetros del comunicador recuperado y dependencias nuevas fijadas; pendiente validación con el equipo y confirmar la versión histórica de PyModbus. La conexión física es una fase separada acordada; no habilitarla en las pruebas del simulador.
 - Validar instalación/arranque en Ubuntu y Fedora y, si se elige hardware ARM, en ARM64.
 - Ajustar empaquetado de producto y recuperación/watchdog sobre el sistema destino. El instalador systemd de usuario y su verificación de arranque se documentan en `docs/SERVICIO.md`; la plantilla inicial ha sido sustituida.
-- Recopilar CSV antiguos para su adaptador de importación. Política de copias inicial manual y sin borrado automático; automatizar cuando se concrete ubicación/retención.
+- Recopilar CSV antiguos para su adaptador de importación. La [programación y retención de copias](../COPIAS_Y_RECUPERACION.md) ya se configura por panel.
 - Evaluar LAN autenticada con TLS/proxy según el despliegue real; la entrega actual valida clave y origen, sin roles múltiples.
 - MQTT opcional implementado para simulador con el contrato histórico de HA; nunca dependencia del uso local.
 

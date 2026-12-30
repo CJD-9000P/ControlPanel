@@ -62,6 +62,7 @@ def apply(root, data, port, version, workspace, *, host="127.0.0.1", service=SER
                 installed.append(target)
         systemctl('start', service)
         wait_for_version(port, version, host)
+        return database
     except Exception:
         systemctl('stop', service)
         with (data / 'service.lock').open('a') as lock:
@@ -86,13 +87,21 @@ def main():
     service = sys.argv[6] if len(sys.argv) > 6 else SERVICE
     workspace = Path(__file__).resolve().parent
     try:
-        apply(root, data, port, version, workspace, host=host, service=service)
+        database = apply(root, data, port, version, workspace, host=host, service=service)
     except Exception:
         error = f'No se pudo actualizar el programa. Consulta el registro {service.removesuffix(".service")}-update.service.'
         (data / '.update-error.tmp').write_text(json.dumps(error))
         os.replace(data / '.update-error.tmp', data / 'update-error.json')
         raise
     else:
+        # The runner is outside the installation. Use the module just installed,
+        # and never roll back a healthy service because housekeeping failed.
+        try:
+            sys.path.insert(0, str(root))
+            from cjd_panel.backups import prune_update_backups
+            prune_update_backups(data, database)
+        except Exception as error:
+            print(f'No se pudo limitar el número de copias de actualización. {error}', file=sys.stderr)
         shutil.rmtree(workspace)
 
 

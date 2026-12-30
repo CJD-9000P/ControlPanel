@@ -599,7 +599,7 @@ async function runModeMemoryUITests(source) {
  page='curves';
  function chooseOven(url){
   $('oven-switcher').onclick();
-  $('oven-list').onclick({target:{closest:()=>({dataset:{oven:url}})}});
+  return $('oven-list').onclick({target:{closest:()=>({dataset:{oven:url}})}});
  }
  chooseOven('');
  check(!$('oven-drawer').open&&!visited.length,'La tarjeta activa cierra el menú sin navegar');
@@ -656,7 +656,21 @@ async function runModeMemoryUITests(source) {
   $('setting-al4').value='8';
   updateConfigurationControls();
   check(hasConfigurationEdits()&&!$('configuration-queue').disabled,'La edición sin Modbus admite una propuesta');
+  const visits=visited.length;
+  confirmAction=async()=>false;
+  await chooseOven(sharedEntries[2].url);
+  check(unloadBlocked()&&visited.length===visits&&$('setting-al4').value==='8','Cancelar el cambio de horno o recargar protege el borrador de AL4');
+  confirmAction=async()=>true;
+  await chooseOven(sharedEntries[2].url);
+  check(visited.length===visits+1&&!unloadBlocked()&&unloadBlocked(),'El cambio confirmado no pide permiso dos veces');
   state.online=state.update_idle=true;
+  state.update={version:'nueva'};
+  const previousApi=api;
+  let installs=0;
+  api=async()=>{installs++;return {};};
+  await requestPanelUpdate('nueva');
+  api=previousApi;
+  check(!installs&&!requestedUpdate,'No se instala una actualización mientras se edita AL4');
   updateConfigurationControls();
   check($('setting-al4').value==='8'&&$('configuration-apply').hidden&&!$('configuration-retry').hidden,
    'Vuelve la comunicación sin perder el borrador ni activar el envío');
@@ -713,6 +727,7 @@ async function runModeMemoryUITests(source) {
   URL,URLSearchParams,visited,location,history:{state:null,replaceState(){location.hash='';}},
   crypto:{getRandomValues:bytes=>bytes.fill(42)},
   windowPointer:(type,target)=>listeners.get(type)?.({target}),
+  unloadBlocked:()=>{let blocked=false;listeners.get('beforeunload')?.({preventDefault(){blocked=true;}});return blocked;},
   AbortController:class{constructor(){this.signal={};}abort(){}},
   ResizeObserver:class{observe(){}},
   Option:class{constructor(text,value){this.text=text;this.value=value;}},

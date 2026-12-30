@@ -1,5 +1,11 @@
 # Cambios del producto
 
+## 0.7.132
+
+- **Mis hornos** pide confirmación si cambias de panel con una curva, observaciones o parámetros del CJD sin guardar. El panel protege también estas ediciones al recargar, actualizar el programa o importar una copia.
+- **Copia de seguridad** muestra el espacio libre del servidor y el tamaño de la base de datos, las fotos incluidas y los distintos grupos de copias del panel.
+- Cada panel puede guardar una copia SQLite diaria o semanal y ofrecer la última para descargar. Puedes limitar por separado las copias periódicas y las anteriores a una actualización. La programación y el borrado están desactivados de fábrica.
+
 ## 0.7.131
 
 - **Ajustes → Gestión de hornos** muestra una ficha con el nombre y la dirección de cada horno. Puedes añadir, editar o eliminar uno sin cambiar los demás, aunque compartan IP. **Mis hornos** conserva su botón **Añadir horno**.
