@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -37,6 +38,19 @@ def wait_for_version(port, version, host="127.0.0.1"):
     raise RuntimeError('El servicio actualizado no respondió con la versión esperada.')
 
 
+def backup_before_update(data):
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+    destination = data / ('cjd.pre-update-' + stamp + '.bak')
+    uri = (data / 'cjd.sqlite3').absolute().as_uri() + '?mode=ro'
+    with tempfile.TemporaryDirectory(dir=data, prefix='.pre-update-') as temporary:
+        staged = Path(temporary) / 'snapshot'
+        staged.touch(mode=0o600)
+        with closing(sqlite3.connect(uri, uri=True)) as active, closing(sqlite3.connect(staged)) as backup:
+            active.backup(backup)
+        os.link(staged, destination)  # Publish only a finished file, without replacing an earlier copy.
+    return destination
+
+
 def apply(root, data, port, version, workspace, *, host="127.0.0.1", service=SERVICE):
     prepared = workspace / 'prepared'
     previous = workspace / 'previous'
@@ -48,11 +62,7 @@ def apply(root, data, port, version, workspace, *, host="127.0.0.1", service=SER
     try:
         with (data / 'service.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
-            database = data / ('cjd.pre-update-' + stamp + '.bak')
-            with closing(sqlite3.connect(data / 'cjd.sqlite3')) as active:
-                with closing(sqlite3.connect(database)) as backup:
-                    active.backup(backup)
+            database = backup_before_update(data)
             for incoming in sorted(prepared.iterdir()):
                 target = root / incoming.name
                 if target.exists() or target.is_symlink():

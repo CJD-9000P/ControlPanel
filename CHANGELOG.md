@@ -1,5 +1,12 @@
 # Cambios del producto
 
+## 0.7.138
+
+- Se refuerzan la validación de programas, la reserva de memorias y la confirmación de órdenes Modbus. El cierre ordena la salida del servidor, sus tareas y SQLite.
+- El simulador gestiona escrituras parciales y errores de persistencia. Las copias restauran memorias antiguas y actuales, y la copia previa a una actualización solo se publica después de completarse.
+- MQTT conserva en SQLite el cursor de eventos por destino y retoma desde el último evento confirmado por el broker. Se mantienen los eventos pendientes durante ráfagas y reconexiones.
+- Se corrigen tiempos observados duplicados tras ajustes del reloj, descargas interrumpidas y escrituras pendientes de la caché del catálogo de hornos.
+
 ## 0.7.137
 
 - **Ajustes** despliega la gestión de hornos, sus formularios y los parámetros del CJD en la misma ventana. Plegar los parámetros conserva la edición.

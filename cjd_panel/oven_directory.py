@@ -101,6 +101,9 @@ class OvenDirectory:
         self.lock = Lock()
         self.sync_lock = Lock()
         self.next_refresh = 0
+        self.refresh_thread = None
+        self.closing = False
+        self.cache_dirty = False
         self.available = not self.coordinator
         with self.path.open(encoding='utf-8') as file:
             self.entries = validate_entries(json.load(file))
@@ -122,9 +125,11 @@ class OvenDirectory:
         if self.coordinator:
             with self.lock:
                 now = time.monotonic()
-                if now >= self.next_refresh:
+                if (not self.closing and now >= self.next_refresh
+                        and not (self.refresh_thread and self.refresh_thread.is_alive())):
                     self.next_refresh = now + REFRESH_SECONDS
-                    Thread(target=self.refresh, daemon=True, name='oven-directory').start()
+                    self.refresh_thread = Thread(target=self.refresh, daemon=True, name='oven-directory')
+                    self.refresh_thread.start()
         with self.lock:
             local = self._local_entry()
             return {'name': local['name'] if local else fallback.get('name') or 'Este horno',
@@ -133,6 +138,13 @@ class OvenDirectory:
                     'peers': [entry for entry in self.entries if entry is not local],
                     'shared': True, 'available': self.available,
                     'revision': revision(self.entries)}
+
+    def close(self):
+        with self.lock:
+            self.closing = True
+            thread = self.refresh_thread
+        if thread is not None and thread.ident is not None:
+            thread.join()
 
     def store(self, entries):
         # The caller holds self.lock. Swap the file before publishing the new in-memory snapshot.
@@ -147,6 +159,7 @@ class OvenDirectory:
             finally:
                 path.unlink(missing_ok=True)
         self.entries = entries
+        self.cache_dirty = False
 
     def commit(self, entries, expected):
         entries = validate_entries(entries)
@@ -186,14 +199,24 @@ class OvenDirectory:
         try:
             entries = self.remote()
             with self.lock:
-                if entries != self.entries:
-                    self.store(entries)
+                self._cache_confirmed(entries)
                 self.available = True
         except (OSError, DirectoryConflict):
             with self.lock:
                 self.available = False
         finally:
             self.sync_lock.release()
+
+    def _cache_confirmed(self, entries):
+        if not self.cache_dirty and entries == self.entries:
+            return
+        try:
+            self.store(entries)
+        except OSError:
+            # The coordinator already confirmed these entries. Retry the local cache on refresh.
+            logging.getLogger(__name__).exception('No se pudo guardar la copia local del catálogo.')
+            self.entries = entries
+            self.cache_dirty = True
 
     def save_panel_view(self, data, fallback):
         if not isinstance(data, dict) or set(data) != {'name', 'url', 'peers', 'revision'} or not isinstance(data['peers'], list):
@@ -225,12 +248,6 @@ class OvenDirectory:
                         self.next_refresh = 0
                     raise
                 with self.lock:
-                    if latest != self.entries:
-                        try:
-                            self.store(latest)
-                        except OSError:
-                            # The coordinator already confirmed the write.
-                            logging.getLogger(__name__).exception('No se pudo guardar la copia local del catálogo.')
-                            self.entries = latest
+                    self._cache_confirmed(latest)
                     self.available = True
         return self.panel_view(fallback)

@@ -144,10 +144,11 @@ class HistoryPublisherTest(HistoryOutboxFixture):
     def test_publish_finished_until_acknowledged(self):
         state = dict(online=True, state=0, finish_pending=True, timestamp='2026-11-15T10:00:00+00:00',
                      pv=30, sv=50, step=20, minutes=0, memory=1, cyc=0, dp=0, memories={})
-        bridge = MQTTBridge.__new__(MQTTBridge)
+        worker = SimpleNamespace(snapshot=lambda **_: state)
+        bridge = MQTTBridge(worker, self.store, MQTTConfig('localhost'),
+                            Path(self.tmp.name) / 'journal.sqlite3', FakeClient())
+        self.addCleanup(bridge.close)
         bridge.connected = bridge.ready = True
-        bridge.last_memories = None
-        bridge.worker = SimpleNamespace(snapshot=lambda **_:state)
         messages = {}
         bridge._publish = lambda topic, payload, **_:messages.update({topic:payload})
         bridge.publish_state()

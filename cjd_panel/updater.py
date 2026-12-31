@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 import threading
 import time
+from urllib.error import URLError
 import urllib.request
 
 from . import __version__
@@ -55,7 +56,9 @@ def download_archive(version, archive):
             with urllib.request.urlopen(ARCHIVE + version, timeout=min(remaining, 15)) as response:
                 length = response.headers.get('Content-Length', '')
                 with archive.open('wb') as output:
-                    for block in iter(lambda: response.read(128 * 1024), b''):
+                    # Check the total deadline between socket reads, including slow responses.
+                    read = response.read1
+                    for block in iter(lambda: read(128 * 1024), b''):
                         if time.monotonic() >= deadline:
                             raise TimeoutError('La descarga de la actualización ha tardado demasiado.')
                         if output.tell() + len(block) > ARCHIVE_LIMIT:
@@ -64,7 +67,11 @@ def download_archive(version, archive):
                     if length.isdecimal() and output.tell() < int(length):
                         raise IncompleteRead(b'', int(length) - output.tell())
             return
-        except (IncompleteRead, ConnectionError) as exc:
+        except (IncompleteRead, ConnectionError, TimeoutError, URLError) as exc:
+            if isinstance(exc, URLError) and not isinstance(exc.reason, (ConnectionError, TimeoutError)):
+                raise
+            if time.monotonic() >= deadline:
+                raise TimeoutError('La descarga de la actualización ha tardado demasiado.') from exc
             if attempt == 2:
                 raise RuntimeError(
                     'La descarga de la actualización se interrumpió. Vuelve a intentarlo.'
@@ -119,6 +126,9 @@ class ProgramUpdater:
         self.version = None
         self.running = False
         self.error = None
+        self.stopping = threading.Event()
+        self.check_thread = None
+        self.prepare_thread = None
 
     @classmethod
     def for_service(cls, root, data_dir, port, worker, *, host="127.0.0.1", service=SERVICE):
@@ -173,9 +183,11 @@ class ProgramUpdater:
 
     def snapshot(self, state):
         with self.lock:
-            if time.monotonic() >= self.next_check:
+            if (not self.stopping.is_set() and time.monotonic() >= self.next_check
+                    and not (self.check_thread and self.check_thread.is_alive())):
                 self.next_check = time.monotonic() + 300
-                threading.Thread(target=self._check, daemon=True).start()
+                self.check_thread = threading.Thread(target=self._check, name='update-check', daemon=True)
+                self.check_thread.start()
             offline = self._offline_offer(state)
             available = self.version if (state['update_idle'] or offline) and not self.running else None
             try:
@@ -191,12 +203,26 @@ class ProgramUpdater:
 
     def start(self, version, *, offline_id=None):
         with self.lock:
-            if self.running or not self.version or version != self.version:
+            if self.stopping.is_set() or self.running or not self.version or version != self.version:
                 raise ValueError('No hay una actualización disponible para iniciar.')
             self.worker.check_update(offline_id)
             (self.data_dir / 'update-error.json').unlink(missing_ok=True)
             self.running, self.error = True, None
-        threading.Thread(target=self._prepare, args=(version, offline_id), daemon=True).start()
+            self.prepare_thread = threading.Thread(target=self._prepare, args=(version, offline_id),
+                                                   name='update-prepare', daemon=True)
+            try:
+                self.prepare_thread.start()
+            except RuntimeError:
+                self.running = False
+                raise
+
+    def close(self):
+        with self.lock:
+            self.stopping.set()
+            threads = (self.check_thread, self.prepare_thread)
+        for thread in threads:
+            if thread is not None and thread.ident is not None:
+                thread.join()
 
     def _prepare(self, version, offline_id=None):
         directory = None
@@ -219,6 +245,8 @@ class ProgramUpdater:
             shutil.copy2(self.root / 'scripts/apply_update.py', runner)
 
             def launch():
+                if self.stopping.is_set():
+                    raise ValueError('El panel se está cerrando.')
                 subprocess.run(
                     ['systemd-run', '--user', '--quiet', '--no-block', '--collect',
                      f'--unit={self.service.removesuffix(".service")}-update', '--property=UMask=0077',
@@ -227,6 +255,8 @@ class ProgramUpdater:
                     check=True, timeout=8,
                 )
 
+            if self.stopping.is_set():
+                return
             self.worker.submit('prepare_update', {'launch': launch, 'offline_id': offline_id}).result()
             directory = None  # The transient service owns the staged files.
         except (OSError, ValueError, RuntimeError, SyntaxError, EOFError, HTTPException, sqlite3.Error,

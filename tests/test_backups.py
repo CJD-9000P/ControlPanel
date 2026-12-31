@@ -114,3 +114,15 @@ class BackupTests(unittest.TestCase):
         self.assertFalse(copies(self.directory, 'periodic'))
         self.manager.run_due(self.now)
         self.assertEqual(len(copies(self.directory, 'periodic')), 1)
+
+    def test_clock_rollback_keeps_future_backup_without_blocking_new_copies(self):
+        self.manager.save(dict(days=1, keep=3, updates=0))
+        future = self.now + timedelta(days=30)
+        self.manager.run_due(future)
+        future_copy = copies(self.directory, 'periodic')[0]
+        self.manager.run_due(self.now)
+        self.manager.run_due(self.now + timedelta(hours=12))
+        self.assertEqual(len(copies(self.directory, 'periodic')), 2)
+        self.manager.run_due(self.now + timedelta(days=1))
+        self.assertEqual(len(copies(self.directory, 'periodic')), 3)
+        self.assertTrue(future_copy.exists())

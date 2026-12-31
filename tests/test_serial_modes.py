@@ -1,9 +1,12 @@
 """Adaptador físico probado contra PTY propio, nunca contra /dev/ttyUSB1."""
+from contextlib import closing
 from dataclasses import replace
+import errno
 from pathlib import Path
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -53,6 +56,35 @@ class SerialPTYTest(unittest.TestCase):
             self.assertEqual(self.sim.furnace.write_log,[])
         finally:second.close()
 
+    def test_native_exclusivity_also_blocks_ports_with_separate_lock_directories(self):
+        with tempfile.TemporaryDirectory() as temporary, closing(PhysicalRTU(self.config)) as second:
+            folder = Path(temporary)
+            with patch.object(serial_module, '_lock_directories', return_value=(folder / 'first',)):
+                self.physical.read(0xCA)
+            with patch.object(serial_module, '_lock_directories', return_value=(folder / 'second',)):
+                with self.assertRaises(CommunicationError):
+                    second.read(0xCA)
+        self.assertEqual(self.sim.furnace.write_log, [])
+
+    def test_refuses_a_nonprivate_lock_directory_before_opening_port(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / 'not-private'
+            directory.mkdir()
+            directory.chmod(0o755)
+            with patch.object(serial_module, '_lock_directories', return_value=(directory,)), \
+                    patch.object(serial_module, 'serial_client') as client:
+                with self.assertRaisesRegex(CommunicationError, 'directorio de bloqueos Modbus debe ser privado'):
+                    self.physical.read(0xCA)
+            client.assert_not_called()
+
+    def test_read_only_runtime_directory_uses_the_private_fallback(self):
+        primary, fallback = Path('/run/user/cjd-test'), Path('/tmp/cjd-test')
+        with patch.object(serial_module, '_lock_directories', return_value=(primary, fallback)), \
+                patch.object(serial_module, '_open_lock_in', side_effect=[OSError(errno.EROFS, 'solo lectura'), 42]) as opened:
+            self.assertEqual(serial_module._open_port_lock(self.config.port), 42)
+        self.assertEqual([call.args for call in opened.call_args_list],
+                         [(primary, self.config.port), (fallback, self.config.port)])
+
     def test_missing_port_and_reappearance_at_same_path(self):
         # Enlace de /dev/pts reservado a la prueba; no se modifica ningún /dev.
         missing=PhysicalRTU(replace(self.config,port='/dev/cjd-test-port-that-does-not-exist'))
@@ -66,9 +98,20 @@ class SerialPTYTest(unittest.TestCase):
     def test_lost_write_ack_does_not_repeat_write(self):
         self.physical.read(0xCA)
         self.sim.simulate('lost_ack')
-        with self.assertRaises(CommunicationError):self.physical.write(0xC4,[1])
+        with self.assertRaisesRegex(CommunicationError, 'Escritura no confirmada'):
+            self.physical.write(0xC4,[1])
         self.assertEqual(self.physical.read(0xCA),[1])
         self.assertEqual(len([x for x in self.sim.furnace.write_log if x[0]==0xC4 and x[1]==[1]]),1)
+
+    def test_removed_port_before_write_reports_that_no_request_was_sent(self):
+        self.physical.read(0xCA)
+        client = self.physical.client
+        with patch.object(self.physical, '_identity', side_effect=FileNotFoundError), \
+                patch.object(client, 'write_registers') as write:
+            with self.assertRaisesRegex(CommunicationError, 'Escritura no enviada'):
+                self.physical.write(0xC4, [1])
+            write.assert_not_called()
+        self.assertEqual(self.sim.furnace.write_log, [])
 
     def test_read_timeout_explains_loss_of_response_in_spanish(self):
         self.assertEqual(self.physical.read(0xCA), [0])
@@ -198,18 +241,50 @@ class SerialPTYTest(unittest.TestCase):
         self.assertEqual(self.physical.read(0xCA),[0])
 
     def test_legacy_dynamic_block_fallback_is_read_only(self):
-        read=self.physical._read
+        self.physical.read(0xCA)
+        client = self.physical.client
+        read = client.read_holding_registers
         calls=[]
-        def fallback(address,count=1):
+        def fallback(address, *, count, **kwargs):
             calls.append((address,count))
-            if address==0xC9 and count==6:raise CommunicationError('Bloque no soportado')
-            return read(address,count)
-        self.physical._read=fallback
-        values=self.physical.read(0xC9,6)
+            if address == 0xC9 and count == 6:
+                return SimpleNamespace(dev_id=1, exception_code=2, isError=lambda: True)
+            return read(address, count=count, **kwargs)
+        with patch.object(client, 'read_holding_registers', side_effect=fallback):
+            values = self.physical.read(0xC9, 6)
         self.assertEqual(values[1],0)
         self.assertEqual(values[4],25)
         self.assertEqual(calls,[(0xC9,6),(0xC9,2),(0xCC,1),(0xCD,2)])
+        self.assertFalse(self.physical.dynamic_block_supported)
+        self.assertIs(self.physical.client, client)
         self.assertEqual(self.sim.furnace.write_log,[])
+
+    def test_transient_dynamic_read_failure_can_recover_using_one_block(self):
+        self.sim.simulate('offline')
+        with self.assertRaises(CommunicationError):
+            self.physical.read(0xC9, 6)
+        self.assertIsNone(self.physical.dynamic_block_supported)
+        self.sim.simulate('online')
+        self.assertEqual(self.physical.read(0xC9, 6)[4], 25)
+        self.assertIs(self.physical.dynamic_block_supported, True)
+
+    def test_silent_legacy_device_falls_back_after_confirming_partial_reads(self):
+        self.sim.simulate('offline')
+        for _ in range(2):
+            with self.assertRaises(CommunicationError):
+                self.physical.read(0xC9, 6)
+            self.assertIsNone(self.physical.dynamic_block_supported)
+        self.sim.simulate('online')
+        self.assertEqual(self.physical.read(0xC9, 6)[4], 25)
+        self.assertIs(self.physical.dynamic_block_supported, False)
+        self.assertFalse(self.sim.furnace.write_log)
+
+    def test_invalid_write_values_are_rejected_before_modbus(self):
+        self.physical.read(0xCA)
+        for value in (True, -32769, 65536):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.physical.write(0xC4, [value])
+        self.assertFalse(self.sim.furnace.write_log)
 
     def test_physical_adapter_detects_already_running_without_writes(self):
         self.sim.simulate('run')

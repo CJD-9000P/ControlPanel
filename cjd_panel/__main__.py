@@ -1,6 +1,8 @@
 import argparse
+from contextlib import ExitStack
 from dataclasses import replace
 import fcntl
+from ipaddress import ip_address
 import os
 import math
 import json
@@ -69,7 +71,6 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             parser.exit(1, "Ya hay un servicio usando este directorio de datos.\n")
-        store = Store(args.data_dir / "cjd.sqlite3")
         settings_path = args.data_dir/'connection.json'
         mode = 'simulator'
         selected_port = None
@@ -79,16 +80,56 @@ def main():
                 mode = connection['mode']
                 selected_port = connection.get('port')
                 if selected_port is not None:
-                    replace(serial_config, port=selected_port)
+                    saved_config = replace(serial_config, port=selected_port)
+                    if not settings.fixed_serial_port:
+                        serial_config = saved_config
                 if mode not in ('simulator','physical'):
                     raise ValueError('modo no válido')
             except (OSError,ValueError,KeyError,TypeError):
-                store.close()
                 parser.error('No se pudo leer el modo de conexión guardado.')
         if settings.dedicated_mode:
             mode = settings.dedicated_mode
         if settings.fixed_serial_port and mode == 'physical':
             selected_port = settings.fixed_serial_port
+
+        stopping = False
+
+        def stop(signum, frame):
+            nonlocal stopping
+            stopping = True
+
+        def serve_until_stopped(listener):
+            listener.timeout = 0.25
+            while not stopping:
+                listener.handle_request()
+
+        def join_thread(thread):
+            if thread.ident is not None:
+                thread.join()
+
+        def stop_worker():
+            current_adapter = worker.adapter if worker is not None else adapter
+            try:
+                if worker is None or worker.thread.ident is None:
+                    current_adapter.close()
+                else:
+                    try:
+                        worker.close()
+                    finally:
+                        join_thread(worker.thread)
+            finally:
+                # The simulator may still be finishing a SQLite write after a close timeout.
+                owned_adapter = worker.adapter if worker is not None else adapter
+                if isinstance(owned_adapter, SimulatedRTU):
+                    join_thread(owned_adapter.thread)
+
+        def stop_power():
+            power.stop_event.set()
+            join_thread(power)
+
+        def stop_updater():
+            if updater is not None:
+                updater.close()
 
         def adapter_factory(selected, port=None):
             if selected == 'simulator':
@@ -105,71 +146,81 @@ def main():
                 return [settings.fixed_serial_port] if Path(settings.fixed_serial_port).exists() else []
             return available_serial_ports()
 
-        worker = Worker(adapter_factory(mode, selected_port), store,
-                        adapter_factory=adapter_factory, settings_path=settings_path,
-                        serial_ports=serial_ports,
-                        selected_port=selected_port,
-                        default_port=serial_config.port,
-                        probe_factory=probe_factory if not settings.dedicated_mode and serial_dependencies_available() else None,
-                        dedicated=bool(settings.dedicated_mode))
-        updater = ProgramUpdater.for_service(base, args.data_dir.resolve(), args.port, worker, host=args.host, service=settings.service_unit)
-        power = PowerMonitor(worker)
-        app = bridge = proxy = proxy_thread = None
-        try:
-            if mqtt_config:
-                from .mqtt_bridge import MQTTBridge
-                bridge = MQTTBridge(worker, store, mqtt_config, args.data_dir/'mqtt-commands.sqlite3')
-            try:
-                app = Application(worker, store, token, args.host, bridge, auth_record, updater,
-                                  oven_name=settings.oven_name, peer_name=settings.peer_name, peer_url=settings.peer_url,
-                                  local_oven_switch=os.environ.get('CJD_LOCAL_OVEN_SWITCH') == '1')
-                server = serve(app, args.host, args.port)
-            except OSError as exc:
-                parser.exit(1, f"No se puede abrir el servidor local: {exc}\n")
-            if settings.tailscale_proxy_port is not None:
+        with ExitStack() as lifetime:
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                lifetime.callback(signal.signal, sig, signal.signal(sig, stop))
+            store = Store(args.data_dir / "cjd.sqlite3")
+            lifetime.callback(store.close)
+            opened = False
+
+            def record_close():
+                if opened:
+                    store.event('panel_closed', 'system', f'Panel cerrado · versión {__version__}.')
+
+            lifetime.callback(record_close)
+            updater = None
+            with ExitStack() as services:
+                services.callback(stop_updater)
                 try:
-                    proxy = serve_tailscale_proxy(app, settings.tailscale_proxy_port)
-                except OSError as exc:
-                    print(f'No se puede abrir el puerto local PROXY de Tailscale: {exc}', file=sys.stderr, flush=True)
-                else:
-                    proxy_thread = Thread(target=proxy.serve_forever, name='tailscale-proxy')
-                    proxy_thread.start()
-            worker.start()
-            power.start()
-            app.backups.thread.start()
-            if bridge:
-                bridge.start()
-                print(f'MQTT opcional: {mqtt_config.host}:{mqtt_config.port} · {mqtt_config.topic_prefix}', flush=True)
-            def stop(signum, frame):
-                raise KeyboardInterrupt
-            signal.signal(signal.SIGTERM, stop)
-            print(f"CJD Control Panel {__version__} · http://{args.host}:{server.server_port}", flush=True)
-            print(f"Modo inicial: {mode}. Puerto físico configurado: {selected_port or serial_config.port}.",flush=True)
-            store.event('panel_opened', 'system', f'Panel iniciado · versión {__version__}.')
-            try:
-                server.serve_forever()
-            except KeyboardInterrupt:
-                pass
-            finally:
-                server.server_close()
-                store.event('panel_closed', 'system', f'Panel cerrado · versión {__version__}.')
-        finally:
-            if app is not None:
-                app.backups.close()
-            power.stop_event.set()
-            if power.is_alive():
-                power.join(3)
-            if proxy_thread:
-                proxy.shutdown()
-                proxy.server_close()
-                proxy_thread.join()
-            if bridge:
-                bridge.close()
-            if worker.thread.is_alive():
-                worker.close()
-            else:
-                worker.adapter.close()
-            store.close()
+                    adapter = adapter_factory(mode, selected_port)
+                    worker = None
+                    services.callback(stop_worker)
+                    worker = Worker(adapter, store,
+                                    adapter_factory=adapter_factory, settings_path=settings_path,
+                                    serial_ports=serial_ports, selected_port=selected_port,
+                                    default_port=serial_config.port,
+                                    probe_factory=probe_factory if not settings.dedicated_mode and serial_dependencies_available() else None,
+                                    dedicated=bool(settings.dedicated_mode))
+                    updater = ProgramUpdater.for_service(base, args.data_dir.resolve(), args.port, worker,
+                                                         host=args.host, service=settings.service_unit)
+                    power = PowerMonitor(worker)
+                    services.callback(stop_power)
+                    bridge = None
+                    if mqtt_config:
+                        from .mqtt_bridge import MQTTBridge
+                        bridge = MQTTBridge(worker, store, mqtt_config, args.data_dir/'mqtt-commands.sqlite3')
+                        services.callback(bridge.close)
+                    try:
+                        app = Application(worker, store, token, args.host, bridge, auth_record, updater,
+                                          oven_name=settings.oven_name, peer_name=settings.peer_name, peer_url=settings.peer_url,
+                                          local_oven_switch=os.environ.get('CJD_LOCAL_OVEN_SWITCH') == '1')
+                        services.callback(app.backups.close)
+                        if app.oven_directory:
+                            services.callback(app.oven_directory.close)
+                        server = serve(app, args.host, args.port)
+                        services.callback(server.server_close)
+                    except OSError as exc:
+                        parser.exit(1, f"No se puede abrir el servidor local: {exc}\n")
+                    if (not anonymous and not auth_record and (not token or len(token) < 20)
+                            and not ip_address(server.server_address[0]).is_loopback):
+                        parser.exit(1, "La dirección HTTP real requiere autenticación.\n")
+                    if stopping:
+                        return 0
+                    if settings.tailscale_proxy_port is not None:
+                        try:
+                            proxy = serve_tailscale_proxy(app, settings.tailscale_proxy_port)
+                        except OSError as exc:
+                            print(f'No se puede abrir el puerto local PROXY de Tailscale: {exc}', file=sys.stderr, flush=True)
+                        else:
+                            services.callback(proxy.server_close)
+                            proxy_thread = Thread(target=serve_until_stopped, args=(proxy,), name='tailscale-proxy')
+                            services.callback(join_thread, proxy_thread)
+                            proxy_thread.start()
+                    worker.start()
+                    power.start()
+                    app.backups.thread.start()
+                    if bridge:
+                        bridge.start()
+                        print(f'MQTT opcional: {mqtt_config.host}:{mqtt_config.port} · {mqtt_config.topic_prefix}', flush=True)
+                    print(f"CJD Control Panel {__version__} · http://{args.host}:{server.server_port}", flush=True)
+                    print(f"Modo inicial: {mode}. Puerto físico configurado: {selected_port or serial_config.port}.", flush=True)
+                    store.event('panel_opened', 'system', f'Panel iniciado · versión {__version__}.')
+                    opened = True
+                    serve_until_stopped(server)
+                finally:
+                    stopping = True
+                    if updater is not None:
+                        updater.stopping.set()
     return 0
 
 

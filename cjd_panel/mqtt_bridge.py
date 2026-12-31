@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import importlib
 import json
+import logging
 import math
 from pathlib import Path
 import queue
@@ -17,6 +18,9 @@ import uuid
 from . import __version__
 from .model import integer, profile, utcnow
 from .modbus import CommunicationError
+from .store import SQLITE_TIMEOUT_SECONDS
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -50,7 +54,7 @@ class MQTTConfig:
         try:
             data = json.loads(Path(path).read_text())
             return cls(**data)
-        except (OSError, ValueError, TypeError) as exc:
+        except (OSError, ValueError, TypeError):
             raise ValueError('No se pudo cargar la configuración MQTT; revisa el archivo privado.') from None
 
 
@@ -83,7 +87,7 @@ class CommandJournal:
     """Deduplicación persistente; nunca reanudar órdenes tras reiniciar el proceso."""
     def __init__(self, path):
         self.lock = threading.RLock()
-        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db = sqlite3.connect(path, check_same_thread=False, timeout=SQLITE_TIMEOUT_SECONDS)
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('PRAGMA synchronous=FULL')
         self.db.execute('CREATE TABLE IF NOT EXISTS commands (id TEXT PRIMARY KEY,received REAL,status TEXT)')
@@ -115,20 +119,36 @@ ACTIONS = {'run/set': ('run', 'run'), 'stop/set': ('stop', 'stop'),
            'curva/set': ('escritura_curva', 'load_segments')}
 
 
-def decode_command(suffix, raw, retained=False):
-    if retained:
-        raise ValueError('retained_action_rejected: no se ejecutan órdenes retenidas.')
+def _command_data(raw):
     if len(raw) > 65536:
         raise ValueError('Mensaje MQTT demasiado grande.')
-    data = json.loads(raw.decode('utf-8')) if raw else {}
+    try:
+        data = json.loads(raw.decode('utf-8')) if raw else {}
+    except RecursionError as exc:
+        raise ValueError('Mensaje MQTT demasiado anidado.') from exc
     if not isinstance(data, dict):
         raise ValueError('El mensaje MQTT debe ser un objeto JSON.')
+    return data
+
+
+def _command_id(data):
+    ident = data.get('command_id')
+    return ident.strip() if isinstance(ident, str) and len(ident) <= 128 and ident.isprintable() else None
+
+
+def decode_command(suffix, raw, retained=False):
+    data = _command_data(raw)
+    return _decode_command(suffix, data, retained, _command_id(data))
+
+
+def _decode_command(suffix, data, retained, ident):
+    if retained:
+        raise ValueError('retained_action_rejected: no se ejecutan órdenes retenidas.')
     if suffix == 'curvas/get':
         return 'read', {}, None, None
     command, operation = ACTIONS[suffix]
-    ident = data.get('command_id')
-    if not isinstance(ident, str) or not ident.strip() or len(ident) > 128:
-        raise ValueError('missing_command_id: falta command_id.')
+    if not ident:
+        raise ValueError('missing_command_id: falta un command_id válido.')
     if data.get('command') != command:
         raise ValueError('invalid_command: la orden no coincide con el tema MQTT.')
     stamp = data.get('issued_at')
@@ -160,25 +180,28 @@ def decode_command(suffix, raw, retained=False):
             normalized.append({'temperature': segment.get('temperatura'), 'minutes': segment.get('tiempo')})
         payload['segments'] = profile({'name': data.get('nombre') or 'Curva de Home Assistant',
                                        'segments': normalized})['segments']
-    return operation, payload, ident.strip(), time.monotonic()+max(0, ttl-age)
+    return operation, payload, ident, time.monotonic()+max(0, ttl-age)
 
 
 class MQTTBridge:
     def __init__(self, worker, store, config, journal_path, client=None):
         self.worker, self.store, self.config = worker, store, config
         self.client = client if client is not None else paho_client(config)
-        self.journal = CommandJournal(journal_path)
         self.store.enable_mqtt_history()
         self.lock = threading.RLock()
         self.stop_event = threading.Event()
         self.connected = False
         self.ready = False
         self.generation = 0
+        self.subscription_mid = None
         self.error = None
         self.last_published = None
         self.pending = {}
-        self.results = queue.Queue(maxsize=128)
-        self.event_cursor = max((e['id'] for e in store.events()), default=0)
+        # Each notification belongs to an entry in pending (at most 32).
+        self.results = queue.SimpleQueue()
+        self.event_destination = json.dumps([config.host.casefold(), config.port, config.tls, config.topic_prefix])
+        self.event_cursor = store.mqtt_event_cursor(self.event_destination)
+        self.event_inflight = None
         self.last_memories = None
         self.history_inflight = None
         self.last_mode = None
@@ -188,13 +211,15 @@ class MQTTBridge:
         self.client.on_connect_fail = self._on_connect_fail
         self.client.on_subscribe = self._on_subscribe
         self.client.on_message = self._on_message
+        self.journal = CommandJournal(journal_path)
 
     def snapshot(self):
         with self.lock:
-            return dict(enabled=True, connected=self.connected, subscribed=self.ready,
-                        host=self.config.host, port=self.config.port, topic_prefix=self.config.topic_prefix,
-                        error=self.error, last_published=self.last_published, mode=self.worker.snapshot(compact=True).get('mode','simulator'),
-                        history_pending=self.store.mqtt_history_pending())
+            state = dict(enabled=True, connected=self.connected, subscribed=self.ready,
+                         host=self.config.host, port=self.config.port, topic_prefix=self.config.topic_prefix,
+                         error=self.error, last_published=self.last_published)
+        return dict(state, mode=self.worker.snapshot(compact=True).get('mode','simulator'),
+                    history_pending=self.store.mqtt_history_pending())
 
     def start(self):
         self.client.connect_async(self.config.host, self.config.port, keepalive=20)
@@ -205,12 +230,15 @@ class MQTTBridge:
         with self.lock:
             self.connected, self.ready, self.error = connected, False, error
             self.generation += 1
+            self.subscription_mid = None
             self.last_memories = None
             pending = list(self.pending.values()) if not connected else []
         for future in pending:
             future.cancel()
 
     def _on_connect(self, client, userdata, flags, reason_code, properties):
+        if self.stop_event.is_set():
+            return
         if reason_code != 0:
             self._set_connection(False, 'Broker MQTT rechazó la conexión.')
             return
@@ -221,14 +249,22 @@ class MQTTBridge:
         if rc:
             self._set_connection(False, 'No se pudo solicitar la suscripción MQTT.')
             client.disconnect()
+        else:
+            with self.lock:
+                self.subscription_mid = mid
 
     def _on_subscribe(self, client, userdata, mid, reason_codes, properties):
-        if any(getattr(code, 'is_failure', False) or (isinstance(code, int) and code >= 128) for code in reason_codes):
+        rejected = (len(reason_codes) != len(ACTIONS) + 2 or any(
+            getattr(code, 'is_failure', False) or (isinstance(code, int) and code >= 128) for code in reason_codes))
+        with self.lock:
+            if self.stop_event.is_set() or not self.connected or mid != self.subscription_mid:
+                return
+            self.subscription_mid = None
+            self.ready = not rejected
+        if rejected:
             self._set_connection(False, 'El broker rechazó una suscripción MQTT.')
             client.disconnect()
             return
-        with self.lock:
-            self.ready = self.connected
         self._publish('mqtt/availability', 'online', retain=True)
         self._discovery()
         self.publish_state()
@@ -266,34 +302,52 @@ class MQTTBridge:
         if suffix not in ACTIONS and suffix != 'curvas/get':
             return
         ident = None
+        claimed = False
         command = ACTIONS.get(suffix, ('curvas_get',))[0]
+        generation = self.generation
+
+        def authorized():
+            return not self.stop_event.is_set() and self.ready and self.generation == generation
+
         try:
-            if len(message.payload) <= 65536:
-                candidate = json.loads(message.payload.decode('utf-8')) if message.payload else {}
-                if isinstance(candidate, dict) and isinstance(candidate.get('command_id'), str) and len(candidate['command_id']) <= 128:
-                    ident = candidate['command_id']
-            operation, payload, ident, deadline = decode_command(suffix, message.payload, message.retain)
-            if not self.ready or not self.worker.snapshot(compact=True)['online']:
+            data = _command_data(message.payload)
+            ident = _command_id(data)
+            operation, payload, ident, deadline = _decode_command(suffix, data, message.retain, ident)
+            if not authorized() or not self.worker.snapshot(compact=True)['online']:
                 raise ValueError('modbus_offline: el programador no está sincronizado.')
-            if ident is not None and not self.journal.claim(ident):
-                self._result(ident, command, 'duplicate', 'duplicate_command', 'Orden ya recibida; no se repite.')
-                return
+            if ident is not None:
+                claimed = self.journal.claim(ident)
+                if not claimed:
+                    self._result(ident, command, 'duplicate', 'duplicate_command', 'Orden ya recibida; no se repite.')
+                    return
             with self.lock:
+                if not authorized():
+                    raise ValueError('La conexión MQTT cambió antes de encolar la orden.')
                 if len(self.pending) >= 32:
                     raise ValueError('Hay demasiadas órdenes MQTT pendientes.')
-            generation = self.generation
-            future = self.worker.submit(operation, payload, origin='mqtt', deadline=deadline,
-                                        guard=lambda: self.ready and self.generation == generation)
-            key = ident or uuid.uuid4().hex
-            with self.lock:
+                future = self.worker.submit(operation, payload, origin='mqtt', deadline=deadline, guard=authorized)
+                key = ident or uuid.uuid4().hex
                 self.pending[key] = future
+        except sqlite3.Error:
+            logger.exception('No se pudo registrar la orden MQTT.')
+            self._result(ident, command, 'rejected', 'journal_unavailable', 'El registro de órdenes MQTT no está disponible.')
+            return
+        except (ValueError, KeyError, UnicodeError) as exc:
+            if claimed:
+                self._record_result(ident, 'rejected')
+            self._result(ident, command, 'rejected', 'invalid_command', str(exc))
+            return
+        try:
             if ident:
                 self._result(ident, command, 'accepted', 'ok', 'Orden recibida; pendiente de verificar en RTU.')
-            future.add_done_callback(lambda f: self.results.put_nowait((key, ident, command, f)))
-        except (ValueError, KeyError, UnicodeError) as exc:
-            if ident:
-                self.journal.status(ident, 'rejected')
-            self._result(ident, command, 'rejected', 'invalid_command', str(exc))
+        finally:
+            future.add_done_callback(lambda f: self.results.put((key, ident, command, f)))
+
+    def _record_result(self, ident, status):
+        try:
+            self.journal.status(ident, status)
+        except sqlite3.Error:
+            logger.exception('No se pudo guardar el resultado de la orden MQTT.')
 
     def _drain_results(self):
         while True:
@@ -313,14 +367,16 @@ class MQTTBridge:
             except Exception as exc:
                 status, code, message = 'rejected', 'command_rejected', str(exc)
             if ident:
-                self.journal.status(ident, status)
+                self._record_result(ident, status)
                 self._result(ident, command, status, code, message)
             self.last_memories = None
             self.publish_state()
 
     def publish_state(self):
-        if not self.connected or not self.ready:
-            return
+        with self.lock:
+            if not self.connected or not self.ready:
+                return
+            generation = self.generation
         s = self.worker.snapshot(compact=True)
         online = s['online']
         state = s.get('state') if online else None
@@ -345,8 +401,10 @@ class MQTTBridge:
                 for n,p in enumerate(points)] for i,points in s['memories'].items()})
         signature = json.dumps(memories, sort_keys=True)
         if signature != self.last_memories:
-            self._publish('curva', memories, retain=True)
-            self.last_memories = signature
+            info = self._publish('curva', memories, retain=True)
+            with self.lock:
+                if info is not None and info.rc == 0 and generation == self.generation:
+                    self.last_memories = signature
         self.last_published = utcnow()
 
     def _discovery(self):
@@ -406,6 +464,45 @@ class MQTTBridge:
             self.store.mqtt_history_ack(item['sequence'])
             self.history_inflight = None
 
+    def _publish_events(self, mode):
+        if not self.connected or not self.ready:
+            return
+        cursor = self.store.mqtt_event_cursor(self.event_destination)
+        if self.event_cursor != cursor:
+            self.event_cursor, self.event_inflight = cursor, None
+        if self.event_inflight is not None and not self._confirm_event():
+            return
+        # Read the oldest pending page. The next cycle resumes at the last confirmed event.
+        events = self.store.events(after=self.event_cursor)
+        if self.store.mqtt_event_cursor(self.event_destination) != self.event_cursor:
+            return
+        for event in events:
+            if self.stop_event.is_set() or not self.connected or not self.ready:
+                break
+            info = self._publish('event', dict(evento=event['kind'], tipo='EVENTO', mensaje=event['message'],
+                timestamp=event['timestamp'], origen=event['origin'], coccion_id=event['firing_id'],
+                mode=mode))
+            if info is None or info.rc != 0:
+                break
+            self.event_inflight = (event['id'], info)
+            if not self._confirm_event():
+                break
+
+    def _confirm_event(self):
+        ident, info = self.event_inflight
+        try:
+            info.wait_for_publish(timeout=0.1)
+            if not info.is_published():
+                return False
+        except (RuntimeError, ValueError):
+            self.event_inflight = None
+            return False
+        saved = self.store.acknowledge_mqtt_event(self.event_destination, self.event_cursor, ident)
+        if saved:
+            self.event_cursor = ident
+        self.event_inflight = None
+        return saved
+
     def _run(self):
         while not self.stop_event.is_set():
             try:
@@ -416,13 +513,7 @@ class MQTTBridge:
                     self.last_mode = mode
                 self._publish_history()
                 self.publish_state()
-                if self.connected and self.ready:
-                    events = self.store.events()
-                    for event in sorted((e for e in events if e['id'] > self.event_cursor), key=lambda e:e['id']):
-                        self._publish('event', dict(evento=event['kind'], tipo='EVENTO', mensaje=event['message'],
-                            timestamp=event['timestamp'], origen=event['origin'], coccion_id=event['firing_id'],
-                            mode=mode))
-                        self.event_cursor = event['id']
+                self._publish_events(mode)
             except Exception:
                 with self.lock:
                     self.error = 'Error al publicar MQTT; el control local sigue disponible.'
@@ -437,16 +528,22 @@ class MQTTBridge:
         for future in futures:
             future.cancel()
         if self.thread.is_alive():
-            self.thread.join(4)
-        self._drain_results()
-        if self.connected:
-            self._publish('modbus/availability', 'offline', retain=True)
-            info = self._publish('mqtt/availability', 'offline', retain=True)
-            if info is not None:
-                try:
-                    info.wait_for_publish(timeout=2)
-                except (RuntimeError, ValueError):
-                    pass
-        self.client.disconnect()
-        self.client.loop_stop()
-        self.journal.close()
+            self.thread.join()
+        try:
+            self._drain_results()
+            if self.event_inflight is not None:
+                self._confirm_event()
+            if self.connected:
+                self._publish('modbus/availability', 'offline', retain=True)
+                info = self._publish('mqtt/availability', 'offline', retain=True)
+                if info is not None:
+                    try:
+                        info.wait_for_publish(timeout=2)
+                    except (RuntimeError, ValueError):
+                        pass
+        finally:
+            try:
+                self.client.disconnect()
+            finally:
+                self.client.loop_stop()
+                self.journal.close()

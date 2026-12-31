@@ -1,15 +1,20 @@
 """Contrato MQTT histórico sobre simulador; sin broker ni horno físico."""
+from concurrent.futures import Future
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import sqlite3
+import subprocess
+import sys
 import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from cjd_panel.mqtt_bridge import MQTTBridge, MQTTConfig, CommandJournal, decode_command
 from cjd_panel.modbus import SimulatedRTU
-from cjd_panel.store import Store
+from cjd_panel.store import Store, SQLITE_TIMEOUT_SECONDS
 from cjd_panel.worker import Worker
 
 
@@ -84,6 +89,101 @@ class MQTTTest(unittest.TestCase):
         self.assertEqual(len(self.adapter.furnace.write_log),count)
         self.assertEqual(self.results()[-1]['status'],'duplicate')
 
+    def test_invalid_replay_preserves_the_original_journal_result(self):
+        data = envelope('run', memoria=1)
+        self.send('run/set', data)
+        self.send('run/set', {**data, 'ttl_seconds': True})
+        self.assertEqual(self.results()[-1]['status'], 'rejected')
+        row = self.bridge.journal.db.execute('SELECT status FROM commands WHERE id=?', (data['command_id'],)).fetchone()
+        self.assertEqual(row[0], 'succeeded')
+
+    def test_journal_failure_or_connection_change_prevents_enqueue(self):
+        with patch.object(self.bridge.journal, 'claim', side_effect=sqlite3.OperationalError('registro ocupado')), \
+                self.assertLogs('cjd_panel.mqtt_bridge'):
+            self.send('run/set', envelope('run', memoria=1))
+        self.assertEqual(self.results()[-1]['code'], 'journal_unavailable')
+
+        claim = self.bridge.journal.claim
+
+        def claim_during_reconnect(ident):
+            claimed = claim(ident)
+            self.bridge._set_connection(False)
+            self.bridge._set_connection(True)
+            self.bridge.ready = True
+            return claimed
+
+        with patch.object(self.bridge.journal, 'claim', side_effect=claim_during_reconnect):
+            self.send('run/set', envelope('run', memoria=1))
+        self.assertEqual(self.results()[-1]['status'], 'rejected')
+        self.assertFalse(self.adapter.furnace.write_log)
+
+    def test_completed_commands_stay_pending_until_all_results_are_drained(self):
+        requests = [envelope('run', memoria=1) for _ in range(32)]
+        futures = [Future() for _ in requests]
+        with patch.object(self.worker, 'submit', side_effect=futures) as submit:
+            for data in requests:
+                message = SimpleNamespace(topic=self.config.topic_prefix + '/run/set',
+                                          payload=json.dumps(data).encode(), retain=False)
+                self.bridge._on_message(self.client, None, message)
+            for future in futures:
+                future.set_result({})
+            self.assertEqual(len(self.bridge.pending), 32)
+            self.send('run/set', envelope('run', memoria=1))
+            self.assertEqual(submit.call_count, 32)
+        succeeded = [event['command_id'] for event in self.results() if event['status'] == 'succeeded']
+        self.assertEqual(succeeded, [data['command_id'] for data in requests])
+        self.assertFalse(self.bridge.pending)
+        self.assertEqual(self.bridge.journal.db.execute('PRAGMA busy_timeout').fetchone()[0],
+                         SQLITE_TIMEOUT_SECONDS * 1000)
+
+    def test_event_burst_resumes_in_order_after_backpressure_and_disconnect(self):
+        for index in range(230):
+            self.store.event('test_burst', 'system', str(index))
+        publish = self.client.publish
+        blocked = True
+
+        def pressure(topic, payload, **kwargs):
+            if blocked and json.loads(payload)['mensaje'] == '18':
+                return SimpleNamespace(rc=15)
+            return publish(topic, payload, **kwargs)
+
+        with patch.object(self.client, 'publish', side_effect=pressure):
+            self.bridge._publish_events('simulator')
+            self.assertEqual([event['mensaje'] for event in self.results()], [str(i) for i in range(18)])
+            cursor = self.bridge.event_cursor
+            self.bridge._set_connection(False)
+            self.bridge._publish_events('simulator')
+            self.assertEqual(self.bridge.event_cursor, cursor)
+            self.bridge._set_connection(True)
+            self.bridge.ready = True
+            blocked = False
+            for _ in range(3):
+                self.bridge._publish_events('simulator')
+        self.assertEqual([event['mensaje'] for event in self.results()], [str(i) for i in range(230)])
+        self.assertFalse(self.store.events(after=self.bridge.event_cursor))
+
+    def test_event_cursor_waits_for_puback_before_sending_next_event(self):
+        self.store.event('mqtt_test', 'system', 'primero')
+        self.store.event('mqtt_test', 'system', 'segundo')
+        cursor = self.bridge.event_cursor
+        publish = self.client.publish
+        acknowledged = False
+
+        def delayed(*args, **kwargs):
+            info = publish(*args, **kwargs)
+            info.is_published = lambda: acknowledged
+            return info
+
+        with patch.object(self.client, 'publish', side_effect=delayed):
+            self.bridge._publish_events('simulator')
+            self.bridge._publish_events('simulator')
+            self.assertEqual(self.store.mqtt_event_cursor(self.bridge.event_destination), cursor)
+            self.assertEqual([event['mensaje'] for event in self.results()], ['primero'])
+            acknowledged = True
+            self.bridge._publish_events('simulator')
+        self.assertEqual([event['mensaje'] for event in self.results()], ['primero', 'segundo'])
+        self.assertFalse(self.store.events(after=self.bridge.event_cursor))
+
     def test_rejected_retained_expired_missing_memory_mismatch(self):
         cases=[(envelope('run',memoria=1),True),
                ({**envelope('run',memoria=1),'issued_at':'2000-01-01T00:00:00Z'},False),
@@ -122,6 +222,21 @@ class MQTTTest(unittest.TestCase):
         curve=json.loads(payload)
         self.assertEqual(len(curve['memorias']),4)
         self.assertEqual(curve['memorias']['1'][0]['segmento'],1)
+
+    def test_curve_publication_retries_if_paho_could_not_enqueue_it(self):
+        publish = self.client.publish
+
+        def queue_full(topic, *args, **kwargs):
+            if topic == self.config.topic_prefix + '/curva':
+                return SimpleNamespace(rc=15)
+            return publish(topic, *args, **kwargs)
+
+        with patch.object(self.client, 'publish', side_effect=queue_full):
+            self.bridge.publish_state()
+        self.assertIsNone(self.bridge.last_memories)
+        self.bridge.publish_state()
+        self.assertTrue(any(topic.endswith('/curva') for topic, *_ in self.client.messages))
+        self.assertIsNotNone(self.bridge.last_memories)
 
     def test_offline_rejects_actions_without_writes(self):
         self.adapter.simulate('offline')
@@ -164,6 +279,8 @@ class MQTTTest(unittest.TestCase):
         self.bridge._on_disconnect(self.client,None,None,0,None)
         self.assertFalse(self.bridge.ready)
         self.bridge._on_connect(self.client,None,None,0,None)
+        self.assertFalse(self.bridge.ready)
+        self.bridge._on_subscribe(self.client,None,2,[0]*8,None)
         self.assertFalse(self.bridge.ready)
         self.bridge._on_subscribe(self.client,None,1,[0]*8,None)
         self.assertTrue(self.bridge.ready)
@@ -223,6 +340,63 @@ class MQTTTest(unittest.TestCase):
         self.bridge._on_message(self.client,None,SimpleNamespace(topic='homeassistant/status',payload=b'online',retain=False))
         self.assertTrue(any(t.startswith('homeassistant/') for t,_,_,_ in self.client.messages))
         self.assertTrue(any(t.endswith('/state') for t,_,_,_ in self.client.messages))
+
+
+class MQTTEventRestartTest(unittest.TestCase):
+    def test_process_restart_redelivers_only_events_without_persisted_ack(self):
+        script = """
+import json
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+from cjd_panel.mqtt_bridge import MQTTBridge, MQTTConfig
+from cjd_panel.store import Store
+
+directory = Path(sys.argv[1])
+first = sys.argv[2] == 'first'
+messages = []
+
+class Broker:
+    def publish(self, topic, payload, **kwargs):
+        if not topic.endswith('/event'):
+            return None
+        message = json.loads(payload)['mensaje']
+        messages.append(message)
+        return SimpleNamespace(rc=0, wait_for_publish=lambda **kw: None,
+                               is_published=lambda: not first or message == 'confirmado')
+
+    def disconnect(self):
+        pass
+
+    def loop_stop(self):
+        pass
+
+store = Store(directory / 'panel.sqlite3')
+if first:
+    store.event('test', 'system', 'histórico')
+bridge = MQTTBridge(None, store, MQTTConfig('localhost'), directory / 'mqtt.sqlite3', Broker())
+bridge.connected = bridge.ready = True
+if first:
+    for label in ('confirmado', 'sin confirmar', 'en espera'):
+        store.event('test', 'system', label)
+bridge._publish_events('simulator')
+print(json.dumps(messages), flush=True)
+if first:
+    os._exit(0)
+bridge.close()
+store.close()
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            def run(phase):
+                result = subprocess.run([sys.executable, '-B', '-c', script, directory, phase],
+                                        check=True, capture_output=True, text=True, timeout=10)
+                return json.loads(result.stdout)
+
+            self.assertEqual(run('first'), ['confirmado', 'sin confirmar'])
+            self.assertEqual(run('restart'), ['sin confirmar', 'en espera'])
+            self.assertEqual(run('restart'), [])
 
 
 class MQTTValidationTest(unittest.TestCase):

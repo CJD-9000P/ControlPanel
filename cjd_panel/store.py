@@ -1,5 +1,6 @@
-"""Persistencia transaccional SQLite; timestamps UTC y snapshots inmutables."""
+"""Persistencia transaccional SQLite y snapshots de cocción en UTC."""
 import json
+import logging
 from collections import OrderedDict, defaultdict
 from contextlib import closing, contextmanager
 from datetime import datetime
@@ -9,7 +10,7 @@ import re
 import sqlite3
 import threading
 import uuid
-from .model import integer, profile, utcnow
+from .model import integer, memory_pairs, profile, utcnow
 from .analysis import summarize, curve_key, chart_data, segment_observed_times
 from .controller_settings import LIMITS, validate_settings
 
@@ -41,6 +42,8 @@ def validate_capture(raw):
 SCHEMA_VERSION = 6
 MAX_CLOSED_CHARTS = 12
 MAX_PHOTO_BYTES = 500_000
+SQLITE_TIMEOUT_SECONDS = 10
+logger = logging.getLogger(__name__)
 
 
 class ProfileNameConflict(ValueError):
@@ -68,9 +71,11 @@ class Store:
         # Cache only the derived series and statistics; read mutable metadata from SQLite.
         self._closed_charts = OrderedDict()
         self._history_generation = 0
+        # If both locks are needed, acquire self.lock before the chart cache lock.
+        # Cache readers use a separate SQLite connection and release this lock before I/O.
         self._closed_charts_lock = threading.Lock()
         self.mqtt_history_enabled = False
-        self.db = sqlite3.connect(self.path, check_same_thread=False)
+        self.db = sqlite3.connect(self.path, check_same_thread=False, timeout=SQLITE_TIMEOUT_SECONDS)
         self.db.row_factory = sqlite3.Row
         schema = self.db.execute('PRAGMA user_version').fetchone()[0]
         if schema > SCHEMA_VERSION:
@@ -135,10 +140,12 @@ class Store:
         CREATE INDEX IF NOT EXISTS readings_firing_time ON readings(firing_id,timestamp);
         CREATE INDEX IF NOT EXISTS open_firings ON firings(id) WHERE ended_at IS NULL;
         CREATE TABLE IF NOT EXISTS events (
-          id INTEGER PRIMARY KEY, firing_id TEXT REFERENCES firings(id),
+          id INTEGER PRIMARY KEY AUTOINCREMENT, firing_id TEXT REFERENCES firings(id),
           timestamp TEXT NOT NULL, kind TEXT NOT NULL, origin TEXT NOT NULL,
           message TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS events_firing ON events(firing_id,id);
+        CREATE TABLE IF NOT EXISTS mqtt_event_cursors (
+          destination TEXT PRIMARY KEY, event_id INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS mqtt_history_runs (run_id TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS mqtt_history_outbox (
           sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -147,6 +154,7 @@ class Store:
         ''')
         # Migración aditiva del esquema inicial; no elimina perfiles ni lecturas.
         with self.lock, self.db:
+            self.db.execute('BEGIN IMMEDIATE')
             profile_columns = {r['name'] for r in self.db.execute('PRAGMA table_info(profiles)')}
             if 'favorite' not in profile_columns:
                 self.db.execute('ALTER TABLE profiles ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0')
@@ -158,6 +166,17 @@ class Store:
                 self.db.execute("UPDATE firings SET curve_name=name")
             if 'mode' not in columns:
                 self.db.execute("ALTER TABLE firings ADD COLUMN mode TEXT NOT NULL DEFAULT 'simulator'")
+            definition = self.db.execute("SELECT sql FROM sqlite_schema WHERE name='events'").fetchone()[0]
+            if 'AUTOINCREMENT' not in definition.upper():
+                # Keep the schema-6 column layout, but never reuse an event ID after deletion.
+                self.db.execute('ALTER TABLE events RENAME TO events_before_cursor')
+                self.db.execute('''CREATE TABLE events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, firing_id TEXT REFERENCES firings(id),
+                    timestamp TEXT NOT NULL, kind TEXT NOT NULL, origin TEXT NOT NULL, message TEXT NOT NULL)''')
+                fields = 'id, firing_id, timestamp, kind, origin, message'
+                self.db.execute(f'INSERT INTO events ({fields}) SELECT {fields} FROM events_before_cursor')
+                self.db.execute('DROP TABLE events_before_cursor')
+                self.db.execute('CREATE INDEX events_firing ON events(firing_id,id)')
             self.db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
         # No asumir continuidad tras reiniciar la app; no se envía STOP ni RUN al CJD.
         with self.lock, self.db:
@@ -382,9 +401,11 @@ class Store:
     def simulator_memories(self):
         with self.lock:
             rows = self.db.execute('SELECT memory, segments FROM simulator_memories')
-            return {row['memory']: json.loads(row['segments']) for row in rows}
+            return {row['memory']: memory_pairs(json.loads(row['segments'])) for row in rows}
 
     def save_simulator_memory(self, memory, segments):
+        integer(memory, "Memoria", 1, 4)
+        segments = memory_pairs(segments)
         with self.lock, self.db:
             self.db.execute('''INSERT INTO simulator_memories (memory, segments) VALUES (?, ?)
               ON CONFLICT(memory) DO UPDATE SET segments=excluded.segments''',
@@ -645,6 +666,7 @@ class Store:
                     raise ValueError('Cambiaron las memorias coincidentes. Revisa las opciones de guardado.')
                 targets = [candidates[slot] for slot in requested]
             ident = ident or creation_id or uuid.uuid4().hex
+            # Use the default favorite for new profiles and keep it when editing.
             self.db.execute('''INSERT INTO profiles (id,name,notes,segments,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(id)
               DO UPDATE SET name=excluded.name,notes=excluded.notes,
               segments=excluded.segments,updated_at=excluded.updated_at''',
@@ -708,6 +730,30 @@ class Store:
                 rows = self.db.execute("SELECT * FROM events ORDER BY id DESC LIMIT 100")
             return [dict(r) for r in rows]
 
+    def _last_allocated_event_id(self):
+        row = self.db.execute("SELECT seq FROM sqlite_sequence WHERE name='events'").fetchone()
+        return row[0] if row else 0
+
+    def mqtt_event_cursor(self, destination):
+        with self.lock:
+            row = self.db.execute('SELECT event_id FROM mqtt_event_cursors WHERE destination=?',
+                                  (destination,)).fetchone()
+            if row:
+                return row[0]
+            # First setup starts with new activity, as previous versions did.
+            cursor = self._last_allocated_event_id()
+            with self.db:
+                self.db.execute('INSERT INTO mqtt_event_cursors VALUES (?,?)', (destination, cursor))
+            return cursor
+
+    def acknowledge_mqtt_event(self, destination, previous, event_id):
+        with self.lock, self.db:
+            # A concurrent restore can advance the cursor past imported events.
+            changed = self.db.execute('''UPDATE mqtt_event_cursors SET event_id=?
+                WHERE destination=? AND event_id=? AND event_id<?''',
+                (event_id, destination, previous, event_id))
+            return changed.rowcount == 1
+
     def start(self, name, memory, segments, origin, *, mode="simulator"):
         if mode not in ('simulator','physical'):
             raise ValueError('Origen de cocción no válido.')
@@ -723,7 +769,8 @@ class Store:
     def capture_configuration(self, ident, registers):
         data = json.dumps(dict(timestamp=utcnow(), registers=registers), separators=(',', ':'))
         with self.lock, self.db:
-            self.db.execute('INSERT INTO firing_configurations VALUES (?,?)', (ident, data))
+            self.db.execute('''INSERT INTO firing_configurations(firing_id,capture) VALUES (?,?)
+                ON CONFLICT(firing_id) DO UPDATE SET capture=excluded.capture''', (ident, data))
 
     @staticmethod
     def _capture(db, ident):
@@ -862,22 +909,28 @@ class Store:
                     ON CONFLICT(firing_id) DO UPDATE SET photo=excluded.photo""", (ident, photo))
 
     def delete_firing(self, ident):
-        with self.lock, self.db:
-            row = self.db.execute('SELECT ended_at FROM firings WHERE id=?', (ident,)).fetchone()
-            if row is None:
-                raise KeyError('Cocción no encontrada.')
-            if row['ended_at'] is None:
-                raise ValueError('No se puede eliminar una cocción en curso.')
-            self.db.execute('DELETE FROM readings WHERE firing_id=?', (ident,))
-            self.db.execute('DELETE FROM events WHERE firing_id=?', (ident,))
-            self.db.execute('DELETE FROM firings WHERE id=?', (ident,))
-        with self._closed_charts_lock:
-            self._closed_charts.pop(ident, None)
+        with self.lock:
+            with self.db:
+                row = self.db.execute('SELECT ended_at FROM firings WHERE id=?', (ident,)).fetchone()
+                if row is None:
+                    raise KeyError('Cocción no encontrada.')
+                if row['ended_at'] is None:
+                    raise ValueError('No se puede eliminar una cocción en curso.')
+                self.db.execute('DELETE FROM readings WHERE firing_id=?', (ident,))
+                self.db.execute('DELETE FROM events WHERE firing_id=?', (ident,))
+                self.db.execute('UPDATE start_results SET firing_id=NULL WHERE firing_id=?', (ident,))
+                self.db.execute('DELETE FROM mqtt_history_runs WHERE run_id=?', (ident,))
+                # Already queued MQTT messages are independent of the local history.
+                self.db.execute('DELETE FROM firings WHERE id=?', (ident,))
+            with self._closed_charts_lock:
+                self._history_generation += 1
+                self._closed_charts.pop(ident, None)
 
     @contextmanager
     def _read_snapshot(self):
         # WAL lets the history read one consistent snapshot while the worker keeps recording.
-        with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        uri = self.path.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=SQLITE_TIMEOUT_SECONDS)) as db:
             db.row_factory = sqlite3.Row
             db.execute("BEGIN")
             yield db
@@ -952,9 +1005,12 @@ class Store:
         tables = ('profiles', 'simulator_memories', 'memory_observations', 'memory_proposals',
                   'firings', 'firing_photos', 'readings', 'events')
         saved = self.path.with_name(f'cjd.pre-restore-{uuid.uuid4().hex}.sqlite3')
+        saved_created = committed = False
         try:
-            with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as source, self.lock:
+            uri = path.resolve().as_uri() + '?mode=ro'
+            with closing(sqlite3.connect(uri, uri=True, timeout=SQLITE_TIMEOUT_SECONDS)) as source, self.lock:
                 source.execute('PRAGMA trusted_schema=OFF')
+                source.execute('BEGIN')
                 if source.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
                     raise ValueError('La copia debe usar la misma versión del esquema SQLite que el panel.')
                 source_tables = {row[0] for row in source.execute(
@@ -996,18 +1052,18 @@ class Store:
                     if any(not isinstance(ident, str) or not re.fullmatch(r'[0-9a-f]{32}', ident)
                            for (ident,) in source.execute(f'SELECT id FROM {table}')):
                         raise ValueError('La copia contiene identificadores no válidos.')
+                simulator_rows = []
                 for memory, raw in source.execute('SELECT memory,segments FROM simulator_memories'):
                     try:
-                        segments = json.loads(raw)
-                        if (not 1 <= memory <= 4 or len(segments) != 20
-                                or any(type(t) is not int or type(m) is not int or not -32768 <= t <= 32767
-                                       or not 0 <= m <= 32767 for t, m in segments)):
-                            raise ValueError()
-                    except (ValueError, TypeError):
+                        integer(memory, "Memoria", 1, 4)
+                        segments = memory_pairs(json.loads(raw))
+                    except (ValueError, TypeError, RecursionError):
                         raise ValueError('La copia contiene una memoria del simulador no válida.') from None
+                    simulator_rows.append((memory, json.dumps(segments)))
 
                 # Copy data into the existing schema so a file cannot install schema objects.
                 saved.touch(mode=0o600, exist_ok=False)
+                saved_created = True
                 self.backup(saved)
                 with self.db:
                     # Do not replay old mobile alerts from either database.
@@ -1018,6 +1074,10 @@ class Store:
                     for table in reversed(tables):
                         self.db.execute(f'DELETE FROM {table}')
                     for table in tables:
+                        if table == 'simulator_memories':
+                            self.db.executemany('INSERT INTO simulator_memories(memory,segments) VALUES (?,?)',
+                                                simulator_rows)
+                            continue
                         names = [row[1] for row in self.db.execute(f'PRAGMA table_info({table})')]
                         fields = ','.join(f'"{name}"' for name in names)
                         placeholders = ','.join('?' for _ in names)
@@ -1028,14 +1088,23 @@ class Store:
                         ended_at=COALESCE((SELECT MAX(timestamp) FROM readings WHERE firing_id=firings.id), started_at)
                         WHERE ended_at IS NULL
                     """)
+                    # The restore imports historical data, not the other installation's MQTT state.
+                    self.db.execute('UPDATE mqtt_event_cursors SET event_id=?', (self._last_allocated_event_id(),))
                     self.db.execute(
                         "INSERT INTO events(timestamp,kind,origin,message) VALUES (?,?,?,?)",
                         (utcnow(), 'backup_restored', 'system', 'Copia de seguridad SQLite restaurada.'))
+                committed = True
                 with self._closed_charts_lock:
                     self._closed_charts.clear()
                     self._history_generation += 1
         except sqlite3.DatabaseError as error:
             raise ValueError('No se pudo restaurar una copia SQLite válida del panel.') from error
+        finally:
+            if saved_created and not committed:
+                try:
+                    saved.unlink(missing_ok=True)
+                except OSError:
+                    logger.exception('No se pudo limpiar la copia previa de una restauración fallida.')
         return saved.name
 
     def backup(self, destination):

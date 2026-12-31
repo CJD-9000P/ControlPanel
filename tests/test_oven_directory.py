@@ -95,3 +95,22 @@ class OvenDirectoryTests(unittest.TestCase):
         self.assertTrue(self.primary.accepts(self.key))
         self.assertFalse(self.primary.accepts('0' * 64))
         self.assertFalse(self.secondary.accepts(self.key))
+
+    def test_refresh_retries_disk_cache_after_a_confirmed_update(self):
+        previous = self.primary.snapshot()['revision']
+
+        def send(data=None):
+            if data is not None:
+                self.primary.commit(data['entries'], data['revision'])
+            return self.primary.snapshot()['entries']
+
+        with patch.object(self.secondary, 'remote', side_effect=send):
+            with patch.object(self.secondary, 'store', side_effect=OSError('disco ocupado')), \
+                    self.assertLogs('cjd_panel.oven_directory'):
+                view = self.secondary.save_panel_view(
+                    {'name': 'Taller nuevo', 'url': self.b['url'], 'peers': [self.a],
+                     'revision': previous}, {})
+            self.assertEqual(view['name'], 'Taller nuevo')
+            self.assertEqual(OvenDirectory.load(self.root / 'secondary').snapshot()['revision'], previous)
+            self.secondary.refresh()
+        self.assertEqual(OvenDirectory.load(self.root / 'secondary').snapshot(), self.primary.snapshot())

@@ -43,6 +43,8 @@ class Worker:
         self.stop_event = threading.Event()
         self.update_until = 0
         self.lock = threading.RLock()
+        # Serialize schedule persistence before taking the state lock.
+        self._schedule_lock = threading.Lock()
         self.state = {"online": False, "mode": self.mode, "error": "Conectando con el programador…"}
         self.memories = {}
         self.next_memory_observation = 0
@@ -142,24 +144,32 @@ class Worker:
 
     def profile_memory_targets(self, ident):
         with self.lock:
-            selected = self.store.get_profile(ident)
             state = self.snapshot(compact=True)
-            return dict(version=selected['updated_at'], generation=self.generation,
-                        available=self._memory_updates_allowed(state), online=state['online'],
-                        targets=self.store.memory_targets(self._memory_source(), selected))
+            source = self._memory_source()
+            available = self._memory_updates_allowed(state)
+        selected = self.store.get_profile(ident)
+        return dict(version=selected['updated_at'], generation=state['mode_generation'],
+                    available=available, online=state['online'],
+                    targets=self.store.memory_targets(source, selected))
 
     @property
     def scheduled(self):
-        return self._schedules.get(self._schedule_origin())
+        with self.lock:
+            return self._schedules.get(self._schedule_origin())
 
-    @scheduled.setter
-    def scheduled(self, value):
-        origin = self._schedule_origin()
-        self.store.save_start(origin, value)
-        if value is None:
-            self._schedules.pop(origin, None)
-        else:
-            self._schedules[origin] = value
+    def _save_schedule(self, value, previous):
+        origin = value['origin']
+        with self._schedule_lock:
+            with self.lock:
+                now = time.time()
+                if (self._schedule_origin() != origin or self._schedules.get(origin) is not previous
+                        or (previous is not None and previous['timestamp'] <= now)):
+                    raise ValueError('La programación ha cambiado o ya llegó su hora de inicio.')
+                if value['timestamp'] <= now:
+                    raise ValueError("Elige una fecha y hora futura.")
+            self.store.save_start(origin, value)
+            with self.lock:
+                self._schedules[origin] = value
 
     @staticmethod
     def _schedule_summary(schedule, *, include_program=False):
@@ -169,7 +179,7 @@ class Worker:
         if library := schedule.get('library'):
             result['profile_name'] = library['name']
             if include_program:
-                result['program'] = library['segments']
+                result['program'] = copy.deepcopy(library['segments'])
         return result
 
     def start(self):
@@ -178,17 +188,16 @@ class Worker:
         self.thread.start()
 
     def submit(self, operation, payload=None, *, origin="app", deadline=None, guard=None):
-        if self.stop_event.is_set():
-            raise ValueError('Servicio detenido; no se admiten órdenes.')
         if operation == 'apply_configuration' and deadline is None:
             deadline = time.monotonic() + 10
         future = Future()
         with self.lock:
-            generation = self.generation
-        try:
-            self.queue.put_nowait((operation, payload or {}, future, origin, deadline, guard, generation))
-        except queue.Full:
-            raise ValueError("Hay demasiadas órdenes pendientes.")
+            if self.stop_event.is_set():
+                raise ValueError('Servicio detenido; no se admiten órdenes.')
+            try:
+                self.queue.put_nowait((operation, payload or {}, future, origin, deadline, guard, self.generation))
+            except queue.Full:
+                raise ValueError("Hay demasiadas órdenes pendientes.")
         return future
 
     def live_readings(self, minutes):
@@ -214,6 +223,8 @@ class Worker:
 
     def snapshot(self, *, compact=False, include_recent=True):
         with self.lock:
+            origin = self._schedule_origin()
+            scheduled = self._schedules.get(origin)
             age = None if self.last_success is None else max(0, time.monotonic()-self.last_success)
             result = copy.deepcopy({**self.state, "memories": self.memories,
                                     "active_firing": self.active,
@@ -232,30 +243,34 @@ class Worker:
             if result['online'] and (not self.thread.is_alive() or age is None or age > self.freshness_limit):
                 result.update(online=False, error='Sin lecturas recientes confirmadas; control bloqueado.')
                 status = 'stale'
-            result.update(server_power=self.power, communication_status=status, last_success_age_seconds=age,
+            result.update(server_power=copy.deepcopy(self.power), communication_status=status, last_success_age_seconds=age,
                           freshness_limit_seconds=self.freshness_limit, physical_usb_supported=self.adapter_factory is not None or self.mode=='physical',
                           dedicated_oven=self.dedicated,
                           simulator_enabled=self.mode == 'simulator', mode_generation=self.generation,
-                          scheduled_start=self.scheduled and self._schedule_summary(self.scheduled, include_program=not compact),
+                          scheduled_start=scheduled and self._schedule_summary(scheduled, include_program=not compact),
                           port=getattr(self.adapter, 'port', None),
                           configured_port=self.selected_port or self.default_port,
-                          serial_ports=self.serial_ports() if self.serial_ports and not compact else [])
+                          serial_ports=[])
             pending = time.monotonic() < self.update_until
             result.update(update_pending=pending, update_idle=(
                 result['online'] and result.get('state') == 0 and self.active is None and self.completed_firing is None
                 and not self._schedules and not pending
             ))
             if not compact:
-                result['memory_source'] = self._memory_source()
+                source = self._memory_source()
+                physical = self.mode == 'physical'
+                result['memory_source'] = source
                 result['memory_updates_available'] = self._memory_updates_allowed(result)
-                result['memory_proposals'] = self.store.memory_proposals(self._memory_source())
-                if self.mode == 'physical':
-                    result['configuration_pending'] = self.store.configuration_notice(self._memory_source())
-                if self.mode == 'physical' and not result['online']:
-                    result['last_memory_reads'] = self.store.memory_observations(self._memory_source())
                 result['inactive_scheduled_starts'] = [self._schedule_summary(schedule)
-                    for origin, schedule in self._schedules.items() if origin != self._schedule_origin()]
-            return result
+                    for key, schedule in self._schedules.items() if key != origin]
+        if not compact:
+            result['serial_ports'] = self.serial_ports() if self.serial_ports else []
+            result['memory_proposals'] = self.store.memory_proposals(source)
+            if physical:
+                result['configuration_pending'] = self.store.configuration_notice(source)
+                if not result['online']:
+                    result['last_memory_reads'] = self.store.memory_observations(source)
+        return result
 
     def _run(self):
         next_poll = 0
@@ -268,45 +283,65 @@ class Worker:
                         self._offline(exc)
                     interval = min(self.interval, 0.25) if self.mode == "simulator" else self.interval
                     next_poll = time.monotonic() + interval
+                if self.stop_event.is_set():
+                    break
                 self._start_if_due()
                 try:
                     operation, data, future, origin, deadline, guard, generation = self.queue.get(timeout=0.05)
                 except queue.Empty:
                     self._check_connection_prompt()
                     continue
-                if not future.set_running_or_notify_cancel():
-                    continue
                 try:
-                    if generation != self.generation and operation != 'read':
-                        raise ValueError('Orden cancelada: se cambió el origen de comunicación.')
-                    if deadline is not None and time.monotonic() > deadline:
-                        raise ValueError('command_expired: la orden caducó en cola.')
-                    if guard is not None and not guard():
-                        raise ValueError('Orden cancelada: la conexión MQTT cambió antes de ejecutar.')
-                    self.command_origin, self.command_deadline, self.command_guard = origin, deadline, guard
-                    result = self._execute(operation, data, origin=origin, deadline=deadline, guard=guard)
-                    future.set_result(result)
-                except Exception as exc:
-                    if isinstance(exc, OSError):
-                        exc = CommunicationError(f'Error de E/S RTU: {exc}')
-                    self.store.event("command_error", origin, f"{operation}: {exc}", self.active)
-                    if isinstance(exc, (CommunicationError, OSError)):
-                        self._offline(exc)
-                    future.set_exception(exc)
+                    if not future.set_running_or_notify_cancel():
+                        continue
+                    if self.stop_event.is_set():
+                        future.set_exception(RuntimeError("Servicio detenido."))
+                        break
+                    try:
+                        if generation != self.generation and operation != 'read':
+                            raise ValueError('Orden cancelada: se cambió el origen de comunicación.')
+                        if deadline is not None and time.monotonic() > deadline:
+                            raise ValueError('command_expired: la orden caducó en cola.')
+                        if guard is not None and not guard():
+                            raise ValueError('Orden cancelada: la conexión MQTT cambió antes de ejecutar.')
+                        self.command_origin, self.command_deadline, self.command_guard = origin, deadline, guard
+                        result = self._execute(operation, data, origin=origin, deadline=deadline, guard=guard)
+                        future.set_result(result)
+                    except Exception as exc:
+                        if isinstance(exc, OSError):
+                            exc = CommunicationError(f'Error de E/S RTU: {exc}')
+                        self.store.event("command_error", origin, f"{operation}: {exc}", self.active)
+                        if isinstance(exc, (CommunicationError, OSError)):
+                            self._offline(exc)
+                        future.set_exception(exc)
+                    finally:
+                        self.command_origin, self.command_deadline, self.command_guard = 'app', None, None
+                        self.command_adapter_epoch = None
+                    if operation not in ('read_configuration', 'save_configuration', 'delete_configuration',
+                                          'queue_configuration', 'discard_configuration',
+                                          'export_configuration', 'import_configuration'):
+                        next_poll = 0
                 finally:
-                    self.command_origin, self.command_deadline, self.command_guard = 'app', None, None
-                    self.command_adapter_epoch = None
-                if operation not in ('read_configuration', 'save_configuration', 'delete_configuration',
-                                      'queue_configuration', 'discard_configuration',
-                                      'export_configuration', 'import_configuration'):
-                    next_poll = 0
+                    self.queue.task_done()
         finally:
-            self._close_connection_probe()
-            self.adapter.close()
-            while not self.queue.empty():
-                _, _, future, _, _, _, _ = self.queue.get_nowait()
-                if not future.done():
-                    future.set_exception(RuntimeError("Servicio detenido."))
+            with self.lock:
+                self.stop_event.set()
+            try:
+                try:
+                    self._close_connection_probe()
+                finally:
+                    self.adapter.close()
+            finally:
+                while True:
+                    try:
+                        _, _, future, _, _, _, _ = self.queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    try:
+                        if future.set_running_or_notify_cancel():
+                            future.set_exception(RuntimeError("Servicio detenido."))
+                    finally:
+                        self.queue.task_done()
 
     def _offline(self, exc):
         with self.lock:
@@ -327,9 +362,11 @@ class Worker:
                     self.state['modbus_diagnosis'] = {'reason': issue, 'detail': str(exc)}
                     if not self._physical_confirmed:
                         self._last_usb_diagnosis = issue
-        if was_online or not self.offline_reported:
-            self.store.event("offline", "observed", str(exc), self.active)
-        self.offline_reported = True
+            report = was_online or not self.offline_reported
+            self.offline_reported = True
+            active = self.active
+        if report:
+            self.store.event("offline", "observed", str(exc), active)
 
     def _can_show_connection_prompt(self):
         if self.dedicated:
@@ -650,61 +687,77 @@ class Worker:
         return s
 
     def _consume_start(self, schedule, result):
-        self.store.consume_start(schedule, result)
-        del self._schedules[schedule['origin']]
+        origin = schedule['origin']
+        with self._schedule_lock:
+            with self.lock:
+                current = self._schedules.get(origin)
+                if current is None or current['id'] != schedule['id']:
+                    return False
+            self.store.consume_start(schedule, result)
+            with self.lock:
+                self._schedules.pop(origin, None)
+        return True
 
-    def _cancel_start(self, reason, result):
+    def _cancel_start(self, reason, result, *, expected_id=None, only_due=False):
         with self.lock:
             scheduled = self.scheduled
-            if scheduled is not None:
-                self._consume_start(scheduled, result)
-        if scheduled is not None:
+            if expected_id is not None and (scheduled is None or scheduled['id'] != expected_id):
+                raise ValueError('La programación ha cambiado. Consulta la hora actual antes de cancelarla.')
+            if scheduled is None or (only_due and scheduled['timestamp'] > time.time()):
+                return
+        if self._consume_start(scheduled, result):
             self.store.event("schedule_cancelled", "system", reason)
+        elif expected_id is not None:
+            raise ValueError('La programación ha cambiado. Consulta la hora actual antes de cancelarla.')
 
     def _cancel_due_start_without_communication(self):
-        scheduled = self.scheduled
-        if scheduled is not None and time.time() >= scheduled["timestamp"]:
-            self._cancel_start("Cancelada la próxima cocción: no se confirmó la comunicación Modbus a la hora programada.", "no_modbus")
+        self._cancel_start("Cancelada la próxima cocción: no se confirmó la comunicación Modbus a la hora programada.",
+                           "no_modbus", only_due=True)
 
     def _expire_inactive_schedules(self):
         with self.lock:
             now, current = time.time(), self._schedule_origin()
-            expired = []
-            for origin, schedule in list(self._schedules.items()):
-                if origin != current and schedule['timestamp'] <= now:
-                    self._consume_start(schedule, 'inactive')
-                    expired.append(schedule)
+            expired = [schedule for origin, schedule in self._schedules.items()
+                       if origin != current and schedule['timestamp'] <= now]
         for schedule in expired:
-            self.store.event('schedule_cancelled', 'system',
-                             f"Venció la cocción programada en {schedule['source']}: el origen estaba inactivo.")
+            if self._consume_start(schedule, 'inactive'):
+                self.store.event('schedule_cancelled', 'system',
+                                 f"Venció la cocción programada en {schedule['source']}: el origen estaba inactivo.")
 
     def _start_if_due(self):
         self._expire_inactive_schedules()
         with self.lock:
             scheduled = self.scheduled
-        if scheduled is None:
+            if scheduled is None or self.stop_event.is_set():
+                return
+            remaining = scheduled['timestamp'] - time.time()
+            memory_changed = self.memories.get(scheduled['memory']) != scheduled['segments']
+            reason = None
+            if not self.state.get('online'):
+                if remaining > 0:
+                    return
+                result = 'no_modbus'
+                reason = "Cancelada la próxima cocción: no se confirmó la comunicación Modbus a la hora programada."
+            elif self.state.get('state') != 0 or self._schedule_origin() != scheduled['origin'] or memory_changed:
+                result = 'memory_changed' if memory_changed else 'state_changed'
+                reason = "Cancelada la próxima cocción: cambió el estado, la conexión o el programa."
+            elif remaining > 0:
+                return
+            elif scheduled.get('needs_confirmation'):
+                result = 'not_confirmed'
+                reason = 'Inicio vencido sin confirmar tras reiniciar el servidor.'
+            elif remaining < -30:
+                result = 'expired'
+                reason = "Cancelada la próxima cocción: pasó la hora programada."
+            else:
+                result = 'attempting'
+            deadline = time.monotonic() + 30 + remaining
+        if not self._consume_start(scheduled, result):
             return
-        if not self.state.get("online"):
-            self._cancel_due_start_without_communication()
+        if reason is not None:
+            self.store.event('schedule_cancelled', 'system', reason)
             return
-        if (self.state.get("state") != 0 or self._schedule_origin() != scheduled["origin"]
-                or self.memories.get(scheduled["memory"]) != scheduled["segments"]):
-            self._cancel_start("Cancelada la próxima cocción: cambió el estado, la conexión o el programa.",
-                               "memory_changed" if self.memories.get(scheduled["memory"]) != scheduled["segments"]
-                               else "state_changed")
-            return
-        remaining = scheduled["timestamp"] - time.time()
-        if remaining > 0:
-            return
-        if scheduled.get('needs_confirmation'):
-            self._cancel_start('Inicio vencido sin confirmar tras reiniciar el servidor.', 'not_confirmed')
-            return
-        if remaining < -30:
-            self._cancel_start("Cancelada la próxima cocción: pasó la hora programada.", "expired")
-            return
-        with self.lock:
-            self._consume_start(scheduled, 'attempting')
-        self.command_deadline = time.monotonic() + 30 + remaining
+        self.command_deadline = deadline
         try:
             self._execute("run", {"memory": scheduled["memory"]}, deadline=self.command_deadline,
                           scheduled=scheduled)
@@ -728,6 +781,8 @@ class Worker:
             raise ValueError("Solo se admite dP=0; escala decimal pendiente de comprobar.")
 
     def _guard_command(self):
+        if self.stop_event.is_set():
+            raise ValueError('Servicio detenido antes de escribir en el programador.')
         if self.command_adapter_epoch is not None and self.command_adapter_epoch != getattr(self.adapter, 'epoch', 0):
             raise ValueError('El puerto se reconectó durante la orden; vuelve a sincronizar antes de escribir.')
         if self.command_deadline is not None and time.monotonic() > self.command_deadline:
@@ -750,7 +805,8 @@ class Worker:
             self.store.event("ack_recovered", self.command_origin, "ACK perdido: escritura confirmada por relectura exacta.", self.active)
 
     def _load(self, memory, segments, *, expected=None):
-        if self.scheduled is not None and self.scheduled['memory'] == memory:
+        scheduled = self.scheduled
+        if scheduled is not None and scheduled['memory'] == memory:
             raise ValueError(f'La memoria {memory} está reservada para una cocción programada. Elige otra memoria.')
         self._stopped()
         pv = self.adapter.read(0xCD)[0]
@@ -789,12 +845,14 @@ class Worker:
         except CommunicationError as exc:
             failure = exc
         limit = time.monotonic() + 6
-        while time.monotonic() < limit:
+        while not self.stop_event.is_set() and time.monotonic() < limit:
             if self.adapter.read(0xCA)[0] == target:
                 if failure:
                     self.store.event("ack_recovered", self.command_origin, "ACK perdido: orden confirmada por CAH.", self.active)
                 return
-            self.stop_event.wait(0.3)
+            self.stop_event.wait(min(0.3, max(0, limit - time.monotonic())))
+        if self.stop_event.is_set():
+            raise CommunicationError("Servicio detenido antes de confirmar CAH; resultado incierto.")
         raise CommunicationError("Estado final no confirmado en CAH; resultado incierto.")
 
     def _switch_mode(self, mode, port=None):
@@ -867,22 +925,28 @@ class Worker:
         return {'message': 'Simulador activado.' if mode=='simulator' else 'Modo físico seleccionado; consulta el estado de MODBUS.', 'state': self.snapshot()}
 
     def _start_program_selection(self, data, memory):
-        if data.get('mode_generation') != self.generation:
-            raise ValueError("Cambió la conexión. Vuelve a elegir la curva.")
         firing_id = data.get('firing_id')
+        self._check_start_selection(data, memory)
         if firing_id is not None:
             if data.get('profile_id') is not None:
                 raise ValueError("Elige un solo origen para el programa.")
-            if self.completed_firing is not None:
-                raise ValueError("Confirma el fin de la cocción anterior antes de continuar.")
             selected = self.store.repeatable_program(firing_id)
         else:
             selected = self.store.get_profile(data.get('profile_id'))
         if selected['segments'] != data.get('expected_program'):
             raise ValueError("El programa elegido cambió. Vuelve a revisarlo.")
-        if self.memories[memory] != data.get('expected_memory'):
-            raise ValueError("La memoria de destino cambió. Vuelve a revisar su contenido.")
+        self._check_start_selection(data, memory)
         return {"name": selected['name'], "segments": selected['segments']}
+
+    def _check_start_selection(self, data, memory):
+        with self.lock:
+            if data.get('mode_generation') != self.generation:
+                raise ValueError("Cambió la conexión. Vuelve a elegir la curva.")
+            if data.get('firing_id') is not None and self.completed_firing is not None:
+                raise ValueError("Confirma el fin de la cocción anterior antes de continuar.")
+            observed = self.memories.get(memory)
+            if observed is None or observed != data.get('expected_memory'):
+                raise ValueError("La memoria de destino cambió. Vuelve a revisar su contenido.")
 
     def _resolve_memory_proposal(self, data, *, apply):
         source = self._memory_source()
@@ -959,6 +1023,20 @@ class Worker:
         target = data.get('settings', {'B7': data.get('al4'), 'C2': data.get('run')})
         return validate_settings(target, registers)
 
+    def _configuration_read_confirmed(self, saved):
+        epoch = getattr(self.adapter, 'epoch', 0)
+        confirmed = (saved['epoch'] is not None and saved['epoch'] == epoch
+                     and self.snapshot(compact=True)['online'])
+        return confirmed, epoch
+
+    def _configuration_preconditions(self, source, data, saved):
+        pending = self.store.configuration_proposal(source)
+        proposal_id = pending['id'] if pending else None
+        if proposal_id != saved['proposal_id'] or data.get('proposal_id') != proposal_id:
+            raise ValueError('Los ajustes pendientes han cambiado. Vuelve a abrir la configuración.')
+        confirmed, epoch = self._configuration_read_confirmed(saved)
+        return pending, confirmed, epoch
+
     def _configuration(self, operation, data):
         source = self._memory_source()
         if operation == 'export_configuration':
@@ -991,11 +1069,9 @@ class Worker:
             return self._configuration_view(self._configuration_block())
         token = data.get('token')
         saved = self.configuration_reads.get(token) if isinstance(token, str) else None
-        epoch = getattr(self.adapter, 'epoch', 0)
         if not saved or saved['source'] != source or saved['generation'] != self.generation:
             raise ValueError('La lectura ya no es válida. Vuelve a abrir la configuración.')
         registers, stamp = saved['registers'], saved['timestamp']
-        confirmed = saved['epoch'] is not None and saved['epoch'] == epoch and self.snapshot(compact=True)['online']
         if operation == 'delete_configuration':
             ident = data.get('id')
             if not isinstance(ident, str):
@@ -1017,6 +1093,7 @@ class Worker:
                 profile = {'B7': registers['B7'], 'C2': registers['C2']} | self._configuration_target(data, registers)
                 self.store.save_controller_preset(source, kind, name.strip(), profile, utcnow())
             elif kind == 'backup':
+                confirmed, _ = self._configuration_read_confirmed(saved)
                 if not confirmed:
                     raise ValueError('Espera a tener una lectura confirmada para crear una copia.')
                 self.store.save_controller_preset(source, kind, 'Copia manual', registers, stamp)
@@ -1024,9 +1101,7 @@ class Worker:
                 raise ValueError('Escribe un nombre de perfil de hasta 60 caracteres.')
             return self.store.controller_presets(source)
 
-        pending = self.store.configuration_proposal(source)
-        if (pending and pending['id']) != saved['proposal_id'] or data.get('proposal_id') != saved['proposal_id']:
-            raise ValueError('Los ajustes pendientes han cambiado. Vuelve a abrir la configuración.')
+        pending, confirmed, epoch = self._configuration_preconditions(source, data, saved)
         if operation in ('queue_configuration', 'discard_configuration'):
             if self.mode != 'physical' or data.get('confirmed') is not True:
                 raise ValueError('Confirma los cambios pendientes del horno físico.')
@@ -1081,6 +1156,22 @@ class Worker:
         if any(final[k] != v for k, v in target.items()):
             raise CommunicationError('La lectura final no coincide. Comprueba los ajustes.')
         return self._configuration_view(final)
+
+    @staticmethod
+    def _parse_start_time(raw):
+        if not isinstance(raw, str):
+            raise ValueError("Indica una fecha y hora de inicio.")
+        try:
+            when = datetime.fromisoformat(raw)
+            utc = when.astimezone(timezone.utc) if when.tzinfo is not None else None
+            timestamp = utc.timestamp() if utc is not None else None
+        except (ValueError, OverflowError, OSError) as exc:
+            raise ValueError("Indica una fecha y hora de inicio válida en formato ISO con zona horaria.") from exc
+        if utc is None:
+            raise ValueError("Indica una fecha y hora de inicio con zona horaria.")
+        if timestamp <= time.time():
+            raise ValueError("Elige una fecha y hora futura.")
+        return utc.isoformat(), timestamp
 
     def _execute(self, operation, data, *, origin="app", deadline=None, guard=None, scheduled=None):
         if (self.mode == 'physical' and self.action_permit is not None and scheduled is None
@@ -1166,10 +1257,13 @@ class Worker:
                 self.completed_firing = None
             return {"message": "Fin de cocción confirmado.", "state": self.snapshot()}
         if operation == 'cancel_start':
-            if 'schedule_id' in data and (self.scheduled is None or self.scheduled['id'] != data['schedule_id']):
+            if 'schedule_id' in data and data['schedule_id'] is None:
                 raise ValueError('La programación ha cambiado. Consulta la hora actual antes de cancelarla.')
-            self._cancel_start("Cocción programada cancelada desde el panel.", "cancelled")
+            self._cancel_start("Cocción programada cancelada desde el panel.", "cancelled",
+                               expected_id=data.get('schedule_id'))
             return {"message": "Programación cancelada.", "state": self.snapshot()}
+        if operation in ('schedule_start', 'reschedule_start'):
+            start_at, timestamp = self._parse_start_time(data.get('start_at'))
         if (self.mode == 'physical' and self.action_permit is not None
                 and operation in ('run', 'resume', 'schedule_start', 'reschedule_start')):
             control = self.adapter.read(0xA9)[0]
@@ -1178,34 +1272,31 @@ class Worker:
                 raise ValueError('El panel requiere CtrL 2, calefacción y tramos en minutos. Revisa CF.')
         if operation in ('schedule_start', 'reschedule_start'):
             editing = operation == 'reschedule_start'
-            current = self.scheduled
+            with self.lock:
+                current = previous = self.scheduled
             if editing:
                 if current is None or current['id'] != data.get('schedule_id') or current['timestamp'] <= time.time():
                     raise ValueError('La programación ha cambiado o ya llegó su hora de inicio.')
                 memory = current['memory']
                 if current.get('needs_confirmation'):
                     self._poll()
-                    if (self.state['state'] != 0 or self.memories[memory] != current['segments']
-                            or self.scheduled is not current or current['timestamp'] <= time.time()):
-                        raise ValueError('Ha cambiado el estado o la memoria. Revisa la programación.')
+                    with self.lock:
+                        if (self.state['state'] != 0 or self.memories.get(memory) != current['segments']
+                                or self.scheduled is not current or current['timestamp'] <= time.time()):
+                            raise ValueError('Ha cambiado el estado o la memoria. Revisa la programación.')
                     current = current.copy()
                     del current['needs_confirmation']
             elif current is not None:
                 raise ValueError("Ya hay una cocción programada.")
             else:
                 memory = integer(data.get('memory'), "Memoria", 1, 4)
-            raw = data.get('start_at')
-            if not isinstance(raw, str):
-                raise ValueError("Indica una fecha y hora de inicio.")
-            when = datetime.fromisoformat(raw)
             if not editing:
                 self._poll()
-            if when.tzinfo is None or when.timestamp() <= time.time():
-                raise ValueError("Elige una fecha y hora futura.")
             if not editing:
-                if self.state["state"] != 0:
-                    raise ValueError("El programador debe estar PARADO para programar la próxima cocción.")
-                segments = self.memories[memory]
+                with self.lock:
+                    if self.state["state"] != 0:
+                        raise ValueError("El programador debe estar PARADO para programar la próxima cocción.")
+                    segments = self.memories[memory]
                 use_saved_program = data.get('profile_id') is not None or data.get('firing_id') is not None
                 if not use_saved_program:
                     profile({"name": "Memoria", "segments": segments})
@@ -1214,15 +1305,16 @@ class Worker:
                 current = {"memory": memory, "origin": origin_key, "source": source, "segments": segments}
                 if use_saved_program:
                     current['library'] = self._start_program_selection(data, memory)
-            start_at = when.astimezone(timezone.utc).isoformat()
-            with self.lock:
-                self.scheduled = {**current, "id": uuid.uuid4().hex, "start_at": start_at, "timestamp": when.timestamp()}
+            self._save_schedule({**current, "id": uuid.uuid4().hex, "start_at": start_at,
+                                 "timestamp": timestamp}, previous)
             action = 'reprogramado' if editing else 'programado'
             self.store.event("scheduled_start", origin, f"Inicio {action} en {current['source']} para memoria {memory} ({start_at}).")
             message = 'Hora de inicio modificada.' if editing else 'Cocción programada.'
             return {"message": message, "state": self.snapshot()}
-        if operation == 'run' and self.scheduled is not None:
-            raise ValueError("Cancela primero la cocción programada.")
+        if operation == 'run':
+            with self.lock:
+                if self.scheduled is not None:
+                    raise ValueError("Cancela primero la cocción programada.")
         if operation == 'respond_connection_prompt':
             return self._respond_connection_prompt(data)
         if operation == 'set_mode':
@@ -1247,7 +1339,8 @@ class Worker:
             raise ValueError('command_expired: la orden caducó durante la sincronización.')
         if guard is not None and not guard():
             raise ValueError('Orden cancelada antes de escribir: conexión MQTT cambiada.')
-        memory = integer(data.get("memory", self.adapter.read(0xA0)[0]), "Memoria", 1, 4)
+        requested_memory = data["memory"] if "memory" in data else self.adapter.read(0xA0)[0]
+        memory = integer(requested_memory, "Memoria", 1, 4)
         name = None
         if operation in {"load", "load_segments", "select", "run"}:
             self._stopped()
@@ -1260,30 +1353,36 @@ class Worker:
         elif operation == "select":
             self._write_verified(0xA0, [memory])
         elif operation == "run":
-            if scheduled is not None and (self._schedule_origin() != scheduled["origin"]
-                                          or self.memories[memory] != scheduled["segments"]):
-                raise ValueError("Cambió el programa de la memoria seleccionada.")
-            library = self._start_program_selection(data, memory) if saved_program_run else (scheduled or {}).get('library')
-            expected = None
-            if library:
-                expected = scheduled['segments'] if scheduled else data.get('expected_memory')
-                if self._memory(memory) != expected:
-                    raise ValueError("La memoria de destino cambió. Vuelve a revisar su contenido.")
-            self._write_verified(0xA0, [memory])
+            with self.lock:
+                if self.scheduled is not None:
+                    raise ValueError("Cancela primero la cocción programada.")
+                observed = self.memories.get(memory)
+                if scheduled is not None and (self._schedule_origin() != scheduled["origin"]
+                                              or observed != scheduled["segments"]):
+                    raise ValueError("Cambió el programa de la memoria seleccionada.")
+            library = (self._start_program_selection(data, memory) if saved_program_run
+                       else (scheduled or {}).get('library'))
+            expected = scheduled['segments'] if scheduled is not None else data.get('expected_memory', observed)
+            actual = self._memory(memory)
+            if actual != expected:
+                raise ValueError("La memoria de destino cambió. Vuelve a revisar su contenido.")
             if library:
                 name, segments = library['name'], library['segments']
             else:
-                segments = self._memory(memory)
+                segments = actual
                 candidates = [p for p in self.store.profiles() if all(
                     a['minutes'] == b['minutes'] and (i == 0 or a['temperature'] == b['temperature'])
                     for i, (a, b) in enumerate(zip(p['segments'], segments)))]
                 if len(candidates) == 1:
                     name = candidates[0]['name']
             profile({"name": "Memoria", "segments": segments})
-            target = self._load(memory, segments, expected=expected)
+            integer(self.adapter.read(0xCD)[0], "PV inicial", 0, 1200)
+            self._stopped()
+            self._write_verified(0xA0, [memory])
+            target = self._load(memory, segments, expected=actual)
             pv = self.adapter.read(0xCD)[0]
             if pv != target[0]["temperature"]:
-                self._load(memory, target, expected=target if library else None)
+                self._load(memory, target, expected=target)
             self._stopped()
             if self.adapter.read(0xA0)[0] != memory:
                 raise ValueError("La memoria cambió durante la preparación; RUN cancelado.")
@@ -1298,4 +1397,4 @@ class Worker:
         self.stop_event.set()
         self.thread.join(12)
         if self.thread.is_alive():
-            raise RuntimeError("No se pudo detener el worker.")
+            raise RuntimeError("El worker no terminó en 12 segundos; el cierre del adaptador sigue a cargo del worker.")

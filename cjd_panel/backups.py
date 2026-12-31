@@ -183,12 +183,15 @@ class BackupManager:
                          or state.get('finish_pending') or state.get('scheduled_start'))
                 and state.get('state') not in (1, 2) and self.store.update_clear())
 
+    def _periodic_due(self, now, days):
+        # A copy made while the clock was ahead must not suspend future backups.
+        latest = next((stamp for path in copies(self.directory, 'periodic')
+                       if (stamp := self._date(path)) <= now), None)
+        return latest is None or now - latest >= timedelta(days=days)
+
     def run_due(self, now):
         policy = read_policy(self.directory)
-        if not policy['days']:
-            return
-        files = copies(self.directory, 'periodic')
-        if files and now < self._date(files[0]) + timedelta(days=policy['days']):
+        if not policy['days'] or not self._periodic_due(now, policy['days']):
             return
         if not self._idle():
             return
@@ -212,7 +215,8 @@ class BackupManager:
             if not self._idle():
                 return
             with self.lock:
-                if policy != read_policy(self.directory) or final.exists():
+                if (policy != read_policy(self.directory) or final.exists()
+                        or not self._periodic_due(now, policy['days'])):
                     return
                 target.rename(final)
                 rotate(self.directory, 'periodic', final, policy['keep'])

@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
 
 from cjd_panel.modbus import SimulatedRTU, CommunicationError
 from test_scheduled_reconnection import MemoryProgrammer
@@ -20,7 +21,7 @@ from scripts import apply_update
 class DownloadTests(unittest.TestCase):
     def test_interrupted_and_short_downloads_restart_from_zero(self):
         interrupted = Mock(headers={})
-        interrupted.read.side_effect = [b'partial', IncompleteRead(b'')]
+        interrupted.read1.side_effect = [b'partial', IncompleteRead(b'')]
         interrupted.__enter__ = Mock(return_value=interrupted)
         interrupted.__exit__ = Mock(return_value=False)
         short = BytesIO(b'short')
@@ -44,6 +45,22 @@ class DownloadTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'La descarga de la actualización se interrumpió'):
                     download_archive('1.2.3', target)
             self.assertEqual(request.call_count, 3)
+
+    def test_wrapped_connection_timeout_retries_but_missing_release_does_not(self):
+        complete = BytesIO(b'complete')
+        complete.headers = {}
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'release.tar.gz'
+            with patch('cjd_panel.updater.urllib.request.urlopen',
+                       side_effect=[URLError(TimeoutError()), complete]) as request:
+                download_archive('1.2.3', target)
+            self.assertEqual(request.call_count, 2)
+            self.assertEqual(target.read_bytes(), b'complete')
+            missing = HTTPError('https://example.invalid', 404, 'Not Found', {}, None)
+            with patch('cjd_panel.updater.urllib.request.urlopen', side_effect=missing) as request:
+                with self.assertRaises(HTTPError):
+                    download_archive('1.2.3', target)
+                request.assert_called_once()
 
 
 class UpdateWorkerTests(unittest.TestCase):
@@ -299,6 +316,23 @@ class InitialUpdateTests(unittest.TestCase):
 
 
 class ApplyUpdateTests(unittest.TestCase):
+    def test_failed_pre_update_backup_leaves_no_copy_or_empty_active_database(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with self.assertRaises(sqlite3.OperationalError):
+            apply_update.backup_before_update(root)
+        self.assertEqual(list(root.iterdir()), [])
+
+        with closing(sqlite3.connect(root / 'cjd.sqlite3')) as active:
+            active.execute('CREATE TABLE curves (name TEXT)')
+        connection = Mock()
+        connection.backup.side_effect = sqlite3.OperationalError('copia interrumpida')
+        connect = sqlite3.connect
+        with patch.object(apply_update.sqlite3, 'connect',
+                          side_effect=lambda *args, **kwargs: connection if kwargs.get('uri') else connect(*args, **kwargs)):
+            with self.assertRaisesRegex(sqlite3.OperationalError, 'copia interrumpida'):
+                apply_update.backup_before_update(root)
+        self.assertEqual(list(root.iterdir()), [root / 'cjd.sqlite3'])
+
     def test_health_check_uses_configured_address(self):
         for host, address in (('100.117.54.73', '100.117.54.73'), ('0.0.0.0', '127.0.0.1')):
             with self.subTest(host=host), patch.object(apply_update.urllib.request, 'build_opener') as build:
@@ -341,6 +375,7 @@ class ApplyUpdateTests(unittest.TestCase):
             self.assertFalse((root / 'new.py').exists())
             self.assertEqual(settings.read_text(), 'private')
             backup, = data.glob('cjd.pre-update-*.bak')
+            self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
             db = sqlite3.connect(backup)
             self.assertEqual(db.execute('SELECT name FROM curves').fetchone(), ('Test curve',))
             db.close()

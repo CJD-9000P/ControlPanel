@@ -1340,6 +1340,28 @@ class RecoveryTest(unittest.TestCase):
 
 
 class AnalysisTest(unittest.TestCase):
+    def test_timestamp_offsets_are_compared_as_instants(self):
+        times = ('2026-11-15T10:00:00+01:00', '2026-11-15T09:00:02+00:00',
+                 '2026-11-15T05:00:04-04:00')
+        rows = [dict(timestamp=stamp, pv=100, sv=100, memory=1, step=1) for stamp in times]
+        result = summarize(rows)
+        self.assertEqual(result['duration_seconds'], 4)
+        self.assertEqual(result['duplicate_or_reversed'], 0)
+        self.assertEqual(result['segments'][0]['observed_seconds'], 4)
+
+    def test_clock_rollback_does_not_count_observed_seconds_twice(self):
+        from cjd_panel.analysis import segment_observed_times
+        rows = [{'timestamp': f'2026-11-15T00:00:{second:02d}+00:00',
+                 'pv': 100, 'sv': 100, 'memory': 1, 'step': 1}
+                for second in (0, 5, 0, 5, 15, 14)]
+        result = summarize(rows)
+        self.assertEqual(result['duration_seconds'], 15)
+        self.assertEqual(result['duplicate_or_reversed'], 2)
+        self.assertEqual(result['gaps'], 1)
+        self.assertAlmostEqual(result['continuity_percent'], 100 * 5 / 15)
+        self.assertEqual(result['segments'][0]['observed_seconds'], 5)
+        self.assertEqual(segment_observed_times(rows)[0]['observed_seconds'], 5)
+
     def test_gaps_and_steps_are_not_invented(self):
         from cjd_panel.analysis import summarize,curve_key
         rows=[{'timestamp':f'2026-11-15T00:00:{second:02d}+00:00','pv':pv,'sv':100,'memory':1,'step':step}

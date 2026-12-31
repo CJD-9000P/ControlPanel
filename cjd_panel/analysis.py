@@ -8,6 +8,7 @@ from operator import itemgetter
 CHART_POINTS = 2000
 CHART_MARKS = 500
 CHART_BUCKETS = CHART_POINTS // 8
+MAX_CONTIGUOUS_SECONDS = 5
 
 
 def curve_key(segments):
@@ -19,20 +20,25 @@ def curve_key(segments):
 
 def timed_readings(rows):
     previous_stamp = previous_key = None
+    latest = None
     for row in rows:
         stamp = datetime.fromisoformat(row['timestamp'])
         key = (row['memory'], row['step'])
         dt = (stamp - previous_stamp).total_seconds() if previous_stamp is not None else None
-        yield row, key, dt, key == previous_key
+        # If the server clock moves backwards, count only the part not already visited.
+        covered = (max(0, (stamp - latest).total_seconds())
+                   if dt is not None and 0 < dt <= MAX_CONTIGUOUS_SECONDS else 0)
+        yield row, key, dt, key == previous_key, stamp, covered
         previous_stamp, previous_key = stamp, key
+        latest = stamp if latest is None else max(latest, stamp)
 
 
 def segment_observed_times(rows):
     totals = {}
-    for _, key, dt, same_segment in timed_readings(rows):
+    for _, key, _, same_segment, _, covered in timed_readings(rows):
         totals.setdefault(key, 0)
-        if same_segment and 0 < dt <= 5:
-            totals[key] += dt
+        if same_segment:
+            totals[key] += covered
     return [{'memory': memory, 'step': step, 'observed_seconds': seconds}
             for (memory, step), seconds in sorted(totals.items())]
 
@@ -43,14 +49,16 @@ def summarize(rows):
               'continuity_percent': None, 'gaps': 0, 'duplicate_or_reversed': 0, 'segments': []}
     if not rows:
         return result
-    span = (datetime.fromisoformat(rows[-1]['timestamp']) - datetime.fromisoformat(rows[0]['timestamp'])).total_seconds()
     result.update(pv_max=max(r['pv'] for r in rows), pv_min=min(r['pv'] for r in rows),
-                  sv_max=max(r['sv'] for r in rows), duration_seconds=max(0, span),
+                  sv_max=max(r['sv'] for r in rows),
                   mean_abs_deviation=sum(abs(r['pv'] - r['sv']) for r in rows)/len(rows),
                   mean_deviation=sum(r['pv'] - r['sv'] for r in rows)/len(rows))
     groups = {}
     coverage = 0
-    for r, key, dt, same_segment in timed_readings(rows):
+    earliest = latest = None
+    for r, key, dt, same_segment, stamp, covered in timed_readings(rows):
+        earliest = stamp if earliest is None else min(earliest, stamp)
+        latest = stamp if latest is None else max(latest, stamp)
         group = groups.get(key)
         if group is None:
             group = groups[key] = {'memory': r['memory'], 'step': r['step'], 'samples': 0,
@@ -60,21 +68,22 @@ def summarize(rows):
         group['pv_max'] = max(group['pv_max'], r['pv'])
         group['mean_abs_deviation'] += abs(r['pv'] - r['sv'])
         group['mean_deviation'] += r['pv'] - r['sv']
+        coverage += covered
+        if same_segment:
+            group['observed_seconds'] += covered
         if dt is not None:
-            if 0 < dt <= 5:
-                coverage += dt
-                if same_segment:
-                    group['observed_seconds'] += dt
-            elif dt > 5:
+            if dt > MAX_CONTIGUOUS_SECONDS:
                 result['gaps'] += 1
-            else:
+            elif dt <= 0:
                 result['duplicate_or_reversed'] += 1
     for key in sorted(groups):
         g = groups[key]
         g['mean_abs_deviation'] /= g['samples']
         g['mean_deviation'] /= g['samples']
         result['segments'].append(g)
-    result['continuity_percent'] = min(100,100 * coverage/span) if span > 0 else None
+    span = (latest - earliest).total_seconds()
+    result['duration_seconds'] = span
+    result['continuity_percent'] = min(100, 100 * coverage/span) if span > 0 else None
     return result
 
 
@@ -126,7 +135,7 @@ def chart_data(rows, reduced=False, *, origin=None):
             previous_segment = key
         if previous is not None:
             dt = (stamp - previous).total_seconds()
-            if dt <= 0 or dt > 5:
+            if dt <= 0 or dt > MAX_CONTIGUOUS_SECONDS:
                 group += 1
                 gaps.append((i, dt))
         groups.append(group)
@@ -141,7 +150,7 @@ def chart_data(rows, reduced=False, *, origin=None):
         pauses.append({'start': paused_at, 'end': rows[-1]['timestamp'], 'open': True})
     # Keep both ends of visible gaps. Group numbers still break paths at omitted gaps.
     if reduced and len(gaps) > CHART_MARKS:
-        communication_gaps = [gap for gap in gaps if gap[1] > 5]
+        communication_gaps = [gap for gap in gaps if gap[1] > MAX_CONTIGUOUS_SECONDS]
         gaps = chart_items(communication_gaps or gaps, reduced)
     if origin is not None:
         indices = grouped_chart_indices(rows, offsets)
