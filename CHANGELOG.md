@@ -1,5 +1,9 @@
 # Cambios del producto
 
+## 0.7.142
+
+- Los avisos web de conexión, inicio programado, fin de cocción, pérdida de alimentación e interrupción se pueden oír con voz en español. La alerta de temperatura elevada conserva su sonido específico.
+
 ## 0.7.141
 
 - **Alertas** se configura dentro de **Ajustes**. Al desplegar una sección principal se pliega la anterior, y los desplegables internos se pueden abrir de forma independiente.

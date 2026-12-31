@@ -863,11 +863,19 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(delete['status'],403)
 
     def test_panel_serves_distinct_mp3_alerts(self):
-        alarm = self.request('/cjd-temperature.mp3')
-        notice = self.request('/cjd-notice.mp3')
-        self.assertEqual(alarm['headers']['Content-Type'],'audio/mpeg')
-        self.assertEqual(notice['headers']['Content-Type'],'audio/mpeg')
-        self.assertNotEqual(alarm['body'],notice['body'])
+        policy = self.request('/')['headers']['Content-Security-Policy']
+        self.assertIn(" media-src 'self' blob:;", policy)
+        names = ('cjd-temperature', 'cjd-notice', 'cjd-voice-panel', 'cjd-voice-modbus',
+                 'cjd-voice-mqtt', 'cjd-voice-schedule', 'cjd-voice-finished',
+                 'cjd-voice-power-lost', 'cjd-voice-interruption')
+        recordings = set()
+        for name in names:
+            response = self.request(f'/{name}.mp3')
+            self.assertEqual(response['status'], 200, name)
+            self.assertEqual(response['headers']['Content-Type'], 'audio/mpeg', name)
+            recordings.add(response['body'])
+        self.assertEqual(len(recordings), len(names))
+        self.assertEqual(self.request('/cjd-voice-unknown.mp3')['status'], 404)
 
     def test_periodic_backup_download_includes_photos(self):
         from datetime import datetime, timezone

@@ -362,32 +362,97 @@
  audio.preload = 'none';
  let audioEnabled = false, playing = null, playback = 0;
  let alertList = [];
- const audioPaths = {high:'/cjd-temperature.mp3',notice:'/cjd-notice.mp3'};
+ const pendingSounds = [];
+ const audioPaths = {
+  high:'/cjd-temperature.mp3',
+  notice:'/cjd-notice.mp3',
+  server:'/cjd-voice-panel.mp3',
+  modbus:'/cjd-voice-modbus.mp3',
+  mqtt:'/cjd-voice-mqtt.mp3',
+  scheduled:'/cjd-voice-schedule.mp3',
+  finished:'/cjd-voice-finished.mp3',
+  power:'/cjd-voice-power-lost.mp3',
+  incident:'/cjd-voice-interruption.mp3'
+ };
+ const clipURLs = new Map(), clipLoads = new Set();
+ let nextAudioPreload = 0;
+
+ function prepareAudio(now = Date.now()) {
+  if (now < nextAudioPreload) return;
+  nextAudioPreload = now + 30000;
+  // Keep the clips available even if this panel stops answering requests.
+  for (const [kind,path] of Object.entries(audioPaths)) {
+   if (clipURLs.has(kind) || clipLoads.has(kind)) continue;
+   clipLoads.add(kind);
+   fetch(path).then(response => {
+    if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'audio/mpeg') return;
+    return response.blob().then(blob => clipURLs.set(kind,URL.createObjectURL(blob)));
+   }).catch(() => { /* Keep the direct URL available while the panel is online. */ })
+    .finally(() => clipLoads.delete(kind));
+  }
+ }
 
  function audioStatus(message) {
   $('alert-audio-status').textContent = message;
   $('alert-audio').textContent = audioEnabled ? 'Silenciar sonido' : 'Activar sonido';
  }
- async function sound(kind, byUser = false) {
-  if (!byUser && (!audioEnabled || playing === 'high' || playing === kind)) return;
+ function stopSound() {
+  pendingSounds.length = 0;
+  playback++;
+  playing = null;
+  audio.pause();
+ }
+ function playNextSound() {
+  if (!playing && pendingSounds.length) void sound(pendingSounds.shift());
+ }
+ function enqueueSounds(kinds) {
+  if (!audioEnabled) return;
+  for (const kind of kinds) {
+   if (kind === playing || pendingSounds.includes(kind)) continue;
+   if (kind === 'high') pendingSounds.unshift(kind);
+   else pendingSounds.push(kind);
+  }
+  if (pendingSounds[0] === 'high' && playing) {
+   // Let the temperature alarm through, then finish the interrupted queue.
+   pendingSounds.splice(1,0,playing);
+   playing = null;
+  }
+  playNextSound();
+ }
+ async function sound(kind, fallback = false) {
   const request = ++playback;
   playing = kind;
-  audio.src = audioPaths[kind];
+  const failed = error => {
+   if (request !== playback) return;
+   if (kind !== 'high' && kind !== 'notice' && !fallback && error?.name !== 'NotAllowedError') {
+    void sound(kind,true);
+    return;
+   }
+   stopSound();
+   audioEnabled = false;
+   audioStatus('No se pudo reproducir el sonido. Pulsa Probar aviso y revisa el audio del navegador.');
+  };
+  audio.onended = () => {
+   if (request !== playback) return;
+   playing = null;
+   playNextSound();
+  };
+  audio.onerror = () => failed(audio.error);
+  const clip = fallback ? 'notice' : kind;
+  audio.src = clipURLs.get(clip) || audioPaths[clip];
   try {
    await audio.play();
    if (request === playback) {
     audioEnabled = true;
+    prepareAudio();
     audioStatus('Sonido activo en esta pestaña.');
    }
-  } catch {
-   if (request === playback) {
-    playing = null;
-    audioEnabled = false;
-    audioStatus('No se pudo reproducir el sonido. Pulsa Probar aviso y revisa el audio del navegador.');
-   }
-  }
+  } catch (error) { failed(error); }
  }
- audio.onended = () => { playing = null; };
+ function testSound(kind) {
+  stopSound();
+  return sound(kind);
+ }
  alertForm.addEventListener('toggle', () => {
   if (!settings.open || !alertForm.open) return;
   if (!alertDraftReady) {
@@ -400,15 +465,13 @@
  });
  settings.addEventListener('close', () => { alertDraftReady = false; });
  $('alert-audio').onclick = () => {
-  if (!audioEnabled) { void sound('notice',true); return; }
-  playback++;
+  if (!audioEnabled) { void testSound('notice'); return; }
   audioEnabled = false;
-  audio.pause();
-  playing = null;
+  stopSound();
   audioStatus('Sonido desactivado en esta pestaña.');
  };
- $('alert-test-high').onclick = () => sound('high',true);
- $('alert-test-notice').onclick = () => sound('notice',true);
+ $('alert-test-high').onclick = () => testSound('high');
+ $('alert-test-notice').onclick = () => testSound('power');
  $('alert-save').onclick = safe(() => {
   const values = {};
   for (const key of switches) values[key] = $('alert-'+key).checked;
@@ -427,9 +490,7 @@
   alertList = [];
   $('web-alert-banner').hidden = true;
   $('web-alert-banner').classList.remove('temperature-warning');
-  playback++;
-  audio.pause();
-  playing = null;
+  stopSound();
  };
 
  let highActive = false, deviationActive = false, deviationSamples = 0, lastSample = null;
@@ -450,21 +511,23 @@
  function alertObservation(reading, now = Date.now()) {
   if (!reading.version || window.cjdAndroidSession) return;
   const alerts = [];
+  const addNotice = (text, sound = 'notice') => alerts.push({text, sound});
   const confirmed = !reading.server_unavailable && reading.online;
   const active = !!reading.active_firing && [1,2].includes(reading.state);
   if (confirmed && active) lastFiring = reading.active_firing;
   if (confirmed && !active && !reading.finish_pending) lastFiring = null;
   if (connectionIncident('server', reading.server_unavailable && !!lastFiring,120000,now)) {
-   alerts.push('El panel lleva dos minutos sin responder durante la cocción.');
+   addNotice('El panel lleva dos minutos sin responder durante la cocción.', 'server');
   }
   const connectedToPanel = !reading.server_unavailable;
+  if (connectedToPanel && audioEnabled) prepareAudio();
   if (connectedToPanel && connectionIncident('modbus',reading.mode === 'physical' && active &&
       reading.communication_status !== 'connecting' && !reading.online,10000,now)) {
-   alerts.push('Se ha perdido la comunicación Modbus.');
+   addNotice('Se ha perdido la comunicación Modbus.', 'modbus');
   }
   if (connectedToPanel && connectionIncident('mqtt',active && reading.mqtt?.enabled &&
       !(reading.mqtt.connected && reading.mqtt.subscribed),10000,now)) {
-   alerts.push('Se ha perdido la conexión MQTT.');
+   addNotice('Se ha perdido la conexión MQTT.', 'mqtt');
   }
 
   const source = reading.mode + ':' + reading.mode_generation;
@@ -496,13 +559,13 @@
    if (confirmed || !preferences.deviation) deviationActive = false;
   } else if (reading.timestamp && reading.timestamp !== lastSample && !deviationActive && ++deviationSamples >= 3) {
    deviationActive = true;
-   alerts.push('Desviación en subida · PV ' + fmt(reading.pv) + ' °C · SV ' + fmt(reading.sv) + ' °C');
+   addNotice('Desviación en subida · PV ' + fmt(reading.pv) + ' °C · SV ' + fmt(reading.sv) + ' °C');
   }
   if (confirmed) lastSample = reading.timestamp;
 
   if (connectedToPanel) {
    if (reading.finish_pending && reading.completed_firing_id && reading.completed_firing_id !== lastFinish) {
-    if (preferences.finished && lastFiring === reading.completed_firing_id) alerts.push('Cocción finalizada.');
+    if (preferences.finished && lastFiring === reading.completed_firing_id) addNotice('Cocción finalizada.', 'finished');
     lastFinish = reading.completed_firing_id;
    }
    for (const result of reading.schedule_results || []) {
@@ -513,7 +576,7 @@
      const reasons = {no_modbus:'Sin Modbus',memory_changed:'Cambió la memoria',state_changed:'Cambió el estado',
       unconfirmed:'Inicio sin confirmar',not_confirmed:'Pendiente de confirmación',expired:'Venció el horario',
       inactive:'Origen inactivo'};
-     alerts.push('Fallo de inicio programado · ' + (reasons[result.result] || 'Consulta el estado del horno'));
+     addNotice('Fallo de inicio programado · ' + (reasons[result.result] || 'Consulta el estado del horno'), 'scheduled');
     }
    }
    haveScheduleReference = true;
@@ -523,7 +586,7 @@
 
  function showAlerts(alerts, temperatureWarning = '') {
   if (!temperatureWarning && !alerts.length) return;
-  const notices = alerts.map(text => ({text, temperature: false}));
+  const notices = alerts.map(({text}) => ({text, temperature: false}));
   if (temperatureWarning) notices.unshift({text: temperatureWarning, temperature: true});
   const unique = new Map();
   for (const notice of [...notices, ...alertList]) {
@@ -534,12 +597,13 @@
   const banner = $('web-alert-banner');
   banner.classList.toggle('temperature-warning',alertList.some(notice => notice.temperature));
   banner.hidden = false;
-  void sound(temperatureWarning ? 'high' : 'notice');
+  enqueueSounds([...(temperatureWarning ? ['high'] : []), ...alerts.map(notice => notice.sound)]);
  }
 
  const eventAlerts = {
-  power_lost:'power', power_restored:'power', battery_low:'power',
-  interrupted:'incident', possible_restart:'incident'
+  power_lost:{option:'power',sound:'power'},
+  interrupted:{option:'incident',sound:'incident'},
+  possible_restart:{option:'incident',sound:'notice'}
  };
  let eventCursor = null, eventPending = false;
  async function watchEventAlerts() {
@@ -555,8 +619,8 @@
    const events = await api(since === null ? 'events' : 'events?after=' + since);
    if (!preferences.power && !preferences.incident) return;
    eventCursor = Math.max(since ?? 0, ...events.map(event => event.id));
-   if (since !== null) showAlerts(events.filter(event => preferences[eventAlerts[event.kind]])
-    .map(event => event.message));
+   if (since !== null) showAlerts(events.filter(event => preferences[eventAlerts[event.kind]?.option])
+    .map(event => ({text:event.message, sound:eventAlerts[event.kind].sound})));
   } catch {
    // Keep the cursor and retry when the panel answers again.
   } finally { eventPending = false; }

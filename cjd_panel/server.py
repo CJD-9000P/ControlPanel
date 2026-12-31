@@ -389,7 +389,7 @@ class Application:
                 origins.update(f'http://{host}:{port}' for host in ('localhost', '127.0.0.1') for port in (8080, 8090))
             connect = ' '.join([connect, *sorted(origins)])
         headers += [("X-Content-Type-Options", "nosniff"),
-                    ("Content-Security-Policy", f"default-src 'self'; style-src 'self'; script-src 'self'; connect-src {connect}; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
+                    ("Content-Security-Policy", f"default-src 'self'; style-src 'self'; script-src 'self'; connect-src {connect}; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
                     ("Referrer-Policy", "no-referrer")]
         try:
             start_response(f"{status} { {200:'OK',201:'Created',304:'Not Modified',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',409:'Conflict',413:'Payload Too Large',500:'Internal Server Error',503:'Service Unavailable',504:'Gateway Timeout'}.get(status,'Error')}", headers)
@@ -432,7 +432,10 @@ class Application:
             compact = path in {"/movil", "/movil/"}
             filename = "index.html" if path == "/" or compact else path.removeprefix("/")
             if filename not in {"index.html", "app.js", "oven-tools.js", "style.css", "logo-cjd.png",
-                                "cjd-notice.mp3", "cjd-temperature.mp3"}:
+                                "cjd-notice.mp3", "cjd-temperature.mp3", "cjd-voice-panel.mp3",
+                                "cjd-voice-modbus.mp3", "cjd-voice-mqtt.mp3", "cjd-voice-schedule.mp3",
+                                "cjd-voice-finished.mp3", "cjd-voice-power-lost.mp3",
+                                "cjd-voice-interruption.mp3"}:
                 raise KeyError("Recurso no encontrado.")
             compressed = filename.endswith((".html", ".js", ".css")) and accepts_gzip(env.get("HTTP_ACCEPT_ENCODING", ""))
             headers, etag, body = static_response(filename, compact, compressed)
