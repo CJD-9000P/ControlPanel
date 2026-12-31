@@ -87,6 +87,9 @@ final class PanelUi {
         return disclosure(parent,icon,title,false);
     }
     static LinearLayout disclosure(LinearLayout parent,int icon,String title,boolean expanded) {
+        return disclosure(parent,icon,title,expanded,null);
+    }
+    static LinearLayout disclosure(LinearLayout parent,int icon,String title,boolean expanded,Runnable requestToggle) {
         Context c=parent.getContext();
         LinearLayout container=card(parent);
         LinearLayout toggle=new LinearLayout(c);
@@ -111,6 +114,10 @@ final class PanelUi {
         container.addView(fields);
         toggle.setContentDescription(title+(expanded?", expandido":", contraído"));
         toggle.setOnClickListener(v->{
+            if (requestToggle != null) {
+                requestToggle.run();
+                return;
+            }
             boolean open=fields.getVisibility()!=View.VISIBLE;
             fields.setVisibility(open?View.VISIBLE:View.GONE);
             arrow.setRotation(open?90:0);
@@ -122,6 +129,9 @@ final class PanelUi {
         return row(parent,icon,title,detail,()->{dialog.dismiss();click.run();});
     }
     static TextView row(LinearLayout parent,int icon,String title,String detail,Runnable click) {
+        return row(parent,icon,title,detail,false,click);
+    }
+    static TextView row(LinearLayout parent,int icon,String title,String detail,boolean expanded,Runnable click) {
         Context c=parent.getContext();
         LinearLayout row=card(parent);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -138,7 +148,9 @@ final class PanelUi {
         labels.addView(heading);
         if (!detail.isEmpty()) labels.addView(text(c,detail,13,MUTED,false));
         row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-        row.addView(text(c,"›",22,MUTED,false));
+        TextView arrow=text(c,"›",22,MUTED,false);
+        if (expanded) arrow.setRotation(90);
+        row.addView(arrow);
         row.setOnClickListener(v->click.run());
         return heading;
     }

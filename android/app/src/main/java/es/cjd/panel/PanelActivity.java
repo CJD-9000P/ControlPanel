@@ -23,6 +23,7 @@ import android.text.InputType;
 import android.text.method.LinkMovementMethod;
 import android.util.Base64;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -60,7 +61,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import org.json.JSONObject;
-import org.json.JSONArray;
 import java.util.stream.Collectors;
 
 public final class PanelActivity extends Activity {
@@ -1226,44 +1226,56 @@ public final class PanelActivity extends Activity {
         AlertDialog dialog = settingsDialog("Ajustes", body);
         TextView ovenTitle = PanelUi.section(body, active.name());
         LinearLayout ovens = PanelUi.disclosure(body, R.drawable.menu_settings, "Gestión de hornos");
-        LinearLayout controller = PanelUi.disclosure(body, R.drawable.menu_controller, "Programador CJD-9000P");
-        LinearLayout backups = PanelUi.disclosure(body, R.drawable.menu_backup, "Copias de seguridad");
-        LinearLayout connections = PanelUi.disclosure(body, R.drawable.menu_settings, "Conexiones");
-        java.util.function.BooleanSupplier pendingAlerts = addAlertSettings(body, active);
 
         class OvenList {
-            java.util.function.BooleanSupplier pendingForm = () -> false;
+            ConnectionForm editor;
+            java.util.function.BooleanSupplier pendingAlerts;
 
-            void render(PanelSettings editing) {
+            void render(PanelSettings editing, boolean adding) {
+                editor = null;
                 ovenTitle.setText(settings.name());
                 ovens.removeAllViews();
                 java.util.List<PanelSettings> profiles = PanelSettings.profiles(PanelActivity.this);
                 for (PanelSettings profile : profiles) {
+                    boolean selected = editing != null && editing.id.equals(profile.id);
                     String detail = profile.address() + (profile.id.equals(settings.id) ? " · Activo" : "");
-                    PanelUi.row(ovens, R.drawable.menu_profile, profile.name(), detail, () -> {
-                        if (!pendingForm.getAsBoolean()) render(profile);
-                    });
+                    PanelUi.row(ovens, R.drawable.menu_profile, profile.name(), detail, selected,
+                            () -> leaveEditor(editor, () -> render(selected ? null : profile, false)));
+                    if (selected) {
+                        LinearLayout form = PanelUi.card(ovens);
+                        addForm(form, profile);
+                        if (profiles.size() > 1)
+                            addRemoveOven(form, profile, profiles, dialog, this::reset);
+                    }
                 }
-                if (editing == null && profiles.size() >= PanelSettings.MAX_PROFILES) {
-                    pendingForm = () -> false;
-                    return;
+                if (profiles.size() < PanelSettings.MAX_PROFILES) {
+                    PanelUi.action(ovens, "Importar hornos del panel", false).setOnClickListener(v ->
+                            openSection(() -> importOvens(active, dialog, this::hasPendingChanges, this::reset)));
+                    LinearLayout form = PanelUi.disclosure(ovens, R.drawable.menu_profile, "Añadir horno", adding,
+                            () -> leaveEditor(editor, () -> render(null, !adding)));
+                    if (adding) addForm(form, PanelSettings.newProfile(PanelActivity.this));
                 }
-                if (editing == null) {
-                    PanelUi.action(ovens, "Importar hornos del panel", false).setOnClickListener(v -> {
-                        if (!hasPendingChanges()) importOvens(active, dialog, this::hasPendingChanges, () -> render(null));
-                    });
-                }
-                PanelSettings target = editing == null ? PanelSettings.newProfile(PanelActivity.this) : editing;
-                LinearLayout form = PanelUi.disclosure(ovens, R.drawable.menu_profile,
-                        editing == null ? "Añadir horno" : "Editar " + editing.name(), editing != null);
-                pendingForm = addConnectionForm(form, target, dialog, false, pendingAlerts, () -> render(null));
-                PanelUi.action(form, "Cancelar", false).setOnClickListener(v -> render(null));
-                if (editing != null && profiles.size() > 1)
-                    addRemoveOven(form, editing, profiles, dialog, () -> render(null));
+            }
+
+            void addForm(LinearLayout form, PanelSettings profile) {
+                editor = addConnectionForm(form, profile, dialog, false, pendingAlerts, this::reset);
+                PanelUi.action(form, "Cancelar", false).setOnClickListener(v -> leaveEditor(editor, this::reset));
+            }
+
+            void reset() {
+                render(null, false);
+            }
+
+            void openSection(Runnable open) {
+                if (pendingAlerts.getAsBoolean()) return;
+                leaveEditor(editor, () -> {
+                    if (editor != null) reset();
+                    open.run();
+                });
             }
 
             boolean hasPendingChanges() {
-                if (pendingForm.getAsBoolean()) {
+                if (editor != null && (editor.changed.getAsBoolean() || editor.saving.getAsBoolean())) {
                     showStatus("Guarda el perfil antes de continuar.");
                     return true;
                 }
@@ -1272,15 +1284,14 @@ public final class PanelActivity extends Activity {
         }
 
         OvenList list = new OvenList();
-        list.render(null);
-        PanelUi.action(controller, "Abrir parámetros, perfiles y copias", false).setOnClickListener(v -> {
-            if (!list.hasPendingChanges()) openController(active, dialog);
-        });
-        PanelUi.action(backups, "Abrir copias del panel", false).setOnClickListener(v -> {
-            if (!list.hasPendingChanges()) openPanelBackups(active, dialog);
-        });
+        PanelUi.row(body, R.drawable.menu_controller, "Programador CJD-9000P", "",
+                () -> list.openSection(() -> openController(active, dialog)));
+        PanelUi.row(body, R.drawable.menu_backup, "Copias de seguridad", "",
+                () -> list.openSection(() -> openPanelBackups(active, dialog)));
+        list.pendingAlerts = addAlertSettings(body, active);
+        list.reset();
         dialog.show();
-        loadConnections(active, dialog, connections, list::hasPendingChanges);
+        guardSettingsClose(dialog, () -> leaveEditor(list.editor, dialog::dismiss));
     }
 
     private java.util.List<OvenCatalog> localOvens() {
@@ -1354,81 +1365,38 @@ public final class PanelActivity extends Activity {
         }
     }
 
-    private void loadConnections(PanelSettings profile, AlertDialog dialog, LinearLayout section,
-                                 java.util.function.BooleanSupplier pendingChanges) {
-        TextView detail = PanelUi.text(this, "Consultando el panel…", 14, PanelUi.MUTED, false);
-        section.addView(detail);
-        String root = profile.serverUrl();
-        panelProbe.execute(() -> {
-            try {
-                JSONObject snapshot = PanelHttp.json(root+"api/state?view=web", profile.password(), null);
-                runOnUiThread(() -> {
-                    if (!dialog.isShowing() || !root.equals(settings.serverUrl())) return;
-                    JSONObject broker = snapshot.optJSONObject("mqtt");
-                    String status = MonitorService.mqttStatus(broker);
-                    if (status == null) detail.setText("Panel accesible");
-                    else detail.setText(status + "\nServidor: " + broker.optString("host", "—")
-                            + ":" + broker.optString("port", "—")
-                            + "\nPrefijo: " + broker.optString("topic_prefix", "—")
-                            + "\nHistorial pendiente: " + broker.optString("history_pending", "—")
-                            + (broker.isNull("error") ? "" : "\n" + broker.optString("error")));
-                    if (snapshot.has("dedicated_oven") && !snapshot.optBoolean("dedicated_oven")
-                            && snapshot.optBoolean("physical_usb_supported")) {
-                        PanelUi.action(section, "Elegir USB o simulador", false).setOnClickListener(v -> {
-                            if (!pendingChanges.getAsBoolean()) chooseConnectionMode(dialog, root);
-                        });
-                    }
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> detail.setText("No se pudo consultar la conexión del panel."));
-            }
-        });
-    }
-
-    private void chooseConnectionMode(AlertDialog settingsDialog, String root) {
-        WebView current = page;
-        if (current == null || !panelRendered || panelUnavailable) {
-            showStatus("Espera a que se conecte el panel.");
-            return;
-        }
-        current.evaluateJavascript("(() => {const e=document.getElementById('connection-mode');"
-                + "if(!e||e.disabled||state.dedicated_oven||hasPendingEdits())return null;"
-                + "return Array.from(e.options).filter(o=>o.value!==e.value).map(o=>[o.value,o.text]);})()", result -> {
-            if (page != current || !settingsDialog.isShowing() || !root.equals(settings.serverUrl())) return;
-            try {
-                JSONArray choices = new JSONArray(result);
-                String[] labels = new String[choices.length()];
-                for (int i = 0; i < choices.length(); i++) labels[i] = choices.getJSONArray(i).optString(1);
-                if (labels.length == 0) throw new IllegalStateException();
-                new PanelUi.Builder(this).setTitle("Cambiar conexión")
-                        .setItems(labels, (ignored, which) -> new PanelUi.Builder(this)
-                                .setMessage("¿Cambiar la conexión a " + labels[which] + "?")
-                                .setNegativeButton("Cancelar", null).setPositiveButton("Cambiar", (confirm, action) -> {
-                                    if (page != current || !settingsDialog.isShowing()
-                                            || !root.equals(settings.serverUrl())) return;
-                                    JSONArray option = choices.optJSONArray(which);
-                                    if (option == null) return;
-                                    current.evaluateJavascript("(() => {const e=document.getElementById('connection-mode'),"
-                                            + "value=" + JSONObject.quote(option.optString(0)) + ";"
-                                            + "if(!e||e.disabled||state.dedicated_oven||hasPendingEdits()"
-                                            + "||!Array.from(e.options).some(o=>o.value===value))return false;"
-                                            + "e.value=value;e.dispatchEvent(new Event('change'));return true;})()", changed -> {
-                                        if ("true".equals(changed)) settingsDialog.dismiss();
-                                        else showStatus("La conexión o el estado del horno han cambiado.");
-                                    });
-                                }).show())
-                        .setNegativeButton("Cancelar", null).show();
-            } catch (Exception error) {
-                showStatus("El cambio de conexión no está disponible. Guarda los cambios y comprueba el estado del horno.");
-            }
-        });
-    }
-
     private void editSettings(PanelSettings profile) {
         LinearLayout body = PanelUi.column(this, 16);
         AlertDialog dialog = settingsDialog("Añadir horno", body);
-        addConnectionForm(body, profile, dialog, true, () -> false, dialog::dismiss);
+        ConnectionForm editor = addConnectionForm(body, profile, dialog, true, () -> false, dialog::dismiss);
         dialog.show();
+        guardSettingsClose(dialog, () -> leaveEditor(editor, dialog::dismiss));
+    }
+
+    private void guardSettingsClose(AlertDialog dialog, Runnable close) {
+        dialog.setCancelable(false);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> close.run());
+        dialog.setOnKeyListener((ignored, code, event) -> {
+            if (code != KeyEvent.KEYCODE_BACK) return false;
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) close.run();
+            return true;
+        });
+    }
+
+    private void leaveEditor(ConnectionForm editor, Runnable next) {
+        if (editor == null) {
+            next.run();
+        } else if (editor.saving.getAsBoolean()) {
+            showStatus("Espera a que termine la comprobación de la dirección.");
+        } else if (!editor.changed.getAsBoolean()) {
+            next.run();
+        } else {
+            new PanelUi.Builder(this).setTitle("Cambios sin guardar")
+                    .setMessage("¿Quieres guardar los cambios del horno antes de continuar?")
+                    .setNegativeButton("Seguir editando", null)
+                    .setNeutralButton("Descartar", (dialog, which) -> next.run())
+                    .setPositiveButton("Guardar", (dialog, which) -> editor.save.accept(next)).show();
+        }
     }
 
     private void addRemoveOven(LinearLayout form, PanelSettings profile, java.util.List<PanelSettings> profiles,
@@ -1457,7 +1425,19 @@ public final class PanelActivity extends Activity {
         });
     }
 
-    private java.util.function.BooleanSupplier addConnectionForm(
+    private static final class ConnectionForm {
+        final java.util.function.BooleanSupplier changed, saving;
+        final java.util.function.Consumer<Runnable> save;
+
+        ConnectionForm(java.util.function.BooleanSupplier changed, java.util.function.BooleanSupplier saving,
+                       java.util.function.Consumer<Runnable> save) {
+            this.changed = changed;
+            this.saving = saving;
+            this.save = save;
+        }
+    }
+
+    private ConnectionForm addConnectionForm(
             LinearLayout form, PanelSettings profile, AlertDialog dialog, boolean selectNew,
             java.util.function.BooleanSupplier pendingAlerts, Runnable saved) {
         boolean existingProfile = profile.configured();
@@ -1479,7 +1459,7 @@ public final class PanelActivity extends Activity {
         String initialAddress = url.getText().toString();
         String initialAlias = alias.getText().toString();
         String initialPassword = password.getText().toString();
-        java.util.function.Consumer<String> save = address -> {
+        java.util.function.BiConsumer<String, Runnable> save = (address, after) -> {
             try {
                 String ovenName = name.getText().toString().trim();
                 if (ovenName.isEmpty()) {
@@ -1517,26 +1497,27 @@ public final class PanelActivity extends Activity {
                     switchOven(profile, null);
                 }
                 if (!MonitorService.running) enableMonitoring();
-                saved.run();
+                after.run();
             } catch (Exception error) {
                 validation.setText(error instanceof IllegalArgumentException && !(error instanceof NumberFormatException)
                         ? error.getMessage() : "No se pudo guardar el perfil. Revisa la conexión y la contraseña.");
             }
         };
-        saveProfile.setOnClickListener(view -> {
+        java.util.function.Consumer<Runnable> submit = after -> {
+            if (!saveProfile.isEnabled() || pendingAlerts.getAsBoolean()) return;
             validation.setVisibility(View.VISIBLE);
             try {
                 String raw = url.getText().toString();
                 java.net.URI input = PanelSettings.parseAddress(raw);
                 String address = PanelSettings.normalize(raw);
                 if (input.getPort() >= 0 || (profile.configured() && address.equals(profile.address()))) {
-                    save.accept(address);
+                    save.accept(address, after);
                     return;
                 }
                 String physical = PanelSettings.standardAddress(input, PanelSettings.PHYSICAL_PORT);
                 String simulator = PanelSettings.standardAddress(input, PanelSettings.SIMULATOR_PORT);
                 validation.setText("Buscando paneles en los puertos 8080 y 8090…");
-                view.setEnabled(false);
+                saveProfile.setEnabled(false);
                 url.setEnabled(false);
                 panelProbe.execute(() -> {
                     java.util.List<String> found = new java.util.ArrayList<>();
@@ -1547,7 +1528,7 @@ public final class PanelActivity extends Activity {
                             && PanelHttp.panelReady(PanelSettings.serverUrl(address))) found.add(address);
                     runOnUiThread(() -> {
                         if (!dialog.isShowing() || !form.isAttachedToWindow() || isFinishing() || isDestroyed()) return;
-                        view.setEnabled(true);
+                        saveProfile.setEnabled(true);
                         url.setEnabled(true);
                         if (found.isEmpty()) {
                             validation.setText("No se encontró un panel en esa IP. Revisa la conexión o indica el puerto.");
@@ -1557,58 +1538,48 @@ public final class PanelActivity extends Activity {
                         String[] labels = found.stream().map(candidate ->
                                 PanelSettings.addressRole(candidate) + " · " + candidate).toArray(String[]::new);
                         new PanelUi.Builder(this).setTitle("Elige el panel")
-                                .setItems(labels, (ignored, index) -> save.accept(found.get(index)))
+                                .setItems(labels, (ignored, index) -> save.accept(found.get(index), after))
                                 .setNegativeButton("Cancelar", null).show();
                     });
                 });
             } catch (Exception error) {
                 validation.setText("Introduce una IP o una dirección de panel válida.");
             }
-        });
-        return () -> !initialName.equals(name.getText().toString())
+        };
+        saveProfile.setOnClickListener(view -> submit.accept(saved));
+        return new ConnectionForm(() -> !initialName.equals(name.getText().toString())
                 || !initialAlias.equals(alias.getText().toString())
                 || !initialAddress.equals(url.getText().toString())
-                || !initialPassword.equals(password.getText().toString());
+                || !initialPassword.equals(password.getText().toString()), () -> !saveProfile.isEnabled(), submit);
     }
 
     private java.util.function.BooleanSupplier addAlertSettings(LinearLayout body, PanelSettings profile) {
-        LinearLayout limits = PanelUi.disclosure(body, R.drawable.menu_limits, "Límites de aviso");
-        int decimal = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
-        EditText max = field(limits, "Temperatura máxima (°C)", formatTemperature(profile.max()), decimal);
-        EditText deviation = field(limits, "Diferencia máxima PV/SV (°C)", formatTemperature(profile.deviation()), decimal);
-        TextView note = PanelUi.text(this, "La desviación solo se avisa en rampas de subida. El cero desactiva ese límite.",
-                13, PanelUi.MUTED, false);
-        note.setPadding(0, dp(8), 0, 0);
-        limits.addView(note);
-        PanelUi.action(limits, "Guardar límites").setOnClickListener(v -> {
-            if (!settings.id.equals(profile.id)) return;
-            try {
-                profile.saveLimits(value(max), value(deviation));
-                showStatus("Límites guardados para " + profile.name() + ".");
-            } catch (IllegalArgumentException error) {
-                showStatus("Revisa los dos límites. Usa números positivos o cero.");
-            }
-        });
         LinearLayout alerts = PanelUi.disclosure(body, R.drawable.menu_alerts, "Notificaciones");
         alerts.addView(PanelUi.text(this, "Elige qué avisos quieres recibir de este horno en el móvil.",
                 13, PanelUi.MUTED, false));
+        int decimal = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
         EnumMap<PanelSettings.Alert, CheckBox> boxes = new EnumMap<>(PanelSettings.Alert.class);
+        addAlertChoice(alerts, profile, PanelSettings.Alert.HIGH, boxes);
+        EditText max = field(alerts, "Temperatura máxima (°C)", formatTemperature(profile.max()), decimal);
+        addAlertChoice(alerts, profile, PanelSettings.Alert.DEVIATION, boxes);
+        EditText deviation = field(alerts, "Diferencia máxima PV/SV (°C)", formatTemperature(profile.deviation()), decimal);
+        TextView note = PanelUi.text(this, "La desviación solo se avisa en rampas de subida. El cero desactiva ese límite.",
+                13, PanelUi.MUTED, false);
+        note.setPadding(0, dp(8), 0, 0);
+        alerts.addView(note);
         for (PanelSettings.Alert alert : PanelSettings.Alert.values()) {
-            CheckBox box = new CheckBox(this);
-            box.setText(alert.label);
-            box.setMinHeight(dp(46));
-            box.setTextColor(PanelUi.WHITE);
-            box.setChecked(profile.enabled(alert));
-            box.setButtonTintList(ColorStateList.valueOf(0xff29bc6c));
-            alerts.addView(box);
-            boxes.put(alert, box);
+            if (!boxes.containsKey(alert)) addAlertChoice(alerts, profile, alert, boxes);
         }
         PanelUi.action(alerts, "Guardar").setOnClickListener(v -> {
             if (!settings.id.equals(profile.id)) return;
             EnumMap<PanelSettings.Alert, Boolean> chosen = new EnumMap<>(PanelSettings.Alert.class);
             boxes.forEach((alert, box) -> chosen.put(alert, box.isChecked()));
-            profile.saveAlerts(chosen);
-            showStatus("Notificaciones guardadas para " + profile.name() + ".");
+            try {
+                profile.saveNotificationSettings(value(max), value(deviation), chosen);
+                showStatus("Notificaciones guardadas para " + profile.name() + ".");
+            } catch (IllegalArgumentException error) {
+                showStatus("Revisa los dos límites. Usa números positivos o cero.");
+            }
         });
         PanelUi.action(alerts, "Probar aviso de temperatura", false).setOnClickListener(v -> testAlert(true));
         PanelUi.action(alerts, "Probar aviso general", false).setOnClickListener(v -> testAlert(false));
@@ -1619,16 +1590,24 @@ public final class PanelActivity extends Activity {
             } catch (NumberFormatException invalid) {
                 changed = true;
             }
-            if (changed) {
-                showStatus("Revisa y guarda los límites de aviso antes de continuar.");
-                return true;
-            }
-            if (boxes.entrySet().stream().anyMatch(e -> e.getValue().isChecked() != profile.enabled(e.getKey()))) {
+            if (changed || boxes.entrySet().stream().anyMatch(e -> e.getValue().isChecked() != profile.enabled(e.getKey()))) {
                 showStatus("Guarda las notificaciones antes de continuar.");
                 return true;
             }
             return false;
         };
+    }
+
+    private void addAlertChoice(LinearLayout alerts, PanelSettings profile, PanelSettings.Alert alert,
+                                EnumMap<PanelSettings.Alert, CheckBox> boxes) {
+        CheckBox box = new CheckBox(this);
+        box.setText(alert.label);
+        box.setMinHeight(dp(46));
+        box.setTextColor(PanelUi.WHITE);
+        box.setChecked(profile.enabled(alert));
+        box.setButtonTintList(ColorStateList.valueOf(0xff29bc6c));
+        alerts.addView(box);
+        boxes.put(alert, box);
     }
 
     private void testAlert(boolean temperature) {

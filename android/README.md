@@ -31,17 +31,16 @@ La marca verde identifica el horno seleccionado. Cada tarjeta indica la conexió
 
 ## Ajustes del horno seleccionado
 
-**Importar hornos del panel** permite seleccionar perfiles del catálogo web. La app conserva los perfiles que ya existen y pide configurar por separado las contraseñas de los nuevos. **Conexiones** muestra el diagnóstico MQTT y ofrece USB o simulador en las instalaciones con conexión intercambiable. En **Notificaciones** puedes probar los dos canales. **Actualizaciones** indica en el menú cuándo hay una versión disponible.
+**Importar hornos del panel** permite seleccionar perfiles del catálogo web. La app conserva los perfiles que ya existen y pide configurar por separado las contraseñas de los nuevos. En **Notificaciones** puedes probar los dos canales. **Actualizaciones** indica en el menú cuándo hay una versión disponible.
 
 En **⋮ → Ajustes** comprueba el nombre del horno activo. Para cambiar qué horno ves en el panel, utiliza **Mis hornos**.
 
-- **Gestión de hornos** lista todos los perfiles del móvil con su dirección. Toca uno para editar su nombre, alias de Actividad reciente, dirección o contraseña. **Añadir horno** abre el formulario en la misma sección. Si hay varios perfiles, **Quitar este horno** pide confirmación y quita del móvil el perfil y sus avisos. El historial del servidor se conserva.
-- **Límites de aviso** permite definir la temperatura máxima y la diferencia entre PV y SV en rampas de subida. Guarda los límites por separado.
-- **Notificaciones** permite elegir qué avisos recibir de ese horno. Pulsa **Guardar**. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
-- En **Copias de seguridad → Abrir copias del panel** puedes importar, exportar y gestionar las copias del horno activo.
-- Despliega **Programador CJD-9000P** y pulsa **Abrir parámetros, perfiles y copias**. La app abre esa sección dentro de los ajustes del panel del horno seleccionado. Abrir **Ajustes** por sí solo no solicita una lectura al CJD.
+- **Gestión de hornos** lista todos los perfiles del móvil con su dirección. Toca un perfil para abrir su formulario debajo, o pulsa **Añadir horno** al final de la sección. Si cambias de formulario con una edición pendiente, puedes guardarla, descartarla o seguir editando. **Quitar este horno** pide confirmación y quita del móvil el perfil y sus avisos. El historial del servidor se conserva.
+- **Notificaciones** permite elegir qué avisos recibir y fijar los límites de temperatura máxima y de desviación PV–SV en subida. **Guardar** aplica los límites y los avisos juntos. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
+- **Copias de seguridad** abre directamente la sección para importar, exportar y gestionar las copias del horno activo.
+- **Programador CJD-9000P** abre directamente los parámetros, perfiles y copias del programador del horno activo.
 
-Gestión de hornos, Copias de seguridad, Límites de aviso y Notificaciones empiezan plegadas. Puedes consultar los ajustes del móvil aunque el servidor esté desconectado. Si el servidor responde y el programador está apagado, el panel puede mostrar la última lectura guardada con su aviso de lectura sin confirmar.
+Gestión de hornos y Notificaciones empiezan plegadas. Puedes consultar los ajustes del móvil aunque el servidor esté desconectado. Si el servidor responde y el programador está apagado, el panel puede mostrar la última lectura guardada con su aviso de lectura sin confirmar.
 
 Al cambiar de horno, la vista anterior queda atenuada y sin controles activos hasta que se dibuja el nuevo panel. Si pasan dos segundos, se muestran los datos locales del horno elegido mientras se conecta.
 
