@@ -1274,15 +1274,13 @@ function renderSettingsUpdate(){
 }
 $('configuration-link').hidden=!!window.cjdAndroidSettings;
 function openPanelSettings(){
- if($('panel-settings').open)return;
- $('settings-updates').open=false;
- ovenSettingsDialog.open=false;
- controllerGroup.open=false;
- $('settings-backups-group').open=false;
+ if(settingsDialog.open)return;
+ for(const section of settingsSections)section.open=false;
  $('backup-management').open=false;
+ $('backup-storage').hidden=true;
  if(!checkingPanelVersion){checkedPanelVersion='';settingsCheckError='';}
  renderSettingsUpdate();
- $('panel-settings').showModal();
+ settingsDialog.showModal();
 }
 $('configuration-link').onclick=safe(async()=>{
  // The Android settings still open the configuration page through the WebView.
@@ -1295,6 +1293,15 @@ $('settings-close').onclick=()=>{
  $('panel-settings').close();
 };
 const settingsDialog=$('panel-settings');
+const settingsSections=settingsDialog.querySelectorAll(':scope > details');
+for(const section of settingsSections){
+ section.addEventListener('toggle',()=>{
+  if(!section.open)return;
+  for(const other of settingsSections){
+   if(other!==section)other.open=false;
+  }
+ });
+}
 function isSettingsBackdrop(event){
  if(event.target!==settingsDialog)return false;
  const {left,right,top,bottom}=settingsDialog.getBoundingClientRect();
@@ -3380,10 +3387,9 @@ $('backup').onclick=()=>{
 $('settings-backups-group').addEventListener('toggle',()=>{
  if(backupsVisible()){
   renderBackupAccess();
-  void loadStorage();
+  void loadStorage({reset:$('backup-storage').hidden});
  }else{
   backupRequest++;
-  $('backup-management').open=false;
  }
 });
 $('backup-file').onchange=safe(async()=>{

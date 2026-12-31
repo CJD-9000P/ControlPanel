@@ -446,10 +446,33 @@
        </div>
    </div>
   </details>
-  <button type="button" class="settings-entry" id="settings-alerts">
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z M10 20h4"/></svg>
-    Alertas
-  </button>
+  <details id="web-alerts">
+    <summary class="settings-entry" id="settings-alerts">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z M10 20h4"/></svg>
+      Alertas
+    </summary>
+    <div class="alert-settings">
+      <label><input id="alert-high" type="checkbox"> Temperatura elevada</label>
+      <label>Límite de PV · °C <input id="alert-limit" type="number" min="1" max="9999" step="1"></label>
+      <label><input id="alert-deviation" type="checkbox"> Desviación PV–SV en subida</label>
+      <label>Diferencia · °C <input id="alert-difference" type="number" min="1" max="9999" step="1"></label>
+      <label><input id="alert-server" type="checkbox"> Pérdida de acceso al panel</label>
+      <label><input id="alert-modbus" type="checkbox"> Pérdida de comunicación Modbus</label>
+      <label><input id="alert-mqtt" type="checkbox"> Pérdida de MQTT</label>
+      <label><input id="alert-scheduled" type="checkbox"> Inicio programado fallido</label>
+      <label><input id="alert-finished" type="checkbox"> Cocción finalizada</label>
+      <label><input id="alert-power" type="checkbox"> Pérdida o recuperación de alimentación y batería baja</label>
+      <label><input id="alert-incident" type="checkbox"> Interrupción o posible reinicio de la cocción</label>
+    </div>
+    <p class="helper">Los ajustes se guardan en este navegador para este horno. El sonido requiere que el panel siga abierto.</p>
+    <div class="tool-buttons">
+      <button type="button" class="button secondary" id="alert-audio">Activar sonido</button>
+      <button type="button" class="button secondary" id="alert-test-high">Probar temperatura</button>
+      <button type="button" class="button secondary" id="alert-test-notice">Probar aviso</button>
+      <button type="button" class="button accent" id="alert-save">Guardar</button>
+    </div>
+    <p id="alert-audio-status" class="helper" role="status"></p>
+  </details>
   <details id="settings-updates">
     <summary class="settings-entry">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6 M4 19v-6h6 M20 11a8 8 0 0 0-15-3 M4 13a8 8 0 0 0 15 3"/></svg>
@@ -479,34 +502,6 @@
       <button value="access" class="button accent">Conectar</button>
     </div>
   </form>
-</dialog>
-<dialog id="web-alerts" aria-labelledby="web-alert-title">
-  <div class="settings-head">
-    <h2 id="web-alert-title">Alertas</h2>
-    <button type="button" class="text-button" id="web-alert-close">Cerrar</button>
-  </div>
-  <p id="web-alert-oven"></p>
-  <div class="alert-settings">
-    <label><input id="alert-high" type="checkbox"> Temperatura elevada</label>
-    <label>Límite de PV · °C <input id="alert-limit" type="number" min="1" max="9999" step="1"></label>
-    <label><input id="alert-deviation" type="checkbox"> Desviación PV–SV en subida</label>
-    <label>Diferencia · °C <input id="alert-difference" type="number" min="1" max="9999" step="1"></label>
-    <label><input id="alert-server" type="checkbox"> Pérdida de acceso al panel</label>
-    <label><input id="alert-modbus" type="checkbox"> Pérdida de comunicación Modbus</label>
-    <label><input id="alert-mqtt" type="checkbox"> Pérdida de MQTT</label>
-    <label><input id="alert-scheduled" type="checkbox"> Inicio programado fallido</label>
-    <label><input id="alert-finished" type="checkbox"> Cocción finalizada</label>
-    <label><input id="alert-power" type="checkbox"> Pérdida o recuperación de alimentación y batería baja</label>
-    <label><input id="alert-incident" type="checkbox"> Interrupción o posible reinicio de la cocción</label>
-  </div>
-  <p class="helper">Los ajustes se guardan en este navegador para este horno. El sonido requiere que el panel siga abierto.</p>
-  <div class="tool-buttons">
-    <button type="button" class="button secondary" id="alert-audio">Activar sonido</button>
-    <button type="button" class="button secondary" id="alert-test-high">Probar temperatura</button>
-    <button type="button" class="button secondary" id="alert-test-notice">Probar aviso</button>
-    <button type="button" class="button accent" id="alert-save">Guardar</button>
-  </div>
-  <p id="alert-audio-status" class="helper" role="status"></p>
 </dialog>
 <dialog id="action-dialog" aria-labelledby="action-title">
  <form method="dialog" autocomplete="off">

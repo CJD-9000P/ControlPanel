@@ -329,6 +329,7 @@
  });
  $('settings-backups-group').addEventListener('toggle',() => {
   if (!backupsVisible()) fileRequest++;
+  else if (backupManagement.open) void listBackups();
  });
  backupFiles.onchange = () => { backupDelete.disabled = selectedFiles().length === 0; };
  backupDelete.onclick = safe(async () => {
@@ -350,6 +351,7 @@
  });
 
  const alertForm = $('web-alerts');
+ let alertDraftReady = false;
  const switches = ['high','deviation','server','modbus','mqtt','scheduled','finished','power','incident'];
  const defaults = Object.fromEntries([...switches.map(key => [key,false]),['limit',''],['difference','']]);
  const alertKey = 'cjd-web-alerts-v1';
@@ -386,16 +388,17 @@
   }
  }
  audio.onended = () => { playing = null; };
- $('settings-alerts').onclick = () => {
-  settings.close();
-  $('web-alert-oven').textContent = state.oven?.name || 'Este horno';
-  for (const key of switches) $('alert-'+key).checked = preferences[key] === true;
-  $('alert-limit').value = preferences.limit;
-  $('alert-difference').value = preferences.difference;
-  audioStatus(audioEnabled ? 'Sonido activo en esta pestaña.' : 'Sonido desactivado en esta pestaña.');
-  alertForm.showModal();
- };
- $('web-alert-close').onclick = () => alertForm.close();
+ alertForm.addEventListener('toggle', () => {
+  if (!settings.open || !alertForm.open) return;
+  if (!alertDraftReady) {
+   for (const key of switches) $('alert-'+key).checked = preferences[key] === true;
+   $('alert-limit').value = preferences.limit;
+   $('alert-difference').value = preferences.difference;
+   audioStatus(audioEnabled ? 'Sonido activo en esta pestaña.' : 'Sonido desactivado en esta pestaña.');
+   alertDraftReady = true;
+  }
+ });
+ settings.addEventListener('close', () => { alertDraftReady = false; });
  $('alert-audio').onclick = () => {
   if (!audioEnabled) { void sound('notice',true); return; }
   playback++;

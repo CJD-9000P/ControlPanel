@@ -1,5 +1,9 @@
 # Cambios del producto
 
+## 0.7.141
+
+- **Alertas** se configura dentro de **Ajustes**. Al desplegar una sección principal se pliega la anterior, y los desplegables internos se pueden abrir de forma independiente.
+
 ## 0.7.140
 
 - **Ajustes** mantiene el ancho al desplegar el programador. **Copias de seguridad** se despliega dentro de la misma ventana desde Ajustes o desde el enlace del pie.
