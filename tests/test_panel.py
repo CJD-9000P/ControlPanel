@@ -347,6 +347,7 @@ class PanelTest(unittest.TestCase):
             return self.request('events', headers={'QUERY_STRING': query})
         self.assertEqual(page(f'after={oldest["id"]}')['json'], [middle, newest])
         self.assertEqual(page(f'after={newest["id"]}')['json'], [])
+        self.assertIn(oldest, page('after=0')['json'])
         self.assertEqual(page(f'before={newest["id"]}')['json'][:2], [middle, oldest])
         self.assertEqual(page('before=2&after=1')['status'], 400)
 

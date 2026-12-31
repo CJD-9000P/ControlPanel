@@ -43,15 +43,15 @@ Pulsa el logotipo CJD o el nombre verde del horno para abrir **Mis hornos**. Tam
 
 ## Ajustes del horno seleccionado
 
-En **⋮ → Ajustes** comprueba el nombre del horno. Para configurar otro, selecciónalo primero en **Mis hornos**.
+En **⋮ → Ajustes** puedes gestionar los perfiles del móvil. El nombre superior indica el horno al que se aplican los avisos y los ajustes del programador.
 
-- En **Gestión de hornos → Perfil y conexión** puedes editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar** para aplicar los cambios. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
+- En **Gestión de hornos** puedes editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar** para aplicar los cambios. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
 - **Límites de aviso** permite definir la temperatura máxima y la diferencia entre PV y SV en rampas de subida. Guarda los límites por separado.
 - **Notificaciones** permite elegir qué avisos recibir de ese horno. Pulsa **Guardar**. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
-- En **Gestión de hornos → Copias de seguridad** abre las copias del panel seleccionado para importar, exportar o gestionar las existentes.
+- En **Copias de seguridad → Abrir copias del panel** abre las copias del panel seleccionado para importar, exportar o gestionar las existentes.
 - **Programador CJD-9000P** abre los parámetros, perfiles y copias del programador del horno seleccionado. Abrir **Ajustes** por sí solo no solicita una lectura al CJD.
 
-Las tres primeras secciones empiezan cerradas. Puedes consultar los ajustes del móvil aunque el servidor esté desconectado. Si el servidor responde y el programador está apagado, el panel puede mostrar la última lectura guardada con su aviso de lectura sin confirmar.
+**Importar hornos del panel** añade solo los perfiles seleccionados y conserva los perfiles y contraseñas existentes. **Conexiones** muestra MQTT y permite cambiar entre USB y simulador cuando la instalación admite ambos modos. **Notificaciones** incluye una prueba para cada canal. Puedes consultar los ajustes del móvil aunque el servidor esté desconectado. Si el servidor responde y el programador está apagado, el panel puede mostrar la última lectura guardada con su aviso de lectura sin confirmar.
 
 | Mensaje o síntoma | Comprobación |
 |---|---|

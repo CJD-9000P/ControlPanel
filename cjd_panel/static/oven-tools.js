@@ -346,7 +346,7 @@
  });
 
  const alertForm = $('web-alerts');
- const switches = ['high','deviation','server','modbus','mqtt','scheduled','finished'];
+ const switches = ['high','deviation','server','modbus','mqtt','scheduled','finished','power','incident'];
  const defaults = Object.fromEntries([...switches.map(key => [key,false]),['limit',''],['difference','']]);
  const alertKey = 'cjd-web-alerts-v1';
  let preferences = {...defaults};
@@ -511,6 +511,10 @@
    }
    haveScheduleReference = true;
   }
+  showAlerts(alerts, temperatureWarning);
+ }
+
+ function showAlerts(alerts, temperatureWarning = '') {
   if (!temperatureWarning && !alerts.length) return;
   const notices = alerts.map(text => ({text, temperature: false}));
   if (temperatureWarning) notices.unshift({text: temperatureWarning, temperature: true});
@@ -526,6 +530,31 @@
   void sound(temperatureWarning ? 'high' : 'notice');
  }
 
- setInterval(() => alertObservation(state),2500);
+ const eventAlerts = {
+  power_lost:'power', power_restored:'power', battery_low:'power',
+  interrupted:'incident', possible_restart:'incident'
+ };
+ let eventCursor = null, eventPending = false;
+ async function watchEventAlerts() {
+  if (window.cjdAndroidSession) return;
+  if (!preferences.power && !preferences.incident) {
+   eventCursor = null;
+   return;
+  }
+  if (!state.version || state.server_unavailable || eventPending) return;
+  eventPending = true;
+  try {
+   const since = eventCursor;
+   const events = await api(since === null ? 'events' : 'events?after=' + since);
+   if (!preferences.power && !preferences.incident) return;
+   eventCursor = Math.max(since ?? 0, ...events.map(event => event.id));
+   if (since !== null) showAlerts(events.filter(event => preferences[eventAlerts[event.kind]])
+    .map(event => event.message));
+  } catch {
+   // Keep the cursor and retry when the panel answers again.
+  } finally { eventPending = false; }
+ }
+
+ setInterval(() => { alertObservation(state); void watchEventAlerts(); },2500);
  alertObservation(state);
 })();

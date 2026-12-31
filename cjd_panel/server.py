@@ -564,7 +564,7 @@ class Application:
             return self.json({'message': 'Preparando la actualización del programa.'})
         if path == "/api/events" and method == "GET":
             query = parse_qs(env.get("QUERY_STRING", ""), keep_blank_values=True)
-            cursors = {key: integer(int(query[key][0]), "Evento", 1, 2**63-1)
+            cursors = {key: integer(int(query[key][0]), "Evento", 0 if key == "after" else 1, 2**63-1)
                        for key in ("before", "after") if key in query}
             if len(cursors) > 1:
                 return self.error(400, "Usa un solo cursor de actividad.")

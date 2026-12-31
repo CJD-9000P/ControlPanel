@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.139
+
+- **Ajustes → Alertas** permite recibir avisos de alimentación, batería e interrupciones registrados por el servidor.
+- Android 0.4.39 permite importar hornos del panel, consultar MQTT, elegir una conexión en instalaciones compatibles, probar los canales de notificaciones y consultar desde el menú si hay actualizaciones.
+
 ## 0.7.138
 
 - Se refuerzan la validación de programas, la reserva de memorias y la confirmación de órdenes Modbus. El cierre ordena la salida del servidor, sus tareas y SQLite.
