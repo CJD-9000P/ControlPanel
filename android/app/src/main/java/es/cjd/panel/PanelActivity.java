@@ -1181,9 +1181,8 @@ public final class PanelActivity extends Activity {
     }
 
     private void openController(PanelSettings profile, AlertDialog dialog) {
-        openWebSettings(profile, dialog, "(() => { if(typeof navigate!=='function'||typeof pages==='undefined'"
-                + "||!pages.includes('configuration'))return false;"
-                + "if(page!=='configuration')safe(navigate)('configuration');return true; })()",
+        openWebSettings(profile, dialog, "(() => { if(typeof openControllerSettings!=='function')return false;"
+                + "openControllerSettings();return true; })()",
                 "Actualiza el panel web para abrir la configuración del CJD.");
     }
 
@@ -1227,8 +1226,7 @@ public final class PanelActivity extends Activity {
         AlertDialog dialog = settingsDialog("Ajustes", body);
         TextView ovenTitle = PanelUi.section(body, active.name());
         LinearLayout ovens = PanelUi.disclosure(body, R.drawable.menu_settings, "Gestión de hornos");
-        LinearLayout controller = PanelUi.column(this, 0);
-        body.addView(controller);
+        LinearLayout controller = PanelUi.disclosure(body, R.drawable.menu_controller, "Programador CJD-9000P");
         LinearLayout backups = PanelUi.disclosure(body, R.drawable.menu_backup, "Copias de seguridad");
         LinearLayout connections = PanelUi.disclosure(body, R.drawable.menu_settings, "Conexiones");
         java.util.function.BooleanSupplier pendingAlerts = addAlertSettings(body, active);
@@ -1275,10 +1273,9 @@ public final class PanelActivity extends Activity {
 
         OvenList list = new OvenList();
         list.render(null);
-        PanelUi.row(controller, R.drawable.menu_controller, "Programador CJD-9000P",
-                "Parámetros, perfiles y copias", () -> {
-                    if (!list.hasPendingChanges()) openController(active, dialog);
-                });
+        PanelUi.action(controller, "Abrir parámetros, perfiles y copias", false).setOnClickListener(v -> {
+            if (!list.hasPendingChanges()) openController(active, dialog);
+        });
         PanelUi.action(backups, "Abrir copias del panel", false).setOnClickListener(v -> {
             if (!list.hasPendingChanges()) openPanelBackups(active, dialog);
         });

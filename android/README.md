@@ -39,7 +39,7 @@ En **⋮ → Ajustes** comprueba el nombre del horno activo. Para cambiar qué h
 - **Límites de aviso** permite definir la temperatura máxima y la diferencia entre PV y SV en rampas de subida. Guarda los límites por separado.
 - **Notificaciones** permite elegir qué avisos recibir de ese horno. Pulsa **Guardar**. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
 - En **Copias de seguridad → Abrir copias del panel** puedes importar, exportar y gestionar las copias del horno activo.
-- **Programador CJD-9000P** abre los parámetros, perfiles y copias del programador del horno seleccionado. Abrir **Ajustes** por sí solo no solicita una lectura al CJD.
+- Despliega **Programador CJD-9000P** y pulsa **Abrir parámetros, perfiles y copias**. La app abre esa sección dentro de los ajustes del panel del horno seleccionado. Abrir **Ajustes** por sí solo no solicita una lectura al CJD.
 
 Gestión de hornos, Copias de seguridad, Límites de aviso y Notificaciones empiezan plegadas. Puedes consultar los ajustes del móvil aunque el servidor esté desconectado. Si el servidor responde y el programador está apagado, el panel puede mostrar la última lectura guardada con su aviso de lectura sin confirmar.
 
