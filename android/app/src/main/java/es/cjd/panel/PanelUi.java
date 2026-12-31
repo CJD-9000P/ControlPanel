@@ -54,12 +54,13 @@ final class PanelUi {
         parent.addView(l,lp);
         return l;
     }
-    static void section(LinearLayout parent,String name) {
+    static TextView section(LinearLayout parent,String name) {
         Context c=parent.getContext();
         TextView t=text(c,name,12,GREEN,true);
         t.setLetterSpacing(.08f);
         t.setPadding(0,dp(c,15),0,dp(c,7));
         parent.addView(t);
+        return t;
     }
     static TextView action(LinearLayout parent,String label) {
         return action(parent,label,true);
@@ -83,6 +84,9 @@ final class PanelUi {
         return new Builder(c).setTitle(title).setView(scroll).setNegativeButton("Cerrar",null).create();
     }
     static LinearLayout disclosure(LinearLayout parent,int icon,String title) {
+        return disclosure(parent,icon,title,false);
+    }
+    static LinearLayout disclosure(LinearLayout parent,int icon,String title,boolean expanded) {
         Context c=parent.getContext();
         LinearLayout container=card(parent);
         LinearLayout toggle=new LinearLayout(c);
@@ -102,9 +106,10 @@ final class PanelUi {
         toggle.addView(arrow);
         container.addView(toggle);
         LinearLayout fields=column(c,0);
-        fields.setVisibility(View.GONE);
+        fields.setVisibility(expanded?View.VISIBLE:View.GONE);
+        arrow.setRotation(expanded?90:0);
         container.addView(fields);
-        toggle.setContentDescription(title+", contraído");
+        toggle.setContentDescription(title+(expanded?", expandido":", contraído"));
         toggle.setOnClickListener(v->{
             boolean open=fields.getVisibility()!=View.VISIBLE;
             fields.setVisibility(open?View.VISIBLE:View.GONE);
