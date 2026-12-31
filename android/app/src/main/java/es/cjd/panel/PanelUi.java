@@ -118,10 +118,10 @@ final class PanelUi {
         });
         return fields;
     }
-    static void row(LinearLayout parent,AlertDialog dialog,int icon,String title,String detail,Runnable click) {
-        row(parent,icon,title,detail,()->{dialog.dismiss();click.run();});
+    static TextView row(LinearLayout parent,AlertDialog dialog,int icon,String title,String detail,Runnable click) {
+        return row(parent,icon,title,detail,()->{dialog.dismiss();click.run();});
     }
-    static void row(LinearLayout parent,int icon,String title,String detail,Runnable click) {
+    static TextView row(LinearLayout parent,int icon,String title,String detail,Runnable click) {
         Context c=parent.getContext();
         LinearLayout row=card(parent);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -134,11 +134,13 @@ final class PanelUi {
         glyph.setColorFilter(GREEN);
         row.addView(glyph,dp(c,23),dp(c,23));
         LinearLayout labels=column(c,12);
-        labels.addView(text(c,title,16,WHITE,true));
+        TextView heading=text(c,title,16,WHITE,true);
+        labels.addView(heading);
         if (!detail.isEmpty()) labels.addView(text(c,detail,13,MUTED,false));
         row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
         row.addView(text(c,"›",22,MUTED,false));
         row.setOnClickListener(v->click.run());
+        return heading;
     }
     static class Builder extends AlertDialog.Builder {
         Builder(Context c) { super(c,android.R.style.Theme_Material_Dialog_Alert); }

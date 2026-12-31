@@ -37,17 +37,23 @@ public final class MonitorService extends Service {
         final String detail;
         final boolean simulated;
         final OvenReading reading;
+        final String mqttStatus;
 
         Connections(Link panel, Link modbus, String detail) {
             this(panel, modbus, detail, null);
         }
 
         Connections(Link panel, Link modbus, String detail, OvenReading reading) {
+            this(panel, modbus, detail, reading, null);
+        }
+
+        Connections(Link panel, Link modbus, String detail, OvenReading reading, String mqttStatus) {
             this.panel = panel;
             this.modbus = modbus;
             this.detail = detail;
             this.reading = reading;
             this.simulated = reading != null && reading.simulated;
+            this.mqttStatus = mqttStatus;
         }
     }
 
@@ -82,6 +88,25 @@ public final class MonitorService extends Service {
                 NotificationManager.IMPORTANCE_LOW));
         alertChannel(context, manager, CONNECTION, "connection", "Alertas de comunicación");
         alertChannel(context, manager, TEMPERATURE, "temperature", "Alertas de temperatura");
+    }
+
+    static void testAlert(Context context, boolean temperature) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        channels(context, manager);
+        String channel = temperature ? TEMPERATURE : CONNECTION;
+        if (!manager.areNotificationsEnabled()
+                || manager.getNotificationChannel(channel).getImportance() == NotificationManager.IMPORTANCE_NONE)
+            throw new IllegalStateException("Activa el permiso y el canal de notificaciones para probar el aviso.");
+        manager.notify("cjd-test", temperature ? 2 : 1, new Notification.Builder(context, channel)
+                .setSmallIcon(R.drawable.ic_cjd_notification)
+                .setContentTitle(temperature ? "CJD · Prueba de temperatura" : "CJD · Prueba de aviso")
+                .setContentText("Notificación de prueba").setTimeoutAfter(15_000).build());
+    }
+
+    static String mqttStatus(JSONObject broker) {
+        if (broker == null || !broker.optBoolean("enabled")) return null;
+        if (!broker.optBoolean("connected")) return "MQTT desconectado";
+        return broker.optBoolean("subscribed") ? "MQTT conectado" : "MQTT conectando";
     }
 
     private static void alertChannel(Context context, NotificationManager manager, String id,
@@ -368,9 +393,10 @@ public final class MonitorService extends Service {
                 if (settings.enabled(option)) post(id, CONNECTION, title, detail);
                 else history.event(title, detail);
             });
+            JSONObject broker = state.optJSONObject("mqtt");
             connections = new Connections(Link.CONFIRMED,
                     online ? Link.CONFIRMED : "connecting".equals(link) ? Link.UNKNOWN : Link.LOST,
-                    "Panel accesible", new OvenReading(state, SystemClock.elapsedRealtime()));
+                    "Panel accesible", new OvenReading(state, SystemClock.elapsedRealtime()), mqttStatus(broker));
             boolean active = !FiringObservation.active(state).isEmpty() && (state.optInt("state") == 1 || state.optInt("state") == 2);
             boolean notify = hasReference && active;
             hasReference = true;
@@ -379,7 +405,6 @@ public final class MonitorService extends Service {
             if (simulated) modbus.forget();
             else if ("connecting".equals(link)) modbus.pause();
             else modbus.update(settings.enabled(MODBUS), notify, !online, device + " · " + link);
-            JSONObject broker = state.optJSONObject("mqtt");
             if (broker != null && broker.optBoolean("enabled")) {
                 mqtt.update(settings.enabled(MQTT), notify, !(broker.optBoolean("connected") && broker.optBoolean("subscribed")),
                         "Estado de la integración MQTT del servidor.");

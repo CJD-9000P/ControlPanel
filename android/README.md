@@ -31,6 +31,8 @@ La marca verde identifica el horno seleccionado. Cada tarjeta indica la conexió
 
 ## Ajustes del horno seleccionado
 
+**Importar hornos del panel** permite seleccionar perfiles del catálogo web. La app conserva los perfiles que ya existen y pide configurar por separado las contraseñas de los nuevos. **Conexiones** muestra el diagnóstico MQTT y ofrece USB o simulador en las instalaciones con conexión intercambiable. En **Notificaciones** puedes probar los dos canales. **Actualizaciones** indica en el menú cuándo hay una versión disponible.
+
 En **⋮ → Ajustes** comprueba el nombre del horno activo. Para cambiar qué horno ves en el panel, utiliza **Mis hornos**.
 
 - **Gestión de hornos** lista todos los perfiles del móvil con su dirección. Toca uno para editar su nombre, alias de Actividad reciente, dirección o contraseña. **Añadir horno** abre el formulario en la misma sección. Si hay varios perfiles, **Quitar este horno** pide confirmación y quita del móvil el perfil y sus avisos. El historial del servidor se conserva.

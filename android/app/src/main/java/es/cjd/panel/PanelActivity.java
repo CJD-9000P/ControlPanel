@@ -60,6 +60,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
 import java.util.stream.Collectors;
 
 public final class PanelActivity extends Activity {
@@ -111,6 +112,10 @@ public final class PanelActivity extends Activity {
     private boolean resumed, panelUnavailable, panelProbeRunning;
     private final Handler panelHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService panelProbe = Executors.newSingleThreadExecutor();
+    private final ExecutorService updateProbe = Executors.newSingleThreadExecutor();
+    private TextView updatesEntry;
+    private long nextUpdateProbe;
+    private boolean updateProbeRunning, updateAvailable;
     private final Runnable retryPanel = this::checkPanelConnection;
     private ImageButton modbusIndicator, panelIndicator;
     private MonitorService.Connections lastConnections;
@@ -310,7 +315,7 @@ public final class PanelActivity extends Activity {
         AlertDialog menu = PanelUi.sheet(this, "CJD Control Panel", body);
         PanelUi.row(body, menu, R.drawable.menu_settings, "Ajustes",
                 settings.configured() ? settings.name() + " · Perfil, avisos y CJD" : "Configurar el primer horno", this::editSettings);
-        PanelUi.row(body, menu, R.drawable.menu_update, "Actualizaciones",
+        updatesEntry = PanelUi.row(body, menu, R.drawable.menu_update, updateEntryTitle(),
                 "Android y todos los paneles web", this::showUpdates);
         PanelUi.row(body, menu, R.drawable.menu_history, "Historial local",
                 "Lecturas y avisos de este horno", () -> OfflineView.show(this, settings));
@@ -318,7 +323,46 @@ public final class PanelActivity extends Activity {
         PanelUi.row(body, menu, R.drawable.menu_help, "Ayuda", "Guía de uso y conexión", this::showHelp);
         PanelUi.row(body, menu, R.drawable.menu_about, "Acerca de",
                 "Android " + AppUpdates.installed(this).versionName, () -> showUseNotice(false));
+        menu.setOnDismissListener(d -> updatesEntry = null);
         menu.show();
+        refreshUpdateBadge();
+    }
+
+    private String updateEntryTitle() {
+        return updateAvailable ? "Actualizaciones · Disponible" : "Actualizaciones";
+    }
+
+    private void refreshUpdateBadge() {
+        if (updateProbeRunning || SystemClock.elapsedRealtime() < nextUpdateProbe) return;
+        nextUpdateProbe = SystemClock.elapsedRealtime() + 300_000;
+        updateProbeRunning = true;
+        int installed = AppUpdates.installed(this).versionCode;
+        java.util.List<PanelSettings> profiles = PanelSettings.profiles(this);
+        updateProbe.execute(() -> {
+            boolean available = false;
+            try {
+                available = AppUpdates.check().code > installed;
+            } catch (Exception ignored) {
+                // Panels remain independently reachable.
+            }
+            for (PanelSettings profile : profiles) {
+                if (available || Thread.currentThread().isInterrupted()) break;
+                try {
+                    JSONObject summary = PanelHttp.json(profile.serverUrl()+"api/oven-summary", profile.password(), null);
+                    JSONObject update = summary.optJSONObject("update");
+                    available = update != null && PanelRelease.newerVersion(
+                            summary.optString("version"), update.optString("version"));
+                } catch (Exception ignored) {
+                    // The update center shows a separate result for each panel.
+                }
+            }
+            boolean found = available;
+            runOnUiThread(() -> {
+                updateProbeRunning = false;
+                updateAvailable = found;
+                if (updatesEntry != null) updatesEntry.setText(updateEntryTitle());
+            });
+        });
     }
 
     private void showUpdates() {
@@ -330,6 +374,7 @@ public final class PanelActivity extends Activity {
     }
 
     void panelUpdated(String root) {
+        nextUpdateProbe = 0;
         if (!settings.configured() || !root.equals(settings.serverUrl())) return;
         WebView current = page;
         if (current == null) return;
@@ -1185,6 +1230,7 @@ public final class PanelActivity extends Activity {
         LinearLayout controller = PanelUi.column(this, 0);
         body.addView(controller);
         LinearLayout backups = PanelUi.disclosure(body, R.drawable.menu_backup, "Copias de seguridad");
+        LinearLayout connections = PanelUi.disclosure(body, R.drawable.menu_settings, "Conexiones");
         java.util.function.BooleanSupplier pendingAlerts = addAlertSettings(body, active);
 
         class OvenList {
@@ -1198,6 +1244,15 @@ public final class PanelActivity extends Activity {
                     String detail = profile.address() + (profile.id.equals(settings.id) ? " · Activo" : "");
                     PanelUi.row(ovens, R.drawable.menu_profile, profile.name(), detail, () -> {
                         if (!pendingForm.getAsBoolean()) render(profile);
+                    });
+                }
+                if (editing == null && profiles.size() >= PanelSettings.MAX_PROFILES) {
+                    pendingForm = () -> false;
+                    return;
+                }
+                if (editing == null) {
+                    PanelUi.action(ovens, "Importar hornos del panel", false).setOnClickListener(v -> {
+                        if (!hasPendingChanges()) importOvens(active, dialog, this::hasPendingChanges, () -> render(null));
                     });
                 }
                 PanelSettings target = editing == null ? PanelSettings.newProfile(PanelActivity.this) : editing;
@@ -1228,6 +1283,148 @@ public final class PanelActivity extends Activity {
             if (!list.hasPendingChanges()) openPanelBackups(active, dialog);
         });
         dialog.show();
+        loadConnections(active, dialog, connections, list::hasPendingChanges);
+    }
+
+    private java.util.List<OvenCatalog> localOvens() {
+        java.util.List<OvenCatalog> entries = new java.util.ArrayList<>();
+        for (PanelSettings profile : PanelSettings.profiles(this))
+            entries.add(new OvenCatalog(profile.name(), profile.address()));
+        return entries;
+    }
+
+    private void importOvens(PanelSettings active, AlertDialog settingsDialog,
+                             java.util.function.BooleanSupplier pendingChanges, Runnable refresh) {
+        showStatus("Consultando el catálogo del panel…");
+        String root = active.serverUrl();
+        panelProbe.execute(() -> {
+            try {
+                JSONObject oven = PanelHttp.json(root+"api/state?view=web", active.password(), null).optJSONObject("oven");
+                runOnUiThread(() -> {
+                    if (!settingsDialog.isShowing() || !root.equals(settings.serverUrl())) return;
+                    java.util.List<OvenCatalog> candidates = OvenCatalog.candidates(oven, localOvens());
+                    if (candidates.isEmpty()) {
+                        showStatus("El panel no tiene otros hornos que se puedan importar.");
+                        return;
+                    }
+                    boolean[] selected = new boolean[candidates.size()];
+                    String[] labels = candidates.stream().map(ovenEntry -> ovenEntry.name + " · " + ovenEntry.address)
+                            .toArray(String[]::new);
+                    new PanelUi.Builder(this).setTitle("Importar hornos del panel")
+                            .setMultiChoiceItems(labels, selected, (dialog, index, checked) -> selected[index] = checked)
+                            .setNegativeButton("Cancelar", null)
+                            .setPositiveButton("Importar", (dialog, which) -> {
+                                if (settingsDialog.isShowing() && root.equals(settings.serverUrl())
+                                        && !pendingChanges.getAsBoolean())
+                                    saveImportedOvens(candidates, selected, refresh);
+                            }).show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (settingsDialog.isShowing()) showStatus("No se pudo consultar el catálogo. Revisa la conexión y la contraseña.");
+                });
+            }
+        });
+    }
+
+    private void saveImportedOvens(java.util.List<OvenCatalog> candidates, boolean[] selected, Runnable refresh) {
+        java.util.List<OvenCatalog> existing = localOvens();
+        long count = 0;
+        for (boolean include : selected) if (include) count++;
+        if (count == 0) return;
+        if (count > PanelSettings.MAX_PROFILES - existing.size()) {
+            showStatus("Selecciona menos hornos. Hay un máximo de " + PanelSettings.MAX_PROFILES + " perfiles.");
+            return;
+        }
+        int added = 0;
+        try {
+            for (int i = 0; i < candidates.size(); i++) {
+                if (!selected[i]) continue;
+                OvenCatalog candidate = candidates.get(i);
+                if (existing.stream().anyMatch(oven -> oven.address.equals(candidate.address)
+                        || oven.name.equalsIgnoreCase(candidate.name))) continue;
+                PanelSettings profile = PanelSettings.newProfile(this);
+                profile.saveConnection(candidate.name, "", candidate.address, "");
+                profile.enroll(this);
+                existing.add(candidate);
+                added++;
+            }
+            showStatus("Hornos añadidos: " + added + ". Configura su contraseña si la necesitan.");
+        } catch (Exception error) {
+            showStatus("Se añadieron " + added + " hornos. No se pudo completar la importación.");
+        } finally {
+            refresh.run();
+        }
+    }
+
+    private void loadConnections(PanelSettings profile, AlertDialog dialog, LinearLayout section,
+                                 java.util.function.BooleanSupplier pendingChanges) {
+        TextView detail = PanelUi.text(this, "Consultando el panel…", 14, PanelUi.MUTED, false);
+        section.addView(detail);
+        String root = profile.serverUrl();
+        panelProbe.execute(() -> {
+            try {
+                JSONObject snapshot = PanelHttp.json(root+"api/state?view=web", profile.password(), null);
+                runOnUiThread(() -> {
+                    if (!dialog.isShowing() || !root.equals(settings.serverUrl())) return;
+                    JSONObject broker = snapshot.optJSONObject("mqtt");
+                    String status = MonitorService.mqttStatus(broker);
+                    if (status == null) detail.setText("Panel accesible");
+                    else detail.setText(status + "\nServidor: " + broker.optString("host", "—")
+                            + ":" + broker.optString("port", "—")
+                            + "\nPrefijo: " + broker.optString("topic_prefix", "—")
+                            + "\nHistorial pendiente: " + broker.optString("history_pending", "—")
+                            + (broker.isNull("error") ? "" : "\n" + broker.optString("error")));
+                    if (snapshot.has("dedicated_oven") && !snapshot.optBoolean("dedicated_oven")
+                            && snapshot.optBoolean("physical_usb_supported")) {
+                        PanelUi.action(section, "Elegir USB o simulador", false).setOnClickListener(v -> {
+                            if (!pendingChanges.getAsBoolean()) chooseConnectionMode(dialog, root);
+                        });
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> detail.setText("No se pudo consultar la conexión del panel."));
+            }
+        });
+    }
+
+    private void chooseConnectionMode(AlertDialog settingsDialog, String root) {
+        WebView current = page;
+        if (current == null || !panelRendered || panelUnavailable) {
+            showStatus("Espera a que se conecte el panel.");
+            return;
+        }
+        current.evaluateJavascript("(() => {const e=document.getElementById('connection-mode');"
+                + "if(!e||e.disabled||state.dedicated_oven||hasPendingEdits())return null;"
+                + "return Array.from(e.options).filter(o=>o.value!==e.value).map(o=>[o.value,o.text]);})()", result -> {
+            if (page != current || !settingsDialog.isShowing() || !root.equals(settings.serverUrl())) return;
+            try {
+                JSONArray choices = new JSONArray(result);
+                String[] labels = new String[choices.length()];
+                for (int i = 0; i < choices.length(); i++) labels[i] = choices.getJSONArray(i).optString(1);
+                if (labels.length == 0) throw new IllegalStateException();
+                new PanelUi.Builder(this).setTitle("Cambiar conexión")
+                        .setItems(labels, (ignored, which) -> new PanelUi.Builder(this)
+                                .setMessage("¿Cambiar la conexión a " + labels[which] + "?")
+                                .setNegativeButton("Cancelar", null).setPositiveButton("Cambiar", (confirm, action) -> {
+                                    if (page != current || !settingsDialog.isShowing()
+                                            || !root.equals(settings.serverUrl())) return;
+                                    JSONArray option = choices.optJSONArray(which);
+                                    if (option == null) return;
+                                    current.evaluateJavascript("(() => {const e=document.getElementById('connection-mode'),"
+                                            + "value=" + JSONObject.quote(option.optString(0)) + ";"
+                                            + "if(!e||e.disabled||state.dedicated_oven||hasPendingEdits()"
+                                            + "||!Array.from(e.options).some(o=>o.value===value))return false;"
+                                            + "e.value=value;e.dispatchEvent(new Event('change'));return true;})()", changed -> {
+                                        if ("true".equals(changed)) settingsDialog.dismiss();
+                                        else showStatus("La conexión o el estado del horno han cambiado.");
+                                    });
+                                }).show())
+                        .setNegativeButton("Cancelar", null).show();
+            } catch (Exception error) {
+                showStatus("El cambio de conexión no está disponible. Guarda los cambios y comprueba el estado del horno.");
+            }
+        });
     }
 
     private void editSettings(PanelSettings profile) {
@@ -1416,6 +1613,8 @@ public final class PanelActivity extends Activity {
             profile.saveAlerts(chosen);
             showStatus("Notificaciones guardadas para " + profile.name() + ".");
         });
+        PanelUi.action(alerts, "Probar aviso de temperatura", false).setOnClickListener(v -> testAlert(true));
+        PanelUi.action(alerts, "Probar aviso general", false).setOnClickListener(v -> testAlert(false));
         return () -> {
             boolean changed;
             try {
@@ -1433,6 +1632,14 @@ public final class PanelActivity extends Activity {
             }
             return false;
         };
+    }
+
+    private void testAlert(boolean temperature) {
+        try {
+            MonitorService.testAlert(this, temperature);
+        } catch (IllegalStateException | SecurityException error) {
+            showStatus("Activa el permiso y el canal de notificaciones para probar el aviso.");
+        }
     }
 
     private static String formatTemperature(double value) {
@@ -1483,6 +1690,7 @@ public final class PanelActivity extends Activity {
         panelHandler.removeCallbacks(retryPanel);
         panelHandler.removeCallbacks(finishSwitch);
         panelProbe.shutdownNow();
+        updateProbe.shutdownNow();
         if (pendingCsv != null) {
             pendingCsv.onReceiveValue(null);
             pendingCsv = null;

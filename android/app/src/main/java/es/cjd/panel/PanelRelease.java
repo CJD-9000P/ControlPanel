@@ -64,7 +64,11 @@ final class PanelRelease {
     }
 
     boolean available() {
-        if (target.isEmpty()) return false;
+        return newerVersion(installed, target);
+    }
+
+    static boolean newerVersion(String installed, String target) {
+        if (!valid(installed) || !valid(target)) return false;
         String[] old = installed.split("[.]"), next = target.split("[.]");
         for (int i=0; i<3; i++) {
             int diff = Integer.parseInt(next[i])-Integer.parseInt(old[i]);
