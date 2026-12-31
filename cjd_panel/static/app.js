@@ -673,7 +673,10 @@ function renderState(){
  $('mqtt-detail-prefix').textContent=mqtt.topic_prefix||'—';
  $('mqtt-detail-pending').textContent=state.server_unavailable?'Sin confirmar':Number.isInteger(mqtt.history_pending)?String(mqtt.history_pending):'—';
  const update=state.update||{};
- if($('panel-settings').open)renderSettingsUpdate();
+ if($('panel-settings').open){
+  renderSettingsUpdate();
+  if(backupsVisible())renderBackupAccess();
+ }
  window.cjdOvenToolsState?.();
  $('update-program').hidden=!update.version||!state.update_idle||!!state.server_unavailable||!!requestedUpdate;
  $('update-program').disabled=busy;
@@ -1275,6 +1278,8 @@ function openPanelSettings(){
  $('settings-updates').open=false;
  ovenSettingsDialog.open=false;
  controllerGroup.open=false;
+ $('settings-backups-group').open=false;
+ $('backup-management').open=false;
  if(!checkingPanelVersion){checkedPanelVersion='';settingsCheckError='';}
  renderSettingsUpdate();
  $('panel-settings').showModal();
@@ -1285,13 +1290,34 @@ $('configuration-link').onclick=safe(async()=>{
  openPanelSettings();
 });
 $('settings-close').onclick=()=>{
- if(!removingOven&&!$('oven-add-save').disabled)$('panel-settings').close();
+ if(removingOven||$('oven-add-save').disabled)return;
+ $('settings-backups-group').open=false;
+ $('panel-settings').close();
 };
+const settingsDialog=$('panel-settings');
+function isSettingsBackdrop(event){
+ if(event.target!==settingsDialog)return false;
+ const {left,right,top,bottom}=settingsDialog.getBoundingClientRect();
+ return event.clientX<left||event.clientX>=right||event.clientY<top||event.clientY>=bottom;
+}
+let settingsBackdropPressed=false;
+settingsDialog.addEventListener('pointerdown',event=>{
+ settingsBackdropPressed=event.button===0&&isSettingsBackdrop(event);
+});
+settingsDialog.addEventListener('pointercancel',()=>{settingsBackdropPressed=false;});
+settingsDialog.addEventListener('click',event=>{
+ const dismiss=settingsBackdropPressed&&isSettingsBackdrop(event);
+ settingsBackdropPressed=false;
+ if(dismiss)$('settings-close').click();
+});
 $('panel-settings').addEventListener('cancel',event=>{
  if(removingOven||$('oven-add-save').disabled)event.preventDefault();
 });
 $('panel-settings').addEventListener('close',()=>{
+ if($('panel-settings').open)return;
+ settingsBackdropPressed=false;
  if(editingOven?.inline&&!$('oven-add-save').disabled)closeOvenEditor(true);
+ $('settings-backups-group').open=false;
 });
 function openControllerSettings(){
  openPanelSettings();
@@ -1319,10 +1345,6 @@ $('settings-ovens').onclick=event=>{
   ovenSettingsDialog.open=false;
   if(editingOven?.inline)closeOvenEditor(true);
  }else openOvenSettings(state.oven||{});
-};
-$('settings-backups').onclick=()=>{
- $('panel-settings').close();
- $('backup').click();
 };
 $('settings-check').onclick=async()=>{
  if(checkingPanelVersion||requestedUpdate)return;
@@ -2804,9 +2826,13 @@ function setFiringLoading(loading){
 }
 let historyListScroll=0;
 function handlePanelBack(){
- if($('backup-dialog').open){
+ if(backupsVisible()){
   if($('confirm-dialog').open)$('confirm-dialog').close('cancel');
-  else $('backup-dialog').close('cancel');
+  else $('settings-backups-group').open=false;
+  return true;
+ }
+ if($('panel-settings').open&&!document.querySelector('dialog[open]:not(#panel-settings)')){
+  $('settings-close').click();
   return true;
  }
  if(photoDialog.open){photoDialog.close();return true;}
@@ -3330,20 +3356,34 @@ $('backup-save').onclick=safe(async()=>{
   result.className='error';result.textContent=error.message;result.hidden=false;
  }finally{$('backup-save').disabled=false;}
 });
-$('backup-latest').onclick=()=>$('backup-dialog').close('latest');
-$('backup').onclick=safe(async()=>{
- if($('backup-dialog').open)return;
- void loadStorage();
+function backupsVisible(){
+ return $('panel-settings').open&&$('settings-backups-group').open;
+}
+function renderBackupAccess(){
  const allowed=!!state.update_idle&&!restoringBackup;
  $('import-backup').disabled=!allowed;
  $('backup-unavailable').hidden=allowed;
- const action=await scheduleDialogChoice($('backup-dialog'));
- backupRequest++;
- if(action==='latest')await download('backup/latest','cjd-auto.sqlite3');
- if(action==='export')await download('backup','cjd-backup.sqlite3');
- if(action==='import'&&allowed){
-  $('backup-file').value='';
-  $('backup-file').click();
+ return allowed;
+}
+$('backup-latest').onclick=safe(()=>download('backup/latest','cjd-auto.sqlite3'));
+$('export-backup').onclick=safe(()=>download('backup','cjd-backup.sqlite3'));
+$('import-backup').onclick=()=>{
+ if(!renderBackupAccess())return;
+ $('backup-file').value='';
+ $('backup-file').click();
+};
+$('backup').onclick=()=>{
+ openPanelSettings();
+ $('settings-backups-group').open=true;
+ $('settings-backups').focus();
+};
+$('settings-backups-group').addEventListener('toggle',()=>{
+ if(backupsVisible()){
+  renderBackupAccess();
+  void loadStorage();
+ }else{
+  backupRequest++;
+  $('backup-management').open=false;
  }
 });
 $('backup-file').onchange=safe(async()=>{

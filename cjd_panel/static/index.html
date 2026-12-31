@@ -397,10 +397,55 @@
     </summary>
     <div id="settings-controller-fields"></div>
   </details>
-  <button type="button" class="settings-entry" id="settings-backups">
+  <details id="settings-backups-group">
+   <summary class="settings-entry" id="settings-backups">
     <svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5 M4 12a8 3 0 0 0 16 0"/></svg>
     Copias de seguridad
-  </button>
+   </summary>
+   <div id="backup-dialog" aria-labelledby="settings-backups">
+     <p id="backup-loading" role="status">Consultando espacio disponible…</p>
+     <section id="backup-storage" hidden>
+       <h3>Espacio en el servidor</h3>
+       <dl id="backup-sizes">
+         <dt>Disponible</dt><dd id="disk-free"></dd>
+         <dt>Base de datos</dt><dd id="database-size"></dd>
+         <dt id="photo-count">Fotos incluidas</dt><dd id="photos-size"></dd>
+         <dt>Copias periódicas</dt><dd id="periodic-size"></dd>
+         <dt>Antes de actualizar</dt><dd id="updates-size"></dd>
+         <dt>Copias de seguridad del panel</dt><dd id="other-size"></dd>
+       </dl>
+       <p id="backup-low-space" hidden>Queda poco espacio. Guarda una copia fuera de este equipo y revisa el almacenamiento del servidor.</p>
+       <button id="backup-latest" type="button" class="footer-link" hidden></button>
+       <details id="backup-options">
+         <summary class="settings-entry">Copias automáticas</summary>
+         <label>Frecuencia
+           <select id="backup-days">
+             <option value="0">Desactivadas</option>
+             <option value="1">Cada día</option>
+             <option value="7">Cada semana</option>
+           </select>
+         </label>
+         <label id="periodic-limit">Conservar periódicas<select id="backup-keep"></select></label>
+         <label>Conservar de actualización<select id="backup-updates"></select></label>
+         <p>Los límites se aplican por separado después de verificar una copia nueva del mismo tipo. Las copias se guardan en este servidor.</p>
+         <button id="backup-save" class="button accent" type="button">Guardar ajustes</button>
+         <p id="backup-result" role="status" hidden></p>
+       </details>
+       <details id="backup-management">
+         <summary class="settings-entry">Gestionar copias de seguridad</summary>
+         <p id="backup-files-status" role="status"></p>
+         <div id="backup-files"></div>
+         <button type="button" id="backup-delete" class="button danger" disabled>Eliminar selección</button>
+       </details>
+     </section>
+       <p id="backup-help">Exporta una copia SQLite para guardarla fuera del servidor.</p>
+       <p id="backup-unavailable" hidden>Para importar, el programador debe estar parado, comunicado y sin cocciones programadas.</p>
+       <div class="dialog-actions">
+         <button id="import-backup" type="button" class="button secondary">Importar copia</button>
+         <button id="export-backup" type="button" class="button accent">Exportar copia</button>
+       </div>
+   </div>
+  </details>
   <button type="button" class="settings-entry" id="settings-alerts">
     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z M10 20h4"/></svg>
     Alertas
@@ -471,53 +516,6 @@
   <div class="setting-actions"><button value="confirm" class="button accent">Autorizar y enviar</button>
   <button value="cancel" formnovalidate class="button secondary">Cancelar</button></div>
  </form>
-</dialog>
-<dialog id="backup-dialog" aria-labelledby="backup-title">
-  <h2 id="backup-title">Copia de seguridad</h2>
-  <p id="backup-loading" role="status">Consultando espacio disponible…</p>
-  <section id="backup-storage" hidden>
-    <h3>Espacio en el servidor</h3>
-    <dl id="backup-sizes">
-      <dt>Disponible</dt><dd id="disk-free"></dd>
-      <dt>Base de datos</dt><dd id="database-size"></dd>
-      <dt id="photo-count">Fotos incluidas</dt><dd id="photos-size"></dd>
-      <dt>Copias periódicas</dt><dd id="periodic-size"></dd>
-      <dt>Antes de actualizar</dt><dd id="updates-size"></dd>
-      <dt>Copias de seguridad del panel</dt><dd id="other-size"></dd>
-    </dl>
-    <p id="backup-low-space" hidden>Queda poco espacio. Guarda una copia fuera de este equipo y revisa el almacenamiento del servidor.</p>
-    <button id="backup-latest" type="button" class="footer-link" hidden></button>
-    <details id="backup-options">
-      <summary class="settings-entry">Copias automáticas</summary>
-      <label>Frecuencia
-        <select id="backup-days">
-          <option value="0">Desactivadas</option>
-          <option value="1">Cada día</option>
-          <option value="7">Cada semana</option>
-        </select>
-      </label>
-      <label id="periodic-limit">Conservar periódicas<select id="backup-keep"></select></label>
-      <label>Conservar de actualización<select id="backup-updates"></select></label>
-      <p>Los límites se aplican por separado después de verificar una copia nueva del mismo tipo. Las copias se guardan en este servidor.</p>
-      <button id="backup-save" class="button accent" type="button">Guardar ajustes</button>
-      <p id="backup-result" role="status" hidden></p>
-    </details>
-    <details id="backup-management">
-      <summary class="settings-entry">Gestionar copias de seguridad</summary>
-      <p id="backup-files-status" role="status"></p>
-      <div id="backup-files"></div>
-      <button type="button" id="backup-delete" class="button danger" disabled>Eliminar selección</button>
-    </details>
-  </section>
-  <form method="dialog">
-    <p id="backup-help">Exporta una copia SQLite para guardarla fuera del servidor.</p>
-    <p id="backup-unavailable" hidden>Para importar, el programador debe estar parado, comunicado y sin cocciones programadas.</p>
-    <div class="dialog-actions">
-      <button value="cancel" class="button secondary">Cerrar</button>
-      <button id="import-backup" value="import" class="button secondary">Importar copia</button>
-      <button value="export" class="button accent">Exportar copia</button>
-    </div>
-  </form>
 </dialog>
 <input id="backup-file" type="file" accept=".sqlite3,.sqlite,.db,.bak,application/vnd.sqlite3" hidden>
 <div id="toast" role="status" aria-live="polite" hidden></div><dialog id="confirm-dialog"><form method="dialog"><span class="eyebrow">CONFIRMAR OPERACIÓN</span><h2 id="confirm-title"></h2><p id="confirm-message"></p><div class="dialog-actions"><button value="cancel" class="button secondary">Cancelar</button><button id="confirm-submit" value="confirm" class="button accent">Confirmar</button><button id="confirm-schedule" value="schedule" class="button schedule-action" hidden>Programar inicio</button></div></form></dialog>

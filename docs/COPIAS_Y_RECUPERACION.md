@@ -17,7 +17,7 @@ La importación desde el panel omite los inicios programados. La recuperación d
 
 ## Espacio disponible y copias automáticas
 
-Abre **Ajustes → Copia de seguridad** o usa el enlace del pie. El espacio libre corresponde al disco que aloja los datos. Si dos paneles comparten disco, cada uno muestra el espacio libre común y sus propios archivos. Las fotos ya están incluidas en la base de datos. El tamaño de la base incluye también el registro de escrituras de SQLite. El aviso naranja aparece si queda menos del 10 % o si otra copia dejaría menos de 128 MiB libres.
+Abre **Ajustes → Copias de seguridad** o usa el enlace del pie, que abre el mismo desplegable dentro de Ajustes. El espacio libre corresponde al disco que aloja los datos. Si dos paneles comparten disco, cada uno muestra el espacio libre común y sus propios archivos. Las fotos ya están incluidas en la base de datos. El tamaño de la base incluye también el registro de escrituras de SQLite. El aviso naranja aparece si queda menos del 10 % o si otra copia dejaría menos de 128 MiB libres.
 
 1. Despliega **Copias automáticas**. Selecciona **Cada día** o **Cada semana**. La frecuencia se cuenta desde la última copia periódica del servidor.
 2. Elige cuántas copias periódicas conservar y, por separado, cuántas guardar de las realizadas antes de actualizar desde el panel. Puedes conservar todas o las últimas 3, 7, 14 o 30 de cada grupo.

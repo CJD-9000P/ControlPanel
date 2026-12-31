@@ -718,7 +718,7 @@ footer > a {
 }
 
 #configuration-link {display:grid;place-items:center;flex:0 0 38px;min-width:38px;padding:4px}
-#panel-settings {width:min(420px,94vw);padding:20px;background:var(--surface);border-radius:18px}
+#panel-settings {width:min(640px,calc(100vw - 24px));max-width:none;padding:clamp(14px,4vw,20px);background:var(--surface);border-radius:18px;scrollbar-gutter:stable}
 .settings-head {display:flex;align-items:center;justify-content:space-between}
 .settings-head h2 {margin:0}
 #settings-oven-name {color:var(--green);font-weight:650;font-size:13px;letter-spacing:.07em;text-transform:uppercase;overflow-wrap:anywhere}
@@ -728,10 +728,9 @@ footer > a {
 .settings-entry::-webkit-details-marker {display:none}
 #settings-updates[open] > summary::after, #backup-options[open] > summary::after,
 #oven-settings-dialog[open] > summary::after, #oven-settings-editor[open] > summary::after,
-#settings-controller-group[open] > summary::after {transform:rotate(90deg)}
+#settings-controller-group[open] > summary::after, #settings-backups-group[open] > summary::after {transform:rotate(90deg)}
 #settings-ovens[aria-disabled=true] {opacity:.55;cursor:default}
-#backup-dialog {padding:clamp(14px,4vw,24px);max-width:540px}
-#backup-dialog h2 {margin:0 0 14px}
+#backup-dialog {min-width:0;padding:14px 0 0}
 #backup-storage h3 {font-size:15px;margin:0;color:var(--muted)}
 #backup-dialog p {font-size:14px;color:var(--muted);margin:10px 0}
 #backup-sizes {display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:6px 12px;font-size:14px;margin:8px 0}
@@ -744,7 +743,7 @@ footer > a {
 #backup-options label:not([hidden]) {display:grid;grid-template-columns:1fr minmax(136px,45%);align-items:center;gap:8px;margin-top:8px;font-size:14px}
 #backup-options select {min-width:0;min-height:40px;padding:6px 8px;font-size:15px}
 #backup-dialog .dialog-actions {flex-wrap:wrap;margin-top:14px;gap:9px}
-#backup-dialog .dialog-actions button {flex:1 0 auto;padding-inline:10px}
+#backup-dialog .dialog-actions button {flex:0 1 auto;padding-inline:10px}
 #backup-management[open] .settings-entry::after {transform:rotate(90deg)}
 #backup-management .settings-entry {padding:10px 12px;background:var(--surface);cursor:pointer}
 #backup-files {display:grid;gap:6px;max-height:15rem;overflow:auto;margin:8px 0}
@@ -781,7 +780,7 @@ footer > a {
 #web-alert-banner.temperature-warning #web-alert-dismiss:hover {background:#7d172a}
 @media(max-width:440px) {
  #backup-dialog .dialog-actions button {font-size:13px;padding-inline:6px}
- #backup-dialog .dialog-actions button[value=cancel] {order:1;flex-basis:100%}
+ #backup-options label:not([hidden]) {grid-template-columns:minmax(0,1fr) minmax(0,45%)}
 }
 #settings-updates p {margin:10px 0}
 #settings-update-result:empty {display:none}
@@ -796,7 +795,6 @@ footer > a {
 .comparing #recorded-settings th:not(:first-child) {min-width:155px}
 #recorded-settings td {font-variant-numeric:tabular-nums}
 #page-configuration {max-width:980px;margin:auto}
-#panel-settings:has(#settings-controller-group[open]) {width:min(720px,94vw);max-width:720px}
 #settings-controller-fields #page-configuration {padding:8px 0 0}
 #settings-controller-fields :is(#configuration-title,#configuration-back) {display:none}
 #configuration-title {font-size:clamp(20px,4vw,28px);margin:14px 0 6px}

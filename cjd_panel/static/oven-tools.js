@@ -303,7 +303,7 @@
   backupFilesStatus.textContent = 'Consultando copias…';
   try {
    const files = await api('backup/files');
-   if (request !== fileRequest || !backupManagement.open) return;
+   if (request !== fileRequest || !backupManagement.open || !backupsVisible()) return;
    backupFilesStatus.textContent = files.length ? '' : 'Todavía no hay copias en este panel.';
    for (const file of files) {
     const row = document.createElement('label');
@@ -321,13 +321,15 @@
     backupFiles.append(row);
    }
   } catch (error) {
-   if (request === fileRequest) backupFilesStatus.textContent = error.message;
+   if (request === fileRequest && backupManagement.open && backupsVisible()) backupFilesStatus.textContent = error.message;
   }
  }
  backupManagement.addEventListener('toggle',() => {
-  if (backupManagement.open && $('backup-dialog').open) void listBackups();
+  if (backupManagement.open && backupsVisible()) void listBackups();
  });
- $('backup-dialog').addEventListener('close',() => { backupManagement.open = false; fileRequest++; });
+ $('settings-backups-group').addEventListener('toggle',() => {
+  if (!backupsVisible()) fileRequest++;
+ });
  backupFiles.onchange = () => { backupDelete.disabled = selectedFiles().length === 0; };
  backupDelete.onclick = safe(async () => {
   const files = selectedFiles();
@@ -340,8 +342,10 @@
    const result = await api('backup/files',{method:'DELETE',body:{files}});
    toast(`Copias eliminadas · ${result.removed.length}${result.failed.length ? ' · No se pudieron eliminar ' + result.failed.length : ''}`,!!result.failed.length);
   } finally {
-   await loadStorage({reset:false});
-   if (backupManagement.open && $('backup-dialog').open) await listBackups();
+   if (backupsVisible()) {
+    await loadStorage({reset:false});
+    if (backupManagement.open && backupsVisible()) await listBackups();
+   }
   }
  });
 

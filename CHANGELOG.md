@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.140
+
+- **Ajustes** mantiene el ancho al desplegar el programador. **Copias de seguridad** se despliega dentro de la misma ventana desde Ajustes o desde el enlace del pie.
+- Al pulsar fuera de **Ajustes**, se cierra la ventana.
+
 ## 0.7.139
 
 - **Ajustes → Alertas** permite recibir avisos de alimentación, batería e interrupciones registrados por el servidor.
