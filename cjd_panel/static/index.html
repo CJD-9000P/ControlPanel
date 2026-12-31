@@ -357,18 +357,15 @@
     <button class="nav" id="oven-drawer-close" type="button" aria-label="Cerrar menú" autofocus>×</button>
   </div>
   <div id="oven-list"></div>
-  <button type="button" id="oven-add" class="nav"><span aria-hidden="true">+</span> Añadir horno</button>
 </dialog>
-<dialog id="oven-add-dialog" aria-labelledby="oven-add-title">
-  <form id="oven-add-form">
-    <h2 id="oven-add-title">Añadir horno</h2>
-    <label>Nombre del horno<input id="oven-add-name" maxlength="48" autocomplete="off" required></label>
-    <label>IP o URL del panel<input id="oven-add-address" maxlength="512" placeholder="192.168.1.50" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="oven-address-help" required></label>
-    <p id="oven-address-help">Con solo la IP se usa el puerto 8080. Para el simulador indica el puerto 8090, por ejemplo 192.168.1.50:8090.</p>
-    <p id="oven-add-error" class="inline-error" role="alert" hidden></p>
+<dialog id="oven-draft-dialog" aria-labelledby="oven-draft-title" aria-describedby="oven-draft-message">
+  <form method="dialog">
+    <h2 id="oven-draft-title">Cambios sin guardar</h2>
+    <p id="oven-draft-message">¿Quieres guardar o descartar los cambios de este horno?</p>
     <div class="dialog-actions">
-      <button id="oven-add-cancel" class="button secondary" type="button">Cancelar</button>
-      <button id="oven-add-save" class="button accent" type="submit">Añadir horno</button>
+      <button value="cancel" class="button secondary" autofocus>Seguir editando</button>
+      <button value="discard" class="button secondary">Descartar</button>
+      <button value="save" class="button accent">Guardar</button>
     </div>
   </form>
 </dialog>
@@ -387,7 +384,18 @@
     <p id="oven-settings-error" class="inline-error" role="alert" hidden></p>
     <details id="oven-settings-editor">
       <summary class="settings-entry" id="oven-settings-add">Añadir horno</summary>
-      <div id="oven-settings-fields"></div>
+      <div id="oven-settings-fields">
+        <form id="oven-add-form">
+          <label>Nombre del horno<input id="oven-add-name" maxlength="48" autocomplete="off" required></label>
+          <label>IP o URL del panel<input id="oven-add-address" maxlength="512" placeholder="192.168.1.50" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="oven-address-help" required></label>
+          <p id="oven-address-help">Con solo la IP se usa el puerto 8080. Para el simulador indica el puerto 8090, por ejemplo 192.168.1.50:8090.</p>
+          <p id="oven-add-error" class="inline-error" role="alert" hidden></p>
+          <div class="dialog-actions">
+            <button id="oven-add-cancel" class="button secondary" type="button">Cancelar</button>
+            <button id="oven-add-save" class="button accent" type="submit">Añadir horno</button>
+          </div>
+        </form>
+      </div>
     </details>
   </details>
   <details id="settings-controller-group">
@@ -435,7 +443,10 @@
          <summary class="settings-entry">Gestionar copias de seguridad</summary>
          <p id="backup-files-status" role="status"></p>
          <div id="backup-files"></div>
-         <button type="button" id="backup-delete" class="button danger" disabled>Eliminar selección</button>
+         <div class="tool-buttons">
+           <button type="button" id="backup-select-all" class="button secondary" disabled>Seleccionar todas</button>
+           <button type="button" id="backup-delete" class="button danger" disabled>Eliminar selección</button>
+         </div>
        </details>
      </section>
        <p id="backup-help">Exporta una copia SQLite para guardarla fuera del servidor.</p>
@@ -449,7 +460,7 @@
   <details id="web-alerts">
     <summary class="settings-entry" id="settings-alerts">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z M10 20h4"/></svg>
-      Alertas
+      Notificaciones
     </summary>
     <div class="alert-settings">
       <label><input id="alert-high" type="checkbox"> Temperatura elevada</label>

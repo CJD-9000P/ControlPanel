@@ -381,9 +381,8 @@ function renderOven(oven,settingsAllowed){
  $('current-oven-name').hidden=app||!name;
  $('current-oven-name').textContent=name;
  $('oven-list').innerHTML=[{name:name||'Este panel',url:''},...peers].map((item,i)=>
-  `<button class="settings-entry oven-drawer-card" type="button" data-oven="${escapeHTML(item.url)}" ${i?'':'aria-current="true"'}><span><strong>${escapeHTML(item.name)}</strong><span class="oven-drawer-summary"></span></span></button>`
+  `<button class="settings-entry oven-drawer-card" type="button" data-oven="${escapeHTML(item.url)}" ${i?'':'aria-current="true"'}><span><span class="oven-drawer-heading"><strong>${escapeHTML(item.name)}</strong><span class="oven-drawer-links"></span></span><span class="oven-drawer-summary"></span></span></button>`
  ).join('');
- $('oven-add').hidden=!editable||peers.length>=32;
  $('settings-ovens').setAttribute('aria-disabled',String(!editable));
  $('settings-oven-name').textContent=name||'Este panel';
  if(ovenSettingsDialog.open)renderOvenSettings(oven||{});
@@ -434,7 +433,6 @@ async function openOvenPanel(target){
  location.assign(destination+path+'#'+tab);
 }
 const ovenSettingsDialog=$('oven-settings-dialog');
-const ovenAddDialog=$('oven-add-dialog');
 const ovenSettingsEditor=$('oven-settings-editor');
 const ovenAddForm=$('oven-add-form');
 function newOvenId(){
@@ -448,9 +446,9 @@ async function saveOvenList(values){
  return oven;
 }
 // A form edits one oven. Only the API adapter deals with the complete directory.
-let editingOven=null,managedOven=null,removingOven=false;
+let editingOven=null,managedOven=null,removingOven=false,confirmingOvenDraft=false;
 function ovenItems(oven){
- return [{name:oven.name||'',url:oven.url||location.origin},...ovenPeers(oven)];
+ return [{id:oven.id,name:oven.name||'',url:oven.url||location.origin},...ovenPeers(oven)];
 }
 function canManageOvens(){
  return !!state.oven_settings_allowed&&!window.cjdAndroidSession&&!state.server_unavailable;
@@ -478,18 +476,20 @@ async function saveOvenChange(oven,index,entry){
  return saveOvenList(values);
 }
 function renderOvenSettings(oven){
+ // Keep the draft and its row stable if the catalogue changes in the background.
+ if(editingOven)return;
  managedOven=oven;
  const rows=ovenItems(oven);
  $('oven-settings-list').innerHTML=rows.map(({name,url},i)=>{
   const label=escapeHTML(name||'Este horno');
-  return `<div class="oven-item">
+  return `<div><div class="oven-item">
     <div class="oven-item-info"><strong>${label}</strong>${i===0?'<span>Actual</span>':''}
      <small>${escapeHTML(ovenOrigin(url)||url)}</small></div>
     <div class="oven-item-actions">
-     <button type="button" class="button secondary" data-edit="${i}" aria-label="Editar ${label}" ${!i&&oven.listed===false?'hidden':''}>Editar</button>
+     <button type="button" class="button secondary" data-edit="${i}" aria-label="Editar ${label}" aria-expanded="false" aria-controls="oven-edit-${i}" ${!i&&oven.listed===false?'hidden':''}>Editar</button>
      ${i?`<button type="button" class="button secondary" data-remove="${i}" aria-label="Eliminar ${label}">Eliminar</button>`:''}
     </div>
-   </div>`;
+   </div><div id="oven-edit-${i}" class="oven-edit-fields" hidden></div></div>`;
  }).join('');
  ovenSettingsEditor.hidden=rows.length>=33&&!ovenSettingsEditor.open;
 }
@@ -498,14 +498,13 @@ function openOvenSettings(oven){
  $('oven-settings-error').hidden=true;
  ovenSettingsDialog.open=true;
 }
-function editOven(oven,index,prefill,inline=false){
+function editOven(oven,index,prefill){
  if(!canManageOvens()||removingOven)return;
  if($('oven-add-save').disabled)return;
  const item=prefill||(index===-1?{name:'',url:''}:ovenItems(oven)[index]);
  if(!item)return;
- editingOven={oven,index,inline};
+ editingOven={oven,index,name:item.name,url:item.url};
  const ownAddress=index===0&&!oven.shared;
- $('oven-add-title').textContent=index===-1?'Añadir horno':'Editar horno';
  $('oven-add-save').textContent=index===-1?'Añadir horno':'Guardar';
  $('oven-add-name').value=item.name;
  $('oven-add-address').value=item.url;
@@ -513,46 +512,66 @@ function editOven(oven,index,prefill,inline=false){
  $('oven-address-help').hidden=ownAddress;
  $('oven-add-error').hidden=true;
  $('oven-settings-error').hidden=true;
- if(inline){
-  $('oven-settings-fields').append(ovenAddForm);
-  $('oven-settings-add').textContent=index===-1?'Añadir horno':'Editar horno';
-  ovenSettingsEditor.hidden=false;
+ const fields=index===-1?$('oven-settings-fields'):$('oven-edit-'+index);
+ fields.append(ovenAddForm);
+ if(index===-1){
   ovenSettingsEditor.open=true;
-  $('oven-add-name').focus();
  }else{
-  ovenAddDialog.append(ovenAddForm);
-  ovenAddDialog.showModal();
+  fields.hidden=false;
+  $('oven-settings-list').querySelector(`[data-edit="${index}"]`)?.setAttribute('aria-expanded','true');
  }
+ $('oven-add-name').focus();
 }
-function closeOvenEditor(inline){
- if(inline){
-  ovenSettingsEditor.open=false;
-  $('oven-settings-add').textContent='Añadir horno';
-  ovenSettingsEditor.hidden=ovenItems(managedOven).length>=33;
- }else ovenAddDialog.close();
+function closeOvenEditor(){
+ $('oven-settings-fields').append(ovenAddForm);
+ ovenSettingsEditor.open=false;
  editingOven=null;
+ renderOvenSettings(state.oven||{});
 }
-$('oven-add').onclick=()=>{
- if(!canManageOvens())return;
- ovenDrawer.close();
- editOven(state.oven||{},-1);
-};
-$('oven-settings-add').onclick=event=>{
+function ovenEditorDirty(){
+ return editingOven&&($('oven-add-name').value!==editingOven.name||$('oven-add-address').value!==editingOven.url);
+}
+async function finishOvenEditing(){
+ if(!editingOven)return true;
+ const save=$('oven-add-save'),dialog=$('oven-draft-dialog');
+ if(save.disabled||confirmingOvenDraft)return false;
+ if(ovenEditorDirty()){
+  confirmingOvenDraft=true;
+  dialog.returnValue='cancel';
+  dialog.showModal();
+  const choice=await new Promise(resolve=>dialog.addEventListener('close',()=>{
+   confirmingOvenDraft=false;
+   resolve(dialog.returnValue);
+  },{once:true}));
+  if(choice==='save')return ovenAddForm.reportValidity()&&await saveEditedOven();
+  if(choice!=='discard')return false;
+ }
+ closeOvenEditor();
+ return true;
+}
+$('oven-settings-add').onclick=safe(async event=>{
  event.preventDefault();
- if($('oven-add-save').disabled||removingOven)return;
- if(ovenSettingsEditor.open)closeOvenEditor(true);
- else editOven(managedOven,-1,undefined,true);
-};
+ if(!canManageOvens()||removingOven)return;
+ const wasOpen=ovenSettingsEditor.open;
+ if(editingOven&&!await finishOvenEditing())return;
+ if(!wasOpen)editOven(managedOven,-1);
+});
 $('oven-settings-list').onclick=async event=>{
  const button=event.target.closest('button');
  if(!button||removingOven||!canManageOvens())return;
- const oven=managedOven;
- if(button.dataset.edit!==undefined){
-  editOven(oven,Number(button.dataset.edit),undefined,true);
+ const index=Number(button.dataset.edit??button.dataset.remove),item=ovenItems(managedOven)[index];
+ if(!item)return;
+ const edit=button.dataset.edit!==undefined,same=edit&&editingOven?.index===index;
+ if(editingOven&&!await finishOvenEditing())return;
+ if(same){
+  $('oven-settings-list').querySelector(`[data-edit="${index}"]`)?.focus();
   return;
  }
- const index=Number(button.dataset.remove),item=ovenItems(oven)[index];
- if(!item||index<=0)return;
+ const oven=managedOven;
+ const target=index===0?0:ovenItems(oven).findIndex(entry=>item.id?entry.id===item.id:entry.url===item.url);
+ if(target<0)return;
+ if(edit){editOven(oven,target);return;}
+ if(target===0)return;
  const error=$('oven-settings-error');
  error.hidden=true;
  const where=oven.shared?' de todos los paneles que usan esta lista':' de este panel';
@@ -560,7 +579,7 @@ $('oven-settings-list').onclick=async event=>{
  removingOven=true;
  button.disabled=true;
  try{
-  await saveOvenChange(oven,index,null);
+  await saveOvenChange(oven,target,null);
  }catch(failure){
   error.textContent=failure.message;
   error.hidden=false;
@@ -569,9 +588,10 @@ $('oven-settings-list').onclick=async event=>{
   button.disabled=false;
  }
 };
-$('oven-add-cancel').onclick=()=>closeOvenEditor(editingOven?.inline);
-ovenAddDialog.addEventListener('cancel',event=>{
- if($('oven-add-save').disabled)event.preventDefault();
+$('oven-add-cancel').onclick=safe(async()=>{
+ const index=editingOven?.index;
+ if(!await finishOvenEditing())return;
+ (index===-1?$('oven-settings-add'):$('oven-settings-list').querySelector(`[data-edit="${index}"]`))?.focus();
 });
 function newOvenAddress(raw){
  const value=raw.trim();
@@ -583,9 +603,12 @@ function newOvenAddress(raw){
 }
 $('oven-add-form').onsubmit=async event=>{
  event.preventDefault();
+ await saveEditedOven();
+};
+async function saveEditedOven(){
  const save=$('oven-add-save'),cancel=$('oven-add-cancel'),error=$('oven-add-error');
- if(save.disabled||!editingOven)return;
- const {oven,index,inline}=editingOven;
+ if(save.disabled||!editingOven)return false;
+ const {oven,index}=editingOven;
  const name=$('oven-add-name').value.trim(),url=newOvenAddress($('oven-add-address').value);
  try{
   if(!name)throw Error('Indica el nombre del horno.');
@@ -597,22 +620,18 @@ $('oven-add-form').onsubmit=async event=>{
   save.disabled=cancel.disabled=true;
   error.hidden=true;
   await saveOvenChange(oven,index,{name,url});
-  closeOvenEditor(inline);
-  if(!inline){
-   ovenDrawer.showModal();
-   $('oven-list').lastElementChild?.focus();
-  }else if(index===-1){
-   $('oven-settings-list').lastElementChild?.querySelector('[data-edit]')?.focus();
-  }else{
-   $('oven-settings-list').querySelector(`[data-edit="${index}"]`)?.focus();
-  }
+  closeOvenEditor();
+  const savedIndex=index===-1?ovenItems(managedOven).length-1:index;
+  $('oven-settings-list').querySelector(`[data-edit="${savedIndex}"]`)?.focus();
+  return true;
  }catch(failure){
   error.textContent=failure.message;
   error.hidden=false;
+  return false;
  }finally{
   save.disabled=cancel.disabled=false;
  }
-};
+}
 function ovenOrigin(value){
  try{
   const url=new URL(value);
@@ -632,6 +651,8 @@ function offerOvenReturnLink(){
  if(!url||url===location.origin||!name||name.length>48)return;
  const oven=state.oven||{},index=ovenItems(oven).findIndex(item=>ovenOrigin(item.url)===url);
  if(index>=0&&ovenItems(oven)[index].name===name)return;
+ openPanelSettings();
+ openOvenSettings(oven);
  editOven(oven,index,{name,url});
 }
 function renderConnectionError(online,physical){
@@ -1287,11 +1308,12 @@ $('configuration-link').onclick=safe(async()=>{
  if(window.cjdAndroidSession){await navigate('configuration');return;}
  openPanelSettings();
 });
-$('settings-close').onclick=()=>{
+$('settings-close').onclick=safe(async()=>{
  if(removingOven||$('oven-add-save').disabled)return;
+ if(editingOven&&!await finishOvenEditing())return;
  $('settings-backups-group').open=false;
  $('panel-settings').close();
-};
+});
 const settingsDialog=$('panel-settings');
 const settingsSections=settingsDialog.querySelectorAll(':scope > details');
 for(const section of settingsSections){
@@ -1312,6 +1334,12 @@ settingsDialog.addEventListener('pointerdown',event=>{
  settingsBackdropPressed=event.button===0&&isSettingsBackdrop(event);
 });
 settingsDialog.addEventListener('pointercancel',()=>{settingsBackdropPressed=false;});
+settingsDialog.addEventListener('click',safe(async event=>{
+ const summary=event.target.closest('summary'),section=summary?.parentElement;
+ if(!editingOven||section?.parentElement!==settingsDialog||section===ovenSettingsDialog||section.open)return;
+ event.preventDefault();
+ if(await finishOvenEditing())section.open=true;
+}));
 settingsDialog.addEventListener('click',event=>{
  const dismiss=settingsBackdropPressed&&isSettingsBackdrop(event);
  settingsBackdropPressed=false;
@@ -1319,11 +1347,15 @@ settingsDialog.addEventListener('click',event=>{
 });
 $('panel-settings').addEventListener('cancel',event=>{
  if(removingOven||$('oven-add-save').disabled)event.preventDefault();
+ else if(editingOven){
+  event.preventDefault();
+  $('settings-close').click();
+ }
 });
 $('panel-settings').addEventListener('close',()=>{
  if($('panel-settings').open)return;
  settingsBackdropPressed=false;
- if(editingOven?.inline&&!$('oven-add-save').disabled)closeOvenEditor(true);
+ if(editingOven&&!$('oven-add-save').disabled)closeOvenEditor();
  $('settings-backups-group').open=false;
 });
 function openControllerSettings(){
@@ -1345,14 +1377,14 @@ controllerGroup.addEventListener('toggle',safe(async()=>{
  }
  updateConfigurationControls();
 }));
-$('settings-ovens').onclick=event=>{
+$('settings-ovens').onclick=safe(async event=>{
  event?.preventDefault();
  if(!canManageOvens()||removingOven||$('oven-add-save').disabled)return;
  if(ovenSettingsDialog.open){
+  if(editingOven&&!await finishOvenEditing())return;
   ovenSettingsDialog.open=false;
-  if(editingOven?.inline)closeOvenEditor(true);
  }else openOvenSettings(state.oven||{});
-};
+});
 $('settings-check').onclick=async()=>{
  if(checkingPanelVersion||requestedUpdate)return;
  checkingPanelVersion=true;
@@ -1867,7 +1899,7 @@ function hasConfigurationEdits(){
  try{return !!$('preset-name').value||configurationEdited(configurationDraft());}
  catch{return true;}
 }
-function hasPendingEdits(){return dirty||firingDirty||hasConfigurationEdits();}
+function hasPendingEdits(){return dirty||firingDirty||hasConfigurationEdits()||!!ovenEditorDirty();}
 function editorBusy(){return savingProfile||configurationBusy||restoringBackup;}
 function allowPanelUpdate(){
  if(!hasPendingEdits()&&!editorBusy())return true;

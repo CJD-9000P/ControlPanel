@@ -8,14 +8,14 @@ async function runModeMemoryUITests(source) {
   if(!elements.has(id))elements.set(id,{
    id,value:'',hidden:id==='editor-view',open:false,innerHTML:'',textContent:'',dataset:{},
    clientWidth:id==='program-chart'||id.startsWith('mini-')?320:0,
-   parentElement:{},attributes:{},classList:{toggle(){}},add(){},append(){},replaceChildren(...options){this.options=options;this.value=options[0]?.value??'';},addEventListener(){},setAttribute(name,value){this.attributes[name]=value;},getAttribute(name){return this.attributes[name];},
+   parentElement:{},attributes:{},classList:{toggle(){}},add(){},append(...children){for(const child of children)child.parentElement=this;},replaceChildren(...options){this.options=options;this.value=options[0]?.value??'';},addEventListener(type,listener){if(id==='oven-draft-dialog'&&type==='close')this.onDraftClose=listener;},setAttribute(name,value){this.attributes[name]=value;},getAttribute(name){return this.attributes[name];},
    querySelector(selector){
     if(selector==='.chart-mini')return element('mini-sim');
     if(selector==='svg'&&this.innerHTML.includes('<svg'))return {setAttribute:(name,value)=>svgViews.set(id,value)};
     return null;
    },querySelectorAll(){return [];},
    focus(){this.focused=true;},
-   showModal(){this.open=true;},close(value){this.open=false;this.returnValue=value;}
+   reportValidity(){return true;},showModal(){this.open=true;},close(value){this.open=false;this.returnValue=value;this.onDraftClose?.();}
   });
   return elements.get(id);
  }
@@ -473,12 +473,18 @@ async function runModeMemoryUITests(source) {
  check($('editor-view').hidden&&!$('curves-list-view').hidden&&!dirty,'Cerrar el editor vuelve a mostrar la lista');
  const configuredOven={name:'Casa',peers:[{name:'Taller',url:'http://192.168.1.10:8081'}]};
  await receiveState({...simulator,oven:{name:'',peer_name:'',peer_url:''},oven_settings_allowed:true});
- check(!$('oven-switcher').hidden&&!$('oven-add').hidden&&$('oven-list').innerHTML.includes('aria-current="true"'),
-  'El menú ofrece añadir incluso antes de dar nombre al primer panel');
- $('oven-switcher').onclick();
- $('oven-add').onclick();
- check(!$('oven-drawer').open&&$('oven-add-dialog').open&&$('oven-add-name').value==='',
-  'El alta solo pide los datos del nuevo horno');
+ check(!$('oven-switcher').hidden&&$('oven-list').innerHTML.includes('aria-current="true"'),
+  'El menú permite cambiar de horno antes de dar nombre al primer panel');
+ function openOvenOption(){
+  if(!$('panel-settings').open)$('configuration-link').onclick();
+  check($('panel-settings').open&&$('settings-ovens').getAttribute('aria-disabled')==='false'&&page!=='configuration',
+   'Ajustes permite gestionar un panel sin nombre sin abrir el CJD');
+  if(!$('oven-settings-dialog').open)$('settings-ovens').onclick();
+ }
+ openOvenOption();
+ $('oven-settings-add').onclick({preventDefault(){}});
+ check($('oven-settings-editor').open&&$('oven-add-name').value==='',
+  'El alta solo pide los datos del nuevo horno en Ajustes');
  $('oven-add-name').value='Taller';
  $('oven-add-address').value='192.168.1.1';
  await $('oven-add-form').onsubmit({preventDefault(){}});
@@ -487,19 +493,12 @@ async function runModeMemoryUITests(source) {
  request('/api/oven-settings').resolve({...configuredOven,name:'Este horno'});
  await $('oven-add-form').onsubmit({preventDefault(){}});
  check(ovenBodies[0].name==='Este horno'&&ovenBodies[0].peers[0].url===configuredOven.peers[0].url
-   &&$('oven-drawer').open&&!visited.length,'Añadir vuelve al menú sin cambiar de horno');
- $('oven-drawer-close').onclick();
+   &&$('oven-settings-dialog').open&&!visited.length,'Añadir conserva Ajustes y el horno actual');
  check(newOvenAddress('192.168.1.10')==='http://192.168.1.10:8080'
   &&newOvenAddress('192.168.1.10:8090')==='http://192.168.1.10:8090'
   &&newOvenAddress('https://horno.example/')==='https://horno.example'
   &&!newOvenAddress('http://otro/privado'),'Direcciones físicas, simuladas y personalizadas');
  await receiveState({...simulator,oven:{name:'',peers:[]},oven_settings_allowed:true});
- function openOvenOption(){
-  $('configuration-link').onclick();
-  check($('panel-settings').open&&$('settings-ovens').getAttribute('aria-disabled')==='false'&&page!=='configuration',
-   'Ajustes permite gestionar un panel sin nombre sin abrir el CJD');
-  $('settings-ovens').onclick();
- }
  openOvenOption();
  function ovenAction(data){
   return $('oven-settings-list').onclick({target:{closest:()=>({dataset:data})}});
@@ -513,12 +512,12 @@ async function runModeMemoryUITests(source) {
  await $('oven-add-form').onsubmit({preventDefault(){}});
  check(ovenBodies.at(-1).name==='Casa'&&!ovenBodies.at(-1).peers.length,'Se puede dar nombre a este horno por separado');
  $('oven-settings-add').onclick({preventDefault(){}});
- check($('oven-settings-editor').open&&!$('oven-add-dialog').open,'El formulario de alta se despliega dentro de Ajustes');
+ check($('oven-settings-editor').open,'El formulario de alta se despliega dentro de Ajustes');
  $('oven-add-name').value='Taller';
  $('oven-add-address').value='192.168.1.10:8081';
  request('/api/oven-settings').resolve(configuredOven);
  await $('oven-add-form').onsubmit({preventDefault(){}});
- check($('oven-settings-dialog').open&&!$('oven-add-dialog').open&&$('oven-settings-list').innerHTML.includes('Taller')
+ check($('oven-settings-dialog').open&&$('oven-settings-list').innerHTML.includes('Taller')
     &&!visited.length,'Añadir desde ajustes mantiene el panel actual y actualiza la lista');
  const beforeCancel=ovenBodies.length;
  confirmAction=async()=>false;
@@ -531,9 +530,10 @@ async function runModeMemoryUITests(source) {
  $('settings-close').onclick();
  location.hash='#enlazar-hornos?origen=http%3A%2F%2F192.168.1.8%3A8080&horno=Otro';
  await receiveState({...simulator,oven:configuredOven,oven_settings_allowed:true});
- check($('oven-add-dialog').open&&$('oven-add-name').value==='Otro'&&ovenBodies.length===beforeCancel+1,
-  'Una solicitud antigua solo rellena el formulario individual');
- $('oven-add-cancel').onclick();
+ check($('oven-settings-editor').open&&$('oven-add-name').value==='Otro'&&ovenBodies.length===beforeCancel+1,
+  'Una solicitud antigua solo rellena el formulario individual en Ajustes');
+ await $('oven-add-cancel').onclick();
+ await $('settings-close').onclick();
  await receiveState({...awaitingUSB,dedicated_oven:true,communication_status:'offline'});
  check($('connection-mode-label').hidden&&$('connection').textContent==='MODBUS · Sin comunicación',
    'Un horno físico dedicado sin respuesta no permite cambiar a simulador');
@@ -553,10 +553,11 @@ async function runModeMemoryUITests(source) {
  ];
  const catalog={...sharedEntries[0],shared:true,revision:'initial',peers:sharedEntries.slice(1,4)};
  await receiveState({...simulator,oven:catalog,oven_settings_allowed:false});
- check($('oven-add').hidden&&!$('oven-switcher').hidden,'Sin permiso de edición se puede cambiar de horno');
+ check($('settings-ovens').getAttribute('aria-disabled')==='true'&&!$('oven-switcher').hidden,
+  'Sin permiso de edición se puede cambiar de horno');
  await receiveState({...simulator,oven:catalog,oven_settings_allowed:true});
- $('oven-switcher').onclick();
- $('oven-add').onclick();
+ openOvenOption();
+ $('oven-settings-add').onclick({preventDefault(){}});
  check(!$('oven-add-address').readOnly&&$('oven-add-name').value==='','El alta compartida solo pide el nuevo horno');
  $('oven-add-name').value=sharedEntries[4].name;
  $('oven-add-address').value=sharedEntries[4].url;
@@ -567,20 +568,37 @@ async function runModeMemoryUITests(source) {
    &&submitted.peers.length===4&&submitted.peers[3].id.length===32
    &&catalog.peers.every((p,i)=>p.id===submitted.peers[i].id&&p.url===submitted.peers[i].url)
    &&$('oven-list').innerHTML.includes('Personalizado'),'El alta conserva la revisión y las identidades del catálogo');
- $('oven-drawer-close').onclick();
  openOvenOption();
  check(($('oven-settings-list').innerHTML.match(/data-edit=/g)||[]).length===5,'Hay una ficha independiente por horno');
+ await ovenAction({edit:'1'});
+ check($('oven-add-form').parentElement===$('oven-edit-1')&&!$('oven-settings-editor').open,
+  'El formulario está justo debajo del horno seleccionado');
+ $('oven-add-name').value='Borrador';
+ const stay=ovenAction({edit:'2'});
+ check($('oven-draft-dialog').open,'Cambiar de horno confirma los cambios sin guardar');
+ $('oven-draft-dialog').close('cancel');
+ await stay;
+ check($('oven-add-form').parentElement===$('oven-edit-1')&&$('oven-add-name').value==='Borrador',
+  'Seguir editando conserva el borrador');
+ const discard=ovenAction({edit:'2'});
+ $('oven-draft-dialog').close('discard');
+ await discard;
+ check($('oven-add-form').parentElement===$('oven-edit-2')&&$('oven-add-name').value===sharedEntries[2].name,
+  'Descartar abre el otro horno sin tocar el catálogo');
  await ovenAction({edit:'1'});
  const moved={...sharedEntries[1],name:'Simulador nuevo',url:'http://192.168.1.52:8090'};
  $('oven-add-name').value=moved.name;
  $('oven-add-address').value='192.168.1.52:8090';
  const changed={...catalog,revision:'changed',peers:[moved,...sharedEntries.slice(2)]};
  request('/api/oven-settings').resolve(changed);
- await $('oven-add-form').onsubmit({preventDefault(){}});
+ const saveAndSwitch=ovenAction({edit:'0'});
+ $('oven-draft-dialog').close('save');
+ await saveAndSwitch;
  const edited=ovenBodies.at(-1);
  check(edited.revision==='next'&&edited.url===sharedEntries[0].url&&edited.peers[0].id==='b'
    &&edited.peers[0].url===moved.url&&edited.peers[3].id==='e','Editar el simulador conserva el horno de la misma IP y sus identificadores');
- await ovenAction({edit:'0'});
+ check($('oven-add-form').parentElement===$('oven-edit-0')&&$('oven-add-name').value===catalog.name,
+  'Guardar el borrador abre el horno solicitado tras confirmarse la actualización');
  $('oven-add-name').value='Casa nueva';
  $('oven-add-address').value='192.168.1.53';
  request('/api/oven-settings').resolve({...changed,revision:'newer',name:'Casa nueva',url:'http://192.168.1.53:8080/'});

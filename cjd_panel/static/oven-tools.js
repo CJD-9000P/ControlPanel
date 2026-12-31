@@ -47,7 +47,7 @@
  }
  function ovenStatus(reading) {
   if (reading.finish_pending) return 'Finalizado';
-  if (!reading.online) return 'Sin lectura';
+  if (!reading.online) return 'Sin lectura Modbus';
   if (reading.scheduled || reading.scheduled_start) return 'Inicio programado';
   return ({0:'Parado',1:'Funcionando',2:'Pausado'})[reading.state] || 'Sin estado';
  }
@@ -57,24 +57,26 @@
    const origin = card.dataset.oven && ovenSwitchOrigin(card.dataset.oven);
    const item = origin ? peerCache.get(origin) : {data:state, error: state.server_unavailable ? 'offline' : null};
    const reading = item?.data, error = item?.error;
-   const details = card.querySelector('.oven-drawer-summary');
-   if (!details) continue;
+   const details = card.querySelector('.oven-drawer-summary'), links = card.querySelector('.oven-drawer-links');
+   if (!details || !links) continue;
    const network = linkIcon('network', error === 'auth' ? 'Red disponible · requiere contraseña' :
     reading && !error ? 'Panel accesible' : error ? 'Panel sin confirmar' : 'Consultando el panel',
     error === 'auth' || (reading && !error) ? true : error ? false : null);
    const transport = reading && !error && (reading.mode === 'simulator'
     ? linkIcon('simulator', 'Simulador', reading.online)
-    : linkIcon('modbus', reading.online ? 'Modbus conectado' : 'Modbus sin lectura', reading.online));
+    : linkIcon('modbus', reading.online ? 'Modbus conectado' : 'Sin lectura Modbus', reading.online));
    const mqtt = reading && !error && reading.mqtt?.enabled && linkIcon('mqtt',
     reading.mqtt.connected && reading.mqtt.subscribed ? 'MQTT conectado' : 'MQTT sin conexión',
     reading.mqtt.connected && reading.mqtt.subscribed);
    const value = n => !error && reading?.online && Number.isFinite(n) ? fmt(n) + ' °C' : '—';
    const label = error === 'auth' ? 'Requiere contraseña' : error ? 'Panel sin confirmar' :
     reading ? ovenStatus(reading) : 'Consultando…';
-   const markup = `<span class="oven-drawer-links">${network}${transport || ''}${mqtt || ''}</span><span>${label}</span><span class="oven-drawer-values">PV ${value(reading?.pv)} · SV ${value(reading?.sv)}</span>`;
-   if (details.dataset.markup !== markup) {
-    details.dataset.markup = markup;
-    details.innerHTML = markup;
+   const icons = network+(transport||'')+(mqtt||'');
+   const markup = `<span>${label}</span><span class="oven-drawer-values">PV ${value(reading?.pv)} · SV ${value(reading?.sv)}</span>`;
+   for (const [container, content] of [[links,icons],[details,markup]]) {
+    if (container.dataset.markup === content) continue;
+    container.dataset.markup = content;
+    container.innerHTML = content;
    }
   }
  }
@@ -292,14 +294,20 @@
  };
 
  const backupManagement = $('backup-management');
- const backupFiles = $('backup-files'), backupFilesStatus = $('backup-files-status'), backupDelete = $('backup-delete');
+ const backupFiles = $('backup-files'), backupFilesStatus = $('backup-files-status');
+ const backupDelete = $('backup-delete'), backupSelectAll = $('backup-select-all');
  let fileRequest = 0;
  const kindLabels = {periodic:'Periódica',updates:'Antes de actualizar',other:'Copia de seguridad del panel'};
  const selectedFiles = () => [...backupFiles.querySelectorAll('input:checked')].map(input => input.value);
+ function updateBackupSelection() {
+  const inputs = [...backupFiles.querySelectorAll('input[type="checkbox"]')];
+  backupDelete.disabled = !inputs.some(input => input.checked);
+  backupSelectAll.disabled = !inputs.some(input => !input.checked);
+ }
  async function listBackups() {
   const request = ++fileRequest;
-  backupDelete.disabled = true;
   backupFiles.replaceChildren();
+  updateBackupSelection();
   backupFilesStatus.textContent = 'Consultando copias…';
   try {
    const files = await api('backup/files');
@@ -320,6 +328,7 @@
     row.append(item,label);
     backupFiles.append(row);
    }
+   updateBackupSelection();
   } catch (error) {
    if (request === fileRequest && backupManagement.open && backupsVisible()) backupFilesStatus.textContent = error.message;
   }
@@ -331,14 +340,18 @@
   if (!backupsVisible()) fileRequest++;
   else if (backupManagement.open) void listBackups();
  });
- backupFiles.onchange = () => { backupDelete.disabled = selectedFiles().length === 0; };
+ backupFiles.onchange = updateBackupSelection;
+ backupSelectAll.onclick = () => {
+  for (const input of backupFiles.querySelectorAll('input[type="checkbox"]')) input.checked = true;
+  updateBackupSelection();
+ };
  backupDelete.onclick = safe(async () => {
   const files = selectedFiles();
   if (!files.length || backupDelete.disabled) return;
   if (!await confirmAction('Eliminar copias de seguridad',
    `¿Eliminar ${files.length === 1 ? 'la copia seleccionada' : 'las ' + files.length + ' copias seleccionadas'}? Esta acción no se puede deshacer.`,
    {confirmLabel:'Eliminar'})) return;
-  backupDelete.disabled = true;
+  backupDelete.disabled = backupSelectAll.disabled = true;
   try {
    const result = await api('backup/files',{method:'DELETE',body:{files}});
    toast(`Copias eliminadas · ${result.removed.length}${result.failed.length ? ' · No se pudieron eliminar ' + result.failed.length : ''}`,!!result.failed.length);
@@ -483,7 +496,7 @@
   }
   localStorage.setItem(alertKey,JSON.stringify(values));
   preferences = values;
-  audioStatus('Alertas guardadas.' + (audioEnabled ? '' : ' Pulsa Activar sonido si quieres oírlas.'));
+  audioStatus('Preferencias guardadas.' + (audioEnabled ? '' : ' Pulsa Activar sonido si quieres oír las notificaciones.'));
   alertObservation(state);
  });
  $('web-alert-dismiss').onclick = () => {

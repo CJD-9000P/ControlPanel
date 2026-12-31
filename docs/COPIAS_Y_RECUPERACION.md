@@ -31,7 +31,7 @@ Puedes descargar la última copia periódica desde este mismo diálogo. En la ca
 
 ## Eliminar copias guardadas
 
-En el mismo diálogo, despliega **Gestionar copias de seguridad**. La lista muestra el tipo, la fecha, el tamaño y el nombre de cada copia que creó este panel. Marca las que quieras quitar, pulsa **Eliminar selección** y confirma. Si la lista cambió mientras elegías, vuelve a revisarla antes de confirmar. La base en uso y los demás archivos quedan fuera de esta lista.
+En el mismo diálogo, despliega **Gestionar copias de seguridad**. La lista muestra el tipo, la fecha, el tamaño y el nombre de cada copia que creó este panel. Marca las copias que quieras quitar o usa **Seleccionar todas**. Pulsa **Eliminar selección** y confirma. Si la lista cambió mientras elegías, vuelve a revisarla antes de confirmar. La base en uso y los demás archivos quedan fuera de esta lista.
 
 ## Restaurar o trasladar a otro equipo
 

@@ -1,5 +1,10 @@
 # AGENTS.md — CJD Control Panel
 
+## Delegación del desarrollo
+
+- Delega las tareas de desarrollo a un subagente con un modelo más ligero que el del agente principal, cuando el entorno permita elegirlo. Usa, por ejemplo, `gpt-6.2-sol` si está disponible y es más ligero que el modelo principal.
+- El agente principal delimita el encargo, coordina ediciones en archivos compartidos, revisa el resultado y verifica las pruebas antes de entregar o publicar.
+
 ## Propósito y alcance
 
 Desarrollar una aplicación Linux autónoma para el programador CJD-9000P, con interfaz táctil y acceso opcional desde otros equipos de la red local. Debe permitir gestionar un número ilimitado de curvas, controlar y supervisar cocciones y consultar su historial.

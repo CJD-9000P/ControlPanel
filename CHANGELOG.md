@@ -1,5 +1,11 @@
 # Cambios del producto
 
+## 0.7.143
+
+- **Ajustes** distingue los niveles de los desplegables y reduce la altura de sus controles. **Copias de seguridad** permite seleccionar todos los archivos y **Notificaciones** incluye los avisos de voz.
+- En **Gestión de hornos**, el editor aparece debajo del horno elegido y ofrece guardar, descartar o seguir editando antes de cambiar de formulario.
+- La cabecera integra el engranaje en la etiqueta del horno y el menú lateral muestra los iconos de conexión junto al nombre.
+
 ## 0.7.142
 
 - Los avisos web de conexión, inicio programado, fin de cocción, pérdida de alimentación e interrupción se pueden oír con voz en español. La alerta de temperatura elevada conserva su sonido específico.

@@ -90,7 +90,7 @@ En **Copia de seguridad** puedes consultar el espacio libre, ver cuánto ocupan 
 
 ## Alertas del navegador
 
-En **Ajustes → Alertas**, elige los avisos y los límites para este horno. Se guardan en el navegador. La temperatura elevada se comprueba con la PV confirmada, incluso tras parar el horno. La desviación se comprueba durante rampas de subida. Puedes activar también los avisos de comunicación, fallo de inicio programado y fin de cocción.
+En **Ajustes → Notificaciones**, elige los avisos y los límites para este horno. Se guardan en el navegador. La temperatura elevada se comprueba con la PV confirmada, incluso tras parar el horno. La desviación se comprueba durante rampas de subida. Puedes activar también los avisos de comunicación, fallo de inicio programado, fin de cocción y pérdida de alimentación.
 
 Pulsa **Activar sonido** o usa uno de los botones de prueba para habilitar el audio de la pestaña. **Probar aviso** reproduce la locución de pérdida de alimentación. Hay locuciones para los fallos de comunicación, el inicio programado fallido, la finalización, la pérdida de alimentación y la interrupción. Los demás avisos usan el sonido general. La temperatura elevada tiene un sonido propio y prioridad sobre las locuciones. Mantén el panel abierto para recibir avisos y comprueba el sonido después de recargar. Si vas a cerrar el panel, usa los avisos de Android o de Home Assistant.
 
