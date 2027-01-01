@@ -28,6 +28,8 @@ public final class MonitorService extends Service {
     private static final String MONITOR = "monitor";
     private static final String CONNECTION = "connection_cjd_sound";
     private static final String TEMPERATURE = "temperature_cjd_sound";
+    private static final String MODBUS_LOST = "Comunicación Modbus perdida";
+    private static final String MQTT_LOST = "Comunicación MQTT perdida";
     private static final int ONGOING_ID = 10;
     private static final int OUTAGE_ID = 20;
     private static final String WATCHING = "Vigilancia de avisos en segundo plano";
@@ -90,19 +92,6 @@ public final class MonitorService extends Service {
         alertChannel(context, manager, TEMPERATURE, "temperature", "Alertas de temperatura");
     }
 
-    static void testAlert(Context context, boolean temperature) {
-        NotificationManager manager = context.getSystemService(NotificationManager.class);
-        channels(context, manager);
-        String channel = temperature ? TEMPERATURE : CONNECTION;
-        if (!manager.areNotificationsEnabled()
-                || manager.getNotificationChannel(channel).getImportance() == NotificationManager.IMPORTANCE_NONE)
-            throw new IllegalStateException("Activa el permiso y el canal de notificaciones para probar el aviso.");
-        manager.notify("cjd-test", temperature ? 2 : 1, new Notification.Builder(context, channel)
-                .setSmallIcon(R.drawable.ic_cjd_notification)
-                .setContentTitle(temperature ? "CJD · Prueba de temperatura" : "CJD · Prueba de aviso")
-                .setContentText("Notificación de prueba").setTimeoutAfter(15_000).build());
-    }
-
     static String mqttStatus(JSONObject broker) {
         if (broker == null || !broker.optBoolean("enabled")) return null;
         if (!broker.optBoolean("connected")) return "MQTT desconectado";
@@ -120,8 +109,7 @@ public final class MonitorService extends Service {
             channel.setVibrationPattern(previous.getVibrationPattern());
         android.media.AudioAttributes attributes = new android.media.AudioAttributes.Builder()
                 .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build();
-        android.net.Uri sound = android.net.Uri.parse("android.resource://" + context.getPackageName()
-                + "/raw/cjd_notice");
+        android.net.Uri sound = alertSound(context, "cjd_notice");
         if (previous != null && (previous.getSound() == null
                 || (android.os.Build.VERSION.SDK_INT >= 30 && previous.hasUserSetSound()))) {
             sound = previous.getSound();
@@ -129,6 +117,63 @@ public final class MonitorService extends Service {
         }
         channel.setSound(sound, attributes);
         manager.createNotificationChannel(channel);
+    }
+
+    private static android.net.Uri alertSound(Context context, String resource) {
+        return android.net.Uri.parse("android.resource://" + context.getPackageName() + "/raw/" + resource);
+    }
+
+    private enum Voice {
+        PANEL("Panel inaccesible", "panel"), MODBUS("Modbus inaccesible", "modbus"),
+        MQTT("MQTT no disponible", "mqtt"), SCHEDULE("Fallo de inicio programado", "schedule"),
+        FINISHED("Cocción finalizada", "finished"), POWER_LOST("Pérdida de alimentación", "power_lost"),
+        INTERRUPTION("Interrupción de la cocción", "interruption");
+
+        final String label, resource;
+        Voice(String label, String key) {
+            this.label = label;
+            resource = "cjd_voice_" + key;
+        }
+    }
+
+    private static Voice voiceFor(int id, String title) {
+        switch (id) {
+            case OUTAGE_ID: return Voice.PANEL;
+            case 21: return MODBUS_LOST.equals(title) ? Voice.MODBUS : null;
+            case 22: return MQTT_LOST.equals(title) ? Voice.MQTT : null;
+            case 26: return Voice.FINISHED;
+            case 27: return PowerAlerts.POWER_RESTORED.equals(title) ? null : Voice.POWER_LOST;
+            case 29: return PowerAlerts.FIRING_INTERRUPTED.equals(title) ? Voice.INTERRUPTION : null;
+            case ScheduleAlerts.ISSUE: return ScheduleAlerts.START_FAILED.equals(title) ? Voice.SCHEDULE : null;
+            default: return null;
+        }
+    }
+
+    private String notificationChannel(String channel, int id, String title) {
+        if (!CONNECTION.equals(channel)) return channel;
+        Voice voice = voiceFor(id, title);
+        if (voice == null) return channel;
+
+        NotificationManager notifications = manager();
+        NotificationChannel general = notifications.getNotificationChannel(channel);
+        // Use the system channel for playback so DND and user channel settings apply.
+        // Keep the existing route if the user silenced it or picked their own sound.
+        if (general == null || general.getImportance() < NotificationManager.IMPORTANCE_DEFAULT
+                || !alertSound(this, "cjd_notice").equals(general.getSound())
+                || (android.os.Build.VERSION.SDK_INT >= 30 && general.hasUserSetSound())) return channel;
+
+        String voiceId = voice.resource;
+        if (notifications.getNotificationChannel(voiceId) == null) {
+            NotificationChannel spoken = new NotificationChannel(voiceId, voice.label, general.getImportance());
+            if (general.getVibrationPattern() != null) spoken.setVibrationPattern(general.getVibrationPattern());
+            spoken.enableVibration(general.shouldVibrate());
+            spoken.enableLights(general.shouldShowLights());
+            spoken.setLightColor(general.getLightColor());
+            spoken.setLockscreenVisibility(general.getLockscreenVisibility());
+            spoken.setSound(alertSound(this, voice.resource), general.getAudioAttributes());
+            notifications.createNotificationChannel(spoken);
+        }
+        return voiceId;
     }
 
     private PendingIntent openApp() {
@@ -225,8 +270,8 @@ public final class MonitorService extends Service {
         private long nextReadingSave;
         private Object latestPV;
         private final PanelOutage outage = new PanelOutage();
-        private final Alarm modbus = new Alarm(21, CONNECTION, "Comunicación Modbus perdida", "Comunicación Modbus recuperada", 1);
-        private final Alarm mqtt = new Alarm(22, CONNECTION, "Comunicación MQTT perdida", "Comunicación MQTT recuperada", 2);
+        private final Alarm modbus = new Alarm(21, CONNECTION, MODBUS_LOST, "Comunicación Modbus recuperada", 1);
+        private final Alarm mqtt = new Alarm(22, CONNECTION, MQTT_LOST, "Comunicación MQTT recuperada", 2);
         private final Alarm high = new Alarm(23, TEMPERATURE, "Temperatura alta", null, 1);
         private final Alarm difference = new Alarm(24, TEMPERATURE, "Desviación entre PV y SV", null, 3);
         private LocalHistory history;
@@ -472,7 +517,7 @@ public final class MonitorService extends Service {
                     .putExtra(PanelActivity.EXTRA_ROUTE, route).putExtra(PanelActivity.EXTRA_SERVER, lastUrl);
             PendingIntent destination = PendingIntent.getActivity(MonitorService.this, id, intent,
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            manager().notify(settings.id, id, new Notification.Builder(MonitorService.this, channel)
+            manager().notify(settings.id, id, new Notification.Builder(MonitorService.this, notificationChannel(channel, id, title))
                     .setSmallIcon(R.drawable.ic_cjd_notification).setContentTitle(settings.name() + " · " + title)
                     .setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail))
                     .setContentIntent(destination).setAutoCancel(true).build());

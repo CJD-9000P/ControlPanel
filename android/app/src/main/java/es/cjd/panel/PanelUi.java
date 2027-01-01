@@ -90,40 +90,61 @@ final class PanelUi {
         return disclosure(parent,icon,title,expanded,null);
     }
     static LinearLayout disclosure(LinearLayout parent,int icon,String title,boolean expanded,Runnable requestToggle) {
-        Context c=parent.getContext();
-        LinearLayout container=card(parent);
-        LinearLayout toggle=new LinearLayout(c);
-        toggle.setGravity(Gravity.CENTER_VERTICAL);
-        toggle.setMinimumHeight(dp(c,44));
-        toggle.setFocusable(true);
-        toggle.setBackground(new RippleDrawable(ColorStateList.valueOf(0x332ac974),null,
-                box(c,Color.WHITE,Color.WHITE,10)));
-        ImageView glyph=new ImageView(c);
-        glyph.setImageResource(icon);
-        glyph.setColorFilter(GREEN);
-        toggle.addView(glyph,dp(c,22),dp(c,22));
-        TextView label=text(c,title,16,WHITE,true);
-        label.setPadding(dp(c,12),0,dp(c,4),0);
-        toggle.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-        TextView arrow=text(c,"›",22,MUTED,false);
-        toggle.addView(arrow);
-        container.addView(toggle);
-        LinearLayout fields=column(c,0);
-        fields.setVisibility(expanded?View.VISIBLE:View.GONE);
-        arrow.setRotation(expanded?90:0);
-        container.addView(fields);
-        toggle.setContentDescription(title+(expanded?", expandido":", contraído"));
-        toggle.setOnClickListener(v->{
-            if (requestToggle != null) {
-                requestToggle.run();
-                return;
-            }
-            boolean open=fields.getVisibility()!=View.VISIBLE;
-            fields.setVisibility(open?View.VISIBLE:View.GONE);
-            arrow.setRotation(open?90:0);
-            toggle.setContentDescription(title+(open?", expandido":", contraído"));
-        });
-        return fields;
+        return expandable(parent,icon,title,"",expanded,requestToggle).fields;
+    }
+    static Expandable expandable(LinearLayout parent,int icon,String title,String detail,boolean expanded,Runnable requestToggle) {
+        return new Expandable(parent,icon,title,detail,expanded,requestToggle);
+    }
+    static final class Expandable {
+        final LinearLayout fields;
+        private final LinearLayout toggle;
+        private final TextView label, arrow;
+
+        Expandable(LinearLayout parent,int icon,String title,String detail,boolean expanded,Runnable requestToggle) {
+            Context c=parent.getContext();
+            LinearLayout container=card(parent);
+            toggle=new LinearLayout(c);
+            toggle.setGravity(Gravity.CENTER_VERTICAL);
+            toggle.setMinimumHeight(dp(c,44));
+            toggle.setFocusable(true);
+            toggle.setBackground(new RippleDrawable(ColorStateList.valueOf(0x332ac974),null,
+                    box(c,Color.WHITE,Color.WHITE,10)));
+            ImageView glyph=new ImageView(c);
+            glyph.setImageResource(icon);
+            glyph.setColorFilter(GREEN);
+            toggle.addView(glyph,dp(c,22),dp(c,22));
+            LinearLayout labels=column(c,0);
+            labels.setPadding(dp(c,12),0,dp(c,4),0);
+            label=text(c,title,16,WHITE,true);
+            labels.addView(label);
+            if (!detail.isEmpty()) labels.addView(text(c,detail,12,MUTED,false));
+            toggle.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+            arrow=text(c,"›",22,MUTED,false);
+            toggle.addView(arrow);
+            container.addView(toggle);
+            fields=column(c,0);
+            container.addView(fields);
+            setExpanded(expanded);
+            toggle.setOnClickListener(v->{
+                if (requestToggle != null) requestToggle.run();
+                else setExpanded(fields.getVisibility()!=View.VISIBLE);
+            });
+        }
+
+        void setTitle(String title) {
+            label.setText(title);
+            describe();
+        }
+
+        private void setExpanded(boolean expanded) {
+            fields.setVisibility(expanded?View.VISIBLE:View.GONE);
+            arrow.setRotation(expanded?90:0);
+            describe();
+        }
+
+        private void describe() {
+            toggle.setContentDescription(label.getText()+(fields.getVisibility()==View.VISIBLE?", expandido":", contraído"));
+        }
     }
     static TextView row(LinearLayout parent,AlertDialog dialog,int icon,String title,String detail,Runnable click) {
         return row(parent,icon,title,detail,()->{dialog.dismiss();click.run();});

@@ -114,10 +114,11 @@ public final class PanelActivity extends Activity {
     private final ExecutorService panelProbe = Executors.newSingleThreadExecutor();
     private final ExecutorService updateProbe = Executors.newSingleThreadExecutor();
     private TextView updatesEntry;
+    private final java.util.Map<String, String> ovenUpdates = new java.util.HashMap<>();
     private long nextUpdateProbe;
     private boolean updateProbeRunning, updateAvailable;
     private final Runnable retryPanel = this::checkPanelConnection;
-    private ImageButton modbusIndicator, panelIndicator;
+    private ImageButton modbusIndicator, panelIndicator, mqttIndicator;
     private MonitorService.Connections lastConnections;
     private final Runnable indicators = new Runnable() {
         @Override public void run() {
@@ -159,6 +160,10 @@ public final class PanelActivity extends Activity {
         panelIndicator = icon(R.drawable.ic_wifi_on, "Conexión con el PC sin confirmar",
                 () -> showStatus(panelIndicator.getContentDescription()));
         bar.addView(modbusIndicator, new LinearLayout.LayoutParams(dp(42), dp(48)));
+        mqttIndicator = icon(R.drawable.ic_mqtt, "MQTT sin confirmar",
+                () -> showStatus(mqttIndicator.getContentDescription()));
+        mqttIndicator.setVisibility(View.GONE);
+        bar.addView(mqttIndicator, new LinearLayout.LayoutParams(dp(42), dp(48)));
         bar.addView(panelIndicator, new LinearLayout.LayoutParams(dp(42), dp(48)));
         bar.addView(icon(R.drawable.ic_refresh, "Recargar panel", this::reloadFromToolbar),
                 new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -246,9 +251,10 @@ public final class PanelActivity extends Activity {
         if (isFinishing() || isDestroyed() || fullscreenView != null || ovenDrawer != null) return;
         if (!settings.configured()) { editSettings(); return; }
         ovenDrawer = new OvenDrawer(this, settings, profile -> switchOven(profile, null),
-                () -> editSettings(PanelSettings.newProfile(this)));
+                profile -> ovenUpdates.get(profile.serverUrl()));
         ovenDrawer.setOnDismissListener(dialog -> { if (ovenDrawer == dialog) ovenDrawer = null; });
         ovenDrawer.show();
+        refreshUpdateBadge();
     }
 
     private void switchOven(PanelSettings profile, String route) {
@@ -311,21 +317,7 @@ public final class PanelActivity extends Activity {
     }
 
     private void showMenu() {
-        LinearLayout body = PanelUi.column(this, 18);
-        AlertDialog menu = PanelUi.sheet(this, "CJD Control Panel", body);
-        PanelUi.row(body, menu, R.drawable.menu_settings, "Ajustes",
-                settings.configured() ? settings.name() + " · Perfil, avisos y CJD" : "Configurar el primer horno", this::editSettings);
-        updatesEntry = PanelUi.row(body, menu, R.drawable.menu_update, updateEntryTitle(),
-                "Android y todos los paneles web", this::showUpdates);
-        PanelUi.row(body, menu, R.drawable.menu_history, "Historial local",
-                "Lecturas y avisos de este horno", () -> OfflineView.show(this, settings));
-        PanelUi.section(body, "INFORMACIÓN");
-        PanelUi.row(body, menu, R.drawable.menu_help, "Ayuda", "Guía de uso y conexión", this::showHelp);
-        PanelUi.row(body, menu, R.drawable.menu_about, "Acerca de",
-                "Android " + AppUpdates.installed(this).versionName, () -> showUseNotice(false));
-        menu.setOnDismissListener(d -> updatesEntry = null);
-        menu.show();
-        refreshUpdateBadge();
+        editSettings();
     }
 
     private String updateEntryTitle() {
@@ -345,22 +337,30 @@ public final class PanelActivity extends Activity {
             } catch (Exception ignored) {
                 // Panels remain independently reachable.
             }
+            java.util.Map<String, String> panelUpdates = new java.util.HashMap<>();
             for (PanelSettings profile : profiles) {
-                if (available || Thread.currentThread().isInterrupted()) break;
+                if (Thread.currentThread().isInterrupted()) break;
+                String root = profile.serverUrl();
                 try {
-                    JSONObject summary = PanelHttp.json(profile.serverUrl()+"api/oven-summary", profile.password(), null);
+                    JSONObject summary = PanelHttp.json(root+"api/oven-summary", profile.password(), null);
                     JSONObject update = summary.optJSONObject("update");
-                    available = update != null && PanelRelease.newerVersion(
-                            summary.optString("version"), update.optString("version"));
+                    String version = update == null ? "" : update.optString("available_version", update.optString("version"));
+                    if (PanelRelease.newerVersion(summary.optString("version"), version)) {
+                        panelUpdates.put(root, version);
+                        available = true;
+                    }
                 } catch (Exception ignored) {
-                    // The update center shows a separate result for each panel.
+                    // Individual panels may be unreachable.
                 }
             }
             boolean found = available;
             runOnUiThread(() -> {
                 updateProbeRunning = false;
                 updateAvailable = found;
+                ovenUpdates.clear();
+                ovenUpdates.putAll(panelUpdates);
                 if (updatesEntry != null) updatesEntry.setText(updateEntryTitle());
+                if (ovenDrawer != null) ovenDrawer.refresh();
             });
         });
     }
@@ -404,7 +404,7 @@ public final class PanelActivity extends Activity {
                 + "Un posible corte eléctrico combina pérdida de alimentación del servidor y de Modbus. "
                 + "Si el móvil no llega al servidor no puede comprobar la causa.");
         helpCard(body, "Hornos y avisos",
-                "Pulsa el logotipo o el nombre del horno, o desliza desde el borde izquierdo para ver Mis hornos. Allí puedes consultar las lecturas, cambiar de horno o pulsar Añadir horno. En ⋮ → Ajustes → Gestión de hornos puedes editar o quitar el horno seleccionado. "
+                "Pulsa el logotipo o el nombre del horno, o desliza desde el borde izquierdo para ver Mis hornos. Allí puedes consultar las lecturas y cambiar de horno. En ⋮ → Aplicación Android → Gestión de hornos puedes añadir, editar o quitar un horno. "
                 + "Cada perfil guarda su propia dirección, contraseña y avisos. "
                 + "Permite las notificaciones en Android para recibir los avisos de una cocción activa.");
         helpCard(body, "Pestañas y actualizaciones",
@@ -533,6 +533,12 @@ public final class PanelActivity extends Activity {
         lastConnections = current;
         drawLink(panelIndicator, current.panel, R.drawable.ic_wifi_on, R.drawable.ic_wifi_off,
                 lost && panelRendered ? "Sin conexión con el panel. Se muestran los últimos datos recibidos." : current.detail);
+        mqttIndicator.setVisibility(current.mqttStatus == null ? View.GONE : View.VISIBLE);
+        if (current.mqttStatus != null) {
+            mqttIndicator.setColorFilter(OvenDrawer.mqttColor(current.mqttStatus));
+            mqttIndicator.setContentDescription(current.mqttStatus);
+            mqttIndicator.setTooltipText(current.mqttStatus);
+        }
         if (current.simulated) {
             String description = current.modbus == MonitorService.Link.CONFIRMED
                     ? "Simulador activo · Sin horno físico" : "Simulador sin lectura";
@@ -1224,8 +1230,10 @@ public final class PanelActivity extends Activity {
 
         LinearLayout body = PanelUi.column(this, 16);
         AlertDialog dialog = settingsDialog("Ajustes", body);
-        TextView ovenTitle = PanelUi.section(body, active.name());
-        LinearLayout ovens = PanelUi.disclosure(body, R.drawable.menu_settings, "Gestión de hornos");
+        PanelUi.Expandable oven = PanelUi.expandable(body, R.drawable.menu_profile, active.name(), "", true, null);
+        LinearLayout ovenGroup = oven.fields;
+        LinearLayout applicationGroup = PanelUi.disclosure(body, R.drawable.menu_settings, "Aplicación Android");
+        LinearLayout ovens = PanelUi.disclosure(applicationGroup, R.drawable.menu_settings, "Gestión de hornos");
 
         class OvenList {
             ConnectionForm editor;
@@ -1233,16 +1241,15 @@ public final class PanelActivity extends Activity {
 
             void render(PanelSettings editing, boolean adding) {
                 editor = null;
-                ovenTitle.setText(settings.name());
+                oven.setTitle(settings.name());
                 ovens.removeAllViews();
                 java.util.List<PanelSettings> profiles = PanelSettings.profiles(PanelActivity.this);
                 for (PanelSettings profile : profiles) {
                     boolean selected = editing != null && editing.id.equals(profile.id);
                     String detail = profile.address() + (profile.id.equals(settings.id) ? " · Activo" : "");
-                    PanelUi.row(ovens, R.drawable.menu_profile, profile.name(), detail, selected,
-                            () -> leaveEditor(editor, () -> render(selected ? null : profile, false)));
+                    LinearLayout form = PanelUi.expandable(ovens, R.drawable.menu_profile, profile.name(), detail, selected,
+                            () -> leaveEditor(editor, () -> render(selected ? null : profile, false))).fields;
                     if (selected) {
-                        LinearLayout form = PanelUi.card(ovens);
                         addForm(form, profile);
                         if (profiles.size() > 1)
                             addRemoveOven(form, profile, profiles, dialog, this::reset);
@@ -1284,14 +1291,29 @@ public final class PanelActivity extends Activity {
         }
 
         OvenList list = new OvenList();
-        PanelUi.row(body, R.drawable.menu_controller, "Programador CJD-9000P", "",
+        PanelUi.row(ovenGroup, R.drawable.menu_controller, "Configuración del programador", "",
                 () -> list.openSection(() -> openController(active, dialog)));
-        PanelUi.row(body, R.drawable.menu_backup, "Copias de seguridad", "",
+        PanelUi.row(ovenGroup, R.drawable.menu_backup, "Copias de seguridad", "",
                 () -> list.openSection(() -> openPanelBackups(active, dialog)));
-        list.pendingAlerts = addAlertSettings(body, active);
+        list.pendingAlerts = addAlertSettings(ovenGroup, active);
+        PanelUi.row(applicationGroup, R.drawable.menu_history, "Historial local", "",
+                () -> list.openSection(() -> { dialog.dismiss(); OfflineView.show(this, settings); }));
+        updatesEntry = PanelUi.row(applicationGroup, R.drawable.menu_update, updateEntryTitle(), "",
+                () -> list.openSection(() -> { dialog.dismiss(); showUpdates(); }));
+        PanelUi.row(applicationGroup, R.drawable.menu_help, "Ayuda", "",
+                () -> list.openSection(() -> { dialog.dismiss(); showHelp(); }));
+        PanelUi.row(applicationGroup, R.drawable.menu_about, "Acerca de", "",
+                () -> list.openSection(() -> { dialog.dismiss(); showUseNotice(false); }));
+        dialog.setOnDismissListener(d -> {
+            if (settingsSheet == dialog) {
+                settingsSheet = null;
+                updatesEntry = null;
+            }
+        });
         list.reset();
         dialog.show();
         guardSettingsClose(dialog, () -> leaveEditor(list.editor, dialog::dismiss));
+        refreshUpdateBadge();
     }
 
     private java.util.List<OvenCatalog> localOvens() {
@@ -1557,16 +1579,12 @@ public final class PanelActivity extends Activity {
         LinearLayout alerts = PanelUi.disclosure(body, R.drawable.menu_alerts, "Notificaciones");
         alerts.addView(PanelUi.text(this, "Elige qué avisos quieres recibir de este horno en el móvil.",
                 13, PanelUi.MUTED, false));
-        int decimal = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
         EnumMap<PanelSettings.Alert, CheckBox> boxes = new EnumMap<>(PanelSettings.Alert.class);
         addAlertChoice(alerts, profile, PanelSettings.Alert.HIGH, boxes);
-        EditText max = field(alerts, "Temperatura máxima (°C)", formatTemperature(profile.max()), decimal);
+        EditText max = alertLimit(alerts, "Temperatura máxima (°C)", profile.max(), null);
         addAlertChoice(alerts, profile, PanelSettings.Alert.DEVIATION, boxes);
-        EditText deviation = field(alerts, "Diferencia máxima PV/SV (°C)", formatTemperature(profile.deviation()), decimal);
-        TextView note = PanelUi.text(this, "La desviación solo se avisa en rampas de subida. El cero desactiva ese límite.",
-                13, PanelUi.MUTED, false);
-        note.setPadding(0, dp(8), 0, 0);
-        alerts.addView(note);
+        EditText deviation = alertLimit(alerts, "Diferencia máxima PV/SV (°C)", profile.deviation(),
+                "La desviación solo se avisa en rampas de subida. El cero desactiva ese límite.");
         for (PanelSettings.Alert alert : PanelSettings.Alert.values()) {
             if (!boxes.containsKey(alert)) addAlertChoice(alerts, profile, alert, boxes);
         }
@@ -1581,8 +1599,6 @@ public final class PanelActivity extends Activity {
                 showStatus("Revisa los dos límites. Usa números positivos o cero.");
             }
         });
-        PanelUi.action(alerts, "Probar aviso de temperatura", false).setOnClickListener(v -> testAlert(true));
-        PanelUi.action(alerts, "Probar aviso general", false).setOnClickListener(v -> testAlert(false));
         return () -> {
             boolean changed;
             try {
@@ -1610,12 +1626,25 @@ public final class PanelActivity extends Activity {
         boxes.put(alert, box);
     }
 
-    private void testAlert(boolean temperature) {
-        try {
-            MonitorService.testAlert(this, temperature);
-        } catch (IllegalStateException | SecurityException error) {
-            showStatus("Activa el permiso y el canal de notificaciones para probar el aviso.");
+    private EditText alertLimit(LinearLayout parent, String label, double saved, String help) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = PanelUi.text(this, label, 14, PanelUi.MUTED, false);
+        row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (help != null) {
+            TextView info = PanelUi.text(this, "ⓘ", 21, PanelUi.GREEN, true);
+            info.setGravity(Gravity.CENTER);
+            info.setFocusable(true);
+            info.setContentDescription("Información sobre el límite de desviación");
+            info.setOnClickListener(v -> new PanelUi.Builder(this).setTitle(label)
+                    .setMessage(help).setPositiveButton("Cerrar", null).show());
+            row.addView(info, dp(42), dp(44));
         }
+        EditText input = textField(formatTemperature(saved), InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        title.setLabelFor(input.getId());
+        row.addView(input, dp(78), ViewGroup.LayoutParams.WRAP_CONTENT);
+        parent.addView(row);
+        return input;
     }
 
     private static String formatTemperature(double value) {
@@ -1629,11 +1658,21 @@ public final class PanelActivity extends Activity {
     }
 
     private EditText field(LinearLayout layout, String label, String value, int inputType) {
-        TextView title = new TextView(this);
-        title.setText(label);
-        EditText input = new EditText(this);
-        input.setId(android.view.View.generateViewId());
+        TextView title = PanelUi.text(this, label, 14, PanelUi.MUTED, false);
+        EditText input = textField(value, inputType);
         title.setLabelFor(input.getId());
+        title.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        labelParams.topMargin = dp(16);
+        layout.addView(title, labelParams);
+        layout.addView(input);
+        return input;
+    }
+
+    private EditText textField(String value, int inputType) {
+        EditText input = new EditText(this);
+        input.setId(View.generateViewId());
         input.setInputType(inputType);
         input.setSingleLine(true);
         if ((inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER) {
@@ -1641,20 +1680,13 @@ public final class PanelActivity extends Activity {
             input.setRawInputType(inputType);
         }
         input.setText(value);
-        title.setIncludeFontPadding(false);
-        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        labelParams.topMargin = dp(16);
-        layout.addView(title, labelParams);
-        title.setTextColor(PanelUi.MUTED);
         input.setBackground(PanelUi.box(this, 0xff101413, 0xff37433e, 10));
         input.setTextColor(PanelUi.WHITE);
         input.setHintTextColor(PanelUi.MUTED);
-        input.setMinHeight(dp(46));
-        input.setPadding(dp(12), dp(7), dp(12), dp(7));
+        input.setMinHeight(dp(44));
+        input.setPadding(dp(9), dp(6), dp(9), dp(6));
         input.setOnFocusChangeListener((v, focused) -> input.setBackground(
                 PanelUi.box(this, 0xff101413, focused ? PanelUi.GREEN : 0xff37433e, 10)));
-        layout.addView(input);
         return input;
     }
 

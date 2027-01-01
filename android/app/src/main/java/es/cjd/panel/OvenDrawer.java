@@ -20,18 +20,23 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** Modal so the panel underneath cannot receive touches while changing ovens. */
 final class OvenDrawer extends Dialog {
-    private static final int GREEN=0xff29bc6c, INK=0xffe8ecea, MUTED=0xffa0aaa5, RED=0xfff17470;
+    private static final int GREEN=0xff8ee0a9, INK=0xffe8ecea, MUTED=0xffa0aaa5, RED=0xffffaaa2;
+    private static final int BLUE=0xff93c5fd, SIMULATOR_BLUE=0xff81b5ff, ORANGE=0xffffad33;
     private static final int MATCH=-1, WRAP=-2;
     private final LinearLayout sheet;
     private final List<Row> rows = new ArrayList<>();
+    private final Function<PanelSettings, String> availableUpdate;
     private float startX, startY;
     private boolean tracking;
 
-    OvenDrawer(Activity activity, PanelSettings selected, Consumer<PanelSettings> choose, Runnable addOven) {
+    OvenDrawer(Activity activity, PanelSettings selected, Consumer<PanelSettings> choose,
+               Function<PanelSettings, String> availableUpdate) {
         super(activity, android.R.style.Theme_Material_Dialog_NoActionBar);
+        this.availableUpdate = availableUpdate;
         Window window = getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
@@ -72,14 +77,6 @@ final class OvenDrawer extends Dialog {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH,WRAP);
             params.bottomMargin=dp(10);
             list.addView(row.card,params);
-        }
-        if (profiles.size() < PanelSettings.MAX_PROFILES) {
-            TextView add = text("＋  Añadir horno", 15, GREEN, true);
-            add.setGravity(Gravity.CENTER_VERTICAL);
-            add.setMinHeight(dp(46));
-            add.setFocusable(true);
-            add.setOnClickListener(v -> { dismiss(); addOven.run(); });
-            sheet.addView(add);
         }
         setContentView(root);
         window.setLayout(MATCH,MATCH);
@@ -125,13 +122,18 @@ final class OvenDrawer extends Dialog {
         final PanelSettings profile;
         final LinearLayout card=column();
         final TextView state=text("",13,MUTED,false), pv=text("",15,INK,true), sv=text("",15,INK,true);
-        final TextView mqtt=text("",12,MUTED,false);
+        final TextView previous=text("",12,MUTED,false), schedule=text("Cocción programada",13,ORANGE,true);
         final ImageView bus=new ImageView(getContext()), net=new ImageView(getContext());
+        final ImageView mqtt=new ImageView(getContext()), update=new ImageView(getContext());
         MonitorService.Connections last;
-        boolean expired;
+        OvenReading.Sample lastReading;
+        boolean expired, simulated;
+        String version;
 
         Row(PanelSettings profile, boolean selected) {
             this.profile=profile;
+            lastReading=LocalHistory.read(profile).lastConfirmed();
+            simulated=lastReading!=null && "simulator".equals(lastReading.mode);
             card.setPadding(dp(12),dp(12),dp(12),dp(12));
             card.setFocusable(true);
             card.setSelected(selected);
@@ -143,45 +145,83 @@ final class OvenDrawer extends Dialog {
             LinearLayout header=line();
             header.addView(text((selected?"✓  ":"")+profile.name(),16,selected?GREEN:INK,true),
                     new LinearLayout.LayoutParams(0,WRAP,1));
-            header.addView(bus,dp(26),dp(22));
-            header.addView(net,dp(26),dp(22));
+            header.addView(bus,dp(24),dp(22));
+            mqtt.setImageResource(R.drawable.ic_mqtt);
+            mqtt.setVisibility(View.GONE);
+            header.addView(mqtt,dp(24),dp(22));
+            header.addView(net,dp(24),dp(22));
+            update.setImageResource(R.drawable.menu_update);
+            update.setColorFilter(ORANGE);
+            update.setVisibility(View.GONE);
+            header.addView(update,dp(24),dp(22));
             card.addView(header);
-            state.setPadding(0,dp(5),0,dp(10));
+            state.setPadding(0,dp(5),0,dp(4));
             card.addView(state);
+            card.addView(schedule);
+            previous.setPadding(0,0,0,dp(3));
+            card.addView(previous);
             LinearLayout values=line();
             values.addView(pv,new LinearLayout.LayoutParams(0,WRAP,1));
             values.addView(sv,new LinearLayout.LayoutParams(0,WRAP,1));
             card.addView(values);
-            mqtt.setPadding(0,dp(6),0,0);
-            mqtt.setVisibility(View.GONE);
-            card.addView(mqtt);
         }
 
         void update() {
             MonitorService.Connections links=MonitorService.connections(profile);
             OvenReading reading=links.reading;
             boolean stale=reading!=null && reading.stale(SystemClock.elapsedRealtime());
-            if (last==links && stale==expired) return;
-            last=links; expired=stale;
+            String available = availableUpdate.apply(profile);
+            if (last==links && stale==expired && java.util.Objects.equals(version, available)) return;
+            last=links; expired=stale; version=available;
+            if (reading!=null) {
+                simulated=reading.simulated;
+                if (lastReading!=null && !lastReading.matches(reading)) lastReading=null;
+                if (reading.sample!=null) lastReading=reading.sample;
+            }
             MonitorService.Link panel=stale?MonitorService.Link.UNKNOWN:links.panel;
             MonitorService.Link modbus=stale?MonitorService.Link.UNKNOWN:links.modbus;
             icon(net,panel,R.drawable.ic_wifi_on,R.drawable.ic_wifi_off,"Red");
-            if (links.simulated) {
+            if (panel!=MonitorService.Link.UNKNOWN) net.setContentDescription(
+                    panel==MonitorService.Link.CONFIRMED?"Panel accesible":"Panel no accesible");
+            if (simulated) {
                 bus.setImageResource(R.drawable.ic_cjd_notification);
-                bus.setColorFilter(modbus==MonitorService.Link.CONFIRMED?0xff81b5ff:MUTED);
+                bus.setColorFilter(SIMULATOR_BLUE);
                 bus.setContentDescription("Simulador");
             } else icon(bus,modbus,R.drawable.ic_modbus_on,R.drawable.ic_modbus_off,"Modbus");
-            if (stale) reading=null;
-            String label=stale?"Sin lectura reciente":reading!=null?reading.state:
-                    panel==MonitorService.Link.LOST?"Sin conexión al servidor":
-                    panel==MonitorService.Link.UNKNOWN?"Sin confirmar":links.detail;
-            state.setText((links.simulated?"Simulador · ":"")+label);
-            state.setTextColor(panel==MonitorService.Link.LOST || modbus==MonitorService.Link.LOST?RED:MUTED);
-            pv.setText("PV  "+(reading==null?"—":reading.pv));
-            sv.setText("SV  "+(reading==null?"—":reading.sv));
-            mqtt.setVisibility(!stale && links.mqttStatus != null ? View.VISIBLE : View.GONE);
-            mqtt.setText(links.mqttStatus);
-            mqtt.setTextColor("MQTT conectado".equals(links.mqttStatus) ? GREEN : MUTED);
+            mqtt.setVisibility(links.mqttStatus == null || stale ? View.GONE : View.VISIBLE);
+            if (links.mqttStatus != null) {
+                mqtt.setColorFilter(mqttColor(links.mqttStatus));
+                mqtt.setContentDescription(links.mqttStatus);
+            }
+            update.setVisibility(available==null?View.GONE:View.VISIBLE);
+            update.setContentDescription(available==null?null:"Actualización disponible: "+available);
+            boolean live=reading!=null && reading.online && !stale && panel==MonitorService.Link.CONFIRMED;
+            String label=panel==MonitorService.Link.LOST?"Panel no accesible":
+                    live?reading.state:
+                    reading!=null || modbus==MonitorService.Link.LOST?"Sin lectura Modbus":"Sin confirmar";
+            state.setText(label);
+            state.setTextColor(statusColor(label));
+            schedule.setVisibility(!live && reading!=null && reading.scheduled?View.VISIBLE:View.GONE);
+            previous.setVisibility(live?View.GONE:View.VISIBLE);
+            previous.setText(lastReading==null?"Sin lecturas previas":"Última lectura: "+LocalHistory.date(lastReading.stamp));
+            pv.setText("PV "+(live?reading.pv:lastReading!=null?lastReading.pv:"—"));
+            sv.setText("SV "+(live?reading.sv:lastReading!=null?lastReading.sv:"—"));
+        }
+    }
+
+    static int mqttColor(String status) {
+        if ("MQTT conectado".equals(status)) return GREEN;
+        if ("MQTT desconectado".equals(status)) return RED;
+        return ORANGE;
+    }
+
+    private static int statusColor(String status) {
+        switch (status) {
+            case "Funcionando": case "Finalizado": return GREEN;
+            case "Pausado": return BLUE;
+            case "Cocción programada": case "Por confirmar": return ORANGE;
+            case "Sin lectura Modbus": case "Parado": case "Panel no accesible": return RED;
+            default: return MUTED;
         }
     }
 
