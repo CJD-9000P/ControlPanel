@@ -3,6 +3,31 @@ const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date = stamp => stamp ? new Date(stamp).toLocaleString('es-ES') : '—';
 const fmt = (v,d=1) => Number.isFinite(v)?v.toLocaleString('es-ES',{maximumFractionDigits:d}):'—';
+const confirmedOvenReadings=new Map();
+function lastConfirmedOvenReading(origin,reading){
+ const key='cjd-last-reading-v1:'+origin;
+ const valid=sample=>['physical','simulator'].includes(sample?.mode)&&
+  typeof sample.timestamp==='string'&&Number.isFinite(Date.parse(sample.timestamp))&&
+  Number.isFinite(sample.pv)&&Number.isFinite(sample.sv);
+ if(!confirmedOvenReadings.has(origin)){
+  let saved=null;
+  try{saved=JSON.parse(localStorage.getItem(key));}catch{/* Storage is optional. */}
+  confirmedOvenReadings.set(origin,valid(saved)?saved:null);
+ }
+ const saved=confirmedOvenReadings.get(origin);
+ if(valid(reading)){
+  const {timestamp,pv,sv,step,state,memory,minutes,mode,port}=reading;
+  const sample={timestamp,pv,sv,step,state,memory,minutes,mode,port};
+  if(JSON.stringify(saved)!==JSON.stringify(sample)){
+   confirmedOvenReadings.set(origin,sample);
+   try{localStorage.setItem(key,JSON.stringify(sample));}catch{/* Keep the in-memory reading. */}
+  }
+  return sample;
+ }
+ if(!saved||reading?.mode&&saved.mode!==reading.mode)return null;
+ if(reading?.mode==='physical'&&reading.port&&saved.port!==reading.port)return null;
+ return saved;
+}
 const duration = seconds => Number.isFinite(seconds)?`${Math.floor(seconds/3600)} h ${Math.floor(seconds%3600/60)} min ${Math.floor(seconds%60)} s`:'—';
 const elapsedLabel=seconds=>{
  const total=Math.floor(seconds),hours=Math.floor(total/3600),minutes=Math.floor(total%3600/60);
@@ -482,14 +507,15 @@ function renderOvenSettings(oven){
  const rows=ovenItems(oven);
  $('oven-settings-list').innerHTML=rows.map(({name,url},i)=>{
   const label=escapeHTML(name||'Este horno');
-  return `<div><div class="oven-item">
-    <div class="oven-item-info"><strong>${label}</strong>${i===0?'<span>Actual</span>':''}
-     <small>${escapeHTML(ovenOrigin(url)||url)}</small></div>
-    <div class="oven-item-actions">
-     <button type="button" class="button secondary" data-edit="${i}" aria-label="Editar ${label}" aria-expanded="false" aria-controls="oven-edit-${i}" ${!i&&oven.listed===false?'hidden':''}>Editar</button>
-     ${i?`<button type="button" class="button secondary" data-remove="${i}" aria-label="Eliminar ${label}">Eliminar</button>`:''}
+  return `<article class="oven-item">
+    <button type="button" class="settings-entry oven-item-toggle" data-edit="${i}" aria-expanded="false" aria-controls="oven-edit-${i}" ${!i&&oven.listed===false?'disabled':''}>
+     <span class="oven-item-info"><strong>${label}</strong>${i===0?'<span>Actual</span>':''}
+      <small>${escapeHTML(ovenOrigin(url)||url)}</small></span>
+    </button>
+    <div id="oven-edit-${i}" class="oven-edit-fields" hidden>
+     ${i?`<button type="button" class="text-button oven-item-remove" data-remove="${i}" aria-label="Eliminar ${label}">Eliminar horno</button>`:''}
     </div>
-   </div><div id="oven-edit-${i}" class="oven-edit-fields" hidden></div></div>`;
+   </article>`;
  }).join('');
  ovenSettingsEditor.hidden=rows.length>=33&&!ovenSettingsEditor.open;
 }
@@ -509,7 +535,8 @@ function editOven(oven,index,prefill){
  $('oven-add-name').value=item.name;
  $('oven-add-address').value=item.url;
  $('oven-add-address').readOnly=ownAddress;
- $('oven-address-help').hidden=ownAddress;
+ $('oven-address-info').setAttribute('aria-expanded','false');
+ $('oven-address-help').hidden=true;
  $('oven-add-error').hidden=true;
  $('oven-settings-error').hidden=true;
  const fields=index===-1?$('oven-settings-fields'):$('oven-edit-'+index);
@@ -655,6 +682,12 @@ function offerOvenReturnLink(){
  openOvenSettings(oven);
  editOven(oven,index,{name,url});
 }
+function confirmedReadingLabel(reading){
+ if(!reading)return 'Sin lecturas previas';
+ const values=[`PV ${fmt(reading.pv)} °C`,`SV ${fmt(reading.sv)} °C`];
+ if(Number.isInteger(reading.step))values.push(`Tramo ${reading.step}`);
+ return `Última lectura: ${date(reading.timestamp)} · ${values.join(' · ')}`;
+}
 function renderConnectionError(online,physical){
  const box=$('connection-error'),message=$('connection-message'),info=$('modbus-info');
  const modbus=physical&&!online&&!state.server_unavailable;
@@ -665,16 +698,41 @@ function renderConnectionError(online,physical){
  if(!modbus){
   $('modbus-help').hidden=true;
   info.setAttribute('aria-expanded','false');
-  return;
  }
  const diagnosis=state.modbus_diagnosis;
- $('modbus-detail').textContent=diagnosis?.detail||state.error||'Aún no se ha recibido una lectura válida por Modbus.';
  const reason=diagnosis?.reason;
  const generic='Comprueba que el programador esté encendido y que el adaptador USB y el cable RS485 estén conectados.';
  const settings='Revisa que la dirección Modbus y la velocidad de comunicación coincidan en el panel y el programador.';
- $('modbus-causes').textContent=reason==='invalid_response'?settings:
+ const detail=diagnosis?.detail||state.error||'Aún no se ha recibido una lectura válida por Modbus.';
+ const causes=reason==='invalid_response'?settings:
   reason==='no_response'?connectionPromptReasons.no_response+' '+settings:
   connectionPromptReasons[reason]||generic;
+ const android=!!window.cjdAndroidSession;
+ const lastReading=android?'':confirmedReadingLabel(lastConfirmedOvenReading(location.origin,state));
+ if(modbus){
+  $('modbus-detail').textContent=detail;
+  $('modbus-causes').textContent=causes;
+  const last=$('modbus-last-reading');
+  last.hidden=android;
+  last.textContent=lastReading;
+ }
+ if(android)return;
+ $('transport-title').textContent=physical?'Modbus':'Simulador';
+ $('transport-status').textContent=$('connection').title||'Conexión sin confirmar';
+ $('transport-detail').textContent=physical
+  ?online?'El programador está enviando lecturas válidas.':detail
+  :'Datos simulados. Las órdenes que se envían en este modo no actúan sobre el horno físico.';
+ $('transport-causes').textContent=modbus?causes:'';
+ $('transport-causes').hidden=!modbus;
+ $('transport-last-reading').textContent=lastReading;
+ $('transport-retry').hidden=!modbus;
+}
+let lastPanelContact=null;
+function setHeaderConnection(button,status,label,hidden=false){
+ button.hidden=hidden;
+ button.className='header-connection '+status;
+ button.title=label;
+ button.setAttribute('aria-label',label);
 }
 function renderState(){
  renderOven(state.oven,state.oven_settings_allowed);
@@ -684,11 +742,10 @@ function renderState(){
  const mqtt=state.mqtt||{},mqttLabel=$('mqtt-connection');
  const mqttOnline=!unconfirmed&&mqtt.connected&&mqtt.subscribed;
  const mqttPending=!unconfirmed&&mqtt.connected&&!mqtt.subscribed;
- mqttLabel.hidden=!mqtt.enabled;
- mqttLabel.textContent=!mqtt.enabled?'':unconfirmed?'MQTT · Sin confirmar':mqttOnline?'MQTT · Conectado'
-  :mqttPending?'MQTT · Conectando':'MQTT · Desconectado';
- mqttLabel.className='connection '+(unconfirmed?'unknown':mqttOnline?'online':mqttPending||!mqtt.enabled?'pending':'offline');
- mqttLabel.title=mqtt.error||'Ver estado de la conexión MQTT con Home Assistant';
+ const android=!!window.cjdAndroidSession;
+ setHeaderConnection(mqttLabel,unconfirmed?'unknown':mqttOnline?'online':mqttPending?'pending':'offline',
+  unconfirmed?'MQTT · Sin confirmar':mqttOnline?'MQTT · Conectado':mqttPending?'MQTT · Conectando':'MQTT · Desconectado',
+  android||!mqtt.enabled);
  $('mqtt-detail-status').textContent=!mqtt.enabled?'':unconfirmed?'El navegador no ha podido confirmar el estado de MQTT.':mqttOnline?'Conexión y suscripciones MQTT confirmadas.':mqtt.error||'Esperando conexión y suscripciones MQTT.';
  $('mqtt-detail-broker').textContent=mqtt.enabled?`${mqtt.host}:${mqtt.port}`:'—';
  $('mqtt-detail-prefix').textContent=mqtt.topic_prefix||'—';
@@ -716,10 +773,16 @@ function renderState(){
  document.querySelector('.topbar').classList.toggle('simulator-mode',simulated);
  const linkLabel=unconfirmed?'Sin confirmar':online?(simulated?'Activo':'Conectado')
   :state.communication_status==='connecting'?'Esperando conexión':'Sin comunicación';
- $('connection').textContent=(simulated?'SIMULADOR':'MODBUS')+' · '+linkLabel;
- $('connection').className='connection '+(unconfirmed?'unknown':online?(simulated?'pending':'online')
-  :state.communication_status==='connecting'?'pending':'offline');
- $('connection').title=physical?(state.port||''):simulated?'Lecturas ficticias del simulador':'';
+ const transport=$('connection');
+ transport.dataset.mode=state.mode||'';
+ setHeaderConnection(transport,unconfirmed?'unknown':online?(simulated?'simulated':'online')
+  :state.communication_status==='connecting'?'pending':'offline',
+  (simulated?'Simulador':'Modbus')+' · '+linkLabel,android||(!physical&&!simulated));
+ const panelStatus=state.server_unavailable?'offline':state.version||lastPanelContact?'online':'unknown';
+ const panelLabel={offline:'Panel no accesible',online:'Panel accesible',unknown:'Comunicación con el panel sin confirmar'}[panelStatus];
+ setHeaderConnection($('panel-connection'),panelStatus,panelLabel,android);
+ $('panel-connection-status').textContent=panelLabel;
+ $('panel-last-contact').textContent=lastPanelContact?`Última comunicación: ${date(lastPanelContact)}`:'Sin comunicación previa confirmada.';
  const connectionMode=$('connection-mode');
  $('connection-mode-label').hidden=!!state.dedicated_oven;
  const selectedPort=physical?state.port:null;
@@ -1165,6 +1228,7 @@ async function refresh({events=true}={}){
  }
  if(request!==stateRequest)return;
  state=next;
+ lastPanelContact=new Date().toISOString();
  renderState();
  if(pendingConfigurationRead)void readConfigurationWhenReady();
  else if(configurationVisible()&&configuration&&!configuration.confirmed&&state.online&&!configurationBusy
@@ -1679,14 +1743,25 @@ const transferOrigins={
  'import-lectura':'Lectura de origen','import-reconstruida':'Referencia reconstruida · sin confirmar',
  'import-sin-confirmar':'Lectura de origen sin confirmar','import-simulador':'Datos de simulador'
 };
-function transferCard(){
- return `<article class="card" id="configuration-transfer">
- <h2>Transferir configuración</h2>
+function transferCard(expanded){
+ return `<details class="card" id="configuration-transfer" ${expanded?'open':''}>
+ <summary class="settings-entry">Transferir configuración</summary>
  <div class="setting-actions">
  <button class="button secondary" id="configuration-export" ${configuration.export_id?'':'hidden'}>Exportar CSV</button>
  <button class="button secondary" id="configuration-import">Importar CSV</button></div>
  <p class="helper">${configuration.registers?'Se exportan los ajustes leídos o recuperados, sin ediciones pendientes. ':''}Importar guarda un perfil para revisar.</p>
- <div id="configuration-imports"></div></article>`;
+ <div id="configuration-imports"></div></details>`;
+}
+function configurationProfilesCard(expanded, available){
+ const controls=available?`<p class="helper">La copia conserva la última lectura completa. El perfil incluye AL4, run y los demás ajustes modificados. Cargar un perfil o una copia prepara los cambios para revisarlos.</p>
+ <button id="configuration-backup" class="button secondary">Crear copia de la lectura</button>
+ <label>Nombre del perfil<input id="preset-name" maxlength="60" placeholder="Ej. Esmaltes"></label>
+ <button id="configuration-save" class="button secondary">Guardar</button>
+ <div id="configuration-presets"></div>`:
+ '<p class="helper">Los perfiles y las copias estarán disponibles cuando haya una lectura del horno.</p><div id="configuration-presets" hidden></div>';
+ return `<details class="card" id="configuration-profile-group" ${expanded?'open':''}>
+ <summary class="settings-entry">Perfiles y copias</summary>
+ <div class="configuration-profile-content">${controls}</div></details>`;
 }
 function transferDetails(p,index){
  const current=configuration.registers;
@@ -1725,10 +1800,12 @@ function renderConfiguration(result){
  configuration=result;
  const reg=result.registers;
  const values=$('configuration-values');
+ const transfer=transferCard($('configuration-transfer')?.open);
+ const profiles=configurationProfilesCard($('configuration-profile-group')?.open,!!reg);
  if(!reg){
   showConfigurationWarning(true);
   $('configuration-status').textContent='Todavía no hay una lectura de este horno. Puedes guardar un perfil importado mientras esperas la conexión.';
-  values.innerHTML=transferCard()+'<div id="configuration-presets" hidden></div>';
+  values.innerHTML=transfer+profiles;
   renderPresets();
   updateConfigurationControls();
   return;
@@ -1740,7 +1817,7 @@ function renderConfiguration(result){
    `<div><dt><span><strong>${code}</strong>${label}</span>${configurationHelp(k,code)}</dt><dd>${settingInput(k,reg[k])}</dd><dd data-setting-note="${k}" hidden></dd></div>${settingGuide(k,reg[k])}`).join('');
   return items?`<details class="card"><summary>${title}</summary><dl>${items}</dl></details>`:'';
  });
- values.innerHTML=configurationComparison(result)+transferCard()+`<details class="card" id="configuration-editor"><summary>RUN y AL4 · Inicio y preparación</summary>
+ values.innerHTML=configurationComparison(result)+transfer+`<details class="card" id="configuration-editor"><summary>RUN y AL4 · Inicio y preparación</summary>
  <h2>RUN · Referencia ${runCode(reg.C2)} ${configurationHelp('C2','run')}</h2>${settingGuide('C2',reg.C2)}
  ${run}<p>Valor resultante <strong id="run-result"></strong></p><p id="power-warning"></p>
  <h2>AL4 · Preparación ${configurationHelp('B7','AL4')}</h2>${settingGuide('B7',reg.B7)}
@@ -1751,13 +1828,7 @@ function renderConfiguration(result){
  <div class="setting-actions"><button id="configuration-reset" class="button secondary">Deshacer edición</button>
  <button class="button accent" id="configuration-queue" hidden>${result.proposal?'Actualizar propuesta':'Guardar pendiente'}</button>
  <button class="button accent" id="configuration-apply">Revisar y enviar</button></div>
- <p class="helper" id="configuration-warning" role="status"></p></article>
- <article class="card"><h2>Perfiles y copias</h2>
- <p class="helper">La copia conserva la última lectura completa. El perfil incluye AL4, run y los demás ajustes modificados. Cargar un perfil o una copia prepara los cambios para revisarlos.</p>
- <button id="configuration-backup" class="button secondary">Crear copia de la lectura</button>
- <label>Nombre del perfil<input id="preset-name" maxlength="60" placeholder="Ej. Esmaltes"></label>
- <button id="configuration-save" class="button secondary">Guardar</button>
- <div id="configuration-presets"></div></article>`;
+ <p class="helper" id="configuration-warning" role="status"></p></article>`+profiles;
  const origin=result.confirmed?'Lectura':result.reconstructed?'Referencia reconstruida a partir de la copia':'Última lectura guardada';
  $('configuration-status').textContent=`${origin} · ${date(result.timestamp)}`+
   (result.mode==='simulator'?' Ajustes simulados. No afectan al ciclo y se reinician con el servicio.':'');
@@ -2964,6 +3035,8 @@ for(const link of document.querySelectorAll('[data-page]'))link.onclick=safe(asy
 });
 document.querySelector('.brand').onclick=safe(async e=>{e.preventDefault();await navigate('control');});
 $('mqtt-connection').onclick=()=>$('mqtt-dialog').showModal();
+$('connection').onclick=()=>$('transport-dialog').showModal();
+$('panel-connection').onclick=()=>$('panel-connection-dialog').showModal();
 async function requestPanelUpdate(version,offlineId=null){
  if(requestedUpdate||!allowPanelUpdate())return;
  if(state.server_unavailable||state.update?.version!==version

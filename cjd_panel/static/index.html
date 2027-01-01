@@ -12,9 +12,18 @@
 </nav>
 <div class="oven-identity">
   <span id="current-oven-name" hidden></span>
+  <button type="button" class="header-connection unknown" id="connection" aria-label="Comunicación con el programador" aria-haspopup="dialog" aria-controls="transport-dialog" hidden>
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path class="transport-physical connected" d="M2 12h5m10 0h5M7 8h4v8H7zM11 9h6v6h-6"/><path class="transport-physical disconnected" d="M2 12h3m14 0h3M5 8h4v8H5zM9 10h2m-2 4h2M15 8h4v8h-4z"/><path class="transport-simulator" d="M6 2.5H18Q21.5 2.5 21.5 6V18Q21.5 21.5 18 21.5H6Q2.5 21.5 2.5 18V6Q2.5 2.5 6 2.5ZM3 16H7l4-5h3l3-3h4"/></svg>
+  </button>
+  <button type="button" class="header-connection unknown" id="mqtt-connection" aria-label="Conexión MQTT" aria-haspopup="dialog" aria-controls="mqtt-dialog" hidden>
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20a16 16 0 0 0 16-16 M4 14a10 10 0 0 0 10-10 M4 8a4 4 0 0 0 4-4 M4 4h.01"/></svg>
+  </button>
+  <button type="button" class="header-connection unknown" id="panel-connection" aria-label="Comunicación con el panel sin confirmar" aria-haspopup="dialog" aria-controls="panel-connection-dialog" hidden>
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path class="connected" d="M2.5 8.5a15 15 0 0 1 19 0M6 12a9.5 9.5 0 0 1 12 0m-9 3.3a4.8 4.8 0 0 1 6 0M12 19h.01"/><path class="disconnected" d="M2.5 8.5a15 15 0 0 1 2.4-1.6m4.2-1.35a15 15 0 0 1 12.4 2.95M6 12a9.5 9.5 0 0 1 2.15-1.25m4.7-.78A9.5 9.5 0 0 1 18 12m-9 3.3a4.8 4.8 0 0 1 3.7-1.05M12 19h.01M3 3l18 18"/></svg>
+  </button>
   <button class="nav" id="configuration-link" aria-label="Ajustes" title="Ajustes" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2.2 1.3 2.5-.8 2 3.5-2 1.8v3.2l2 1.8-2 3.5-2.5-.8-2.2 1.3L14 22h-4l-.5-2.6-2.2-1.3-2.5.8-2-3.5 2-1.8v-3.2l-2-1.8 2-3.5 2.5.8 2.2-1.3Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
 </div>
-<div class="connection-statuses" role="group" aria-label="Conexiones"><button id="mqtt-connection" type="button" class="connection" aria-haspopup="dialog" aria-controls="mqtt-dialog" hidden></button><span id="connection" class="connection">MODBUS · Desconectado</span><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
+<div class="connection-statuses" role="group" aria-label="Conexión y actualizaciones"><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
 <main><aside id="web-alert-banner" class="summary-strip section-actions" hidden>
   <span id="web-alert-message" role="status"></span>
   <button type="button" class="button secondary" id="web-alert-dismiss">Cerrar aviso</button>
@@ -64,6 +73,7 @@
     <div id="modbus-help" hidden>
       <p id="modbus-detail"></p>
       <p id="modbus-causes"></p>
+      <p class="connection-last-reading" id="modbus-last-reading" hidden></p>
       <p>El panel seguirá intentando conectar. Hasta recibir una lectura válida, los mandos permanecerán bloqueados.</p>
     </div>
   </div>
@@ -387,8 +397,12 @@
       <div id="oven-settings-fields">
         <form id="oven-add-form">
           <label>Nombre del horno<input id="oven-add-name" maxlength="48" autocomplete="off" required></label>
-          <label>IP o URL del panel<input id="oven-add-address" maxlength="512" placeholder="192.168.1.50" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="oven-address-help" required></label>
-          <p id="oven-address-help">Con solo la IP se usa el puerto 8080. Para el simulador indica el puerto 8090, por ejemplo 192.168.1.50:8090.</p>
+          <div class="curve-help-heading">
+            <label for="oven-add-address">IP o URL del panel</label>
+            <button type="button" class="button secondary curve-help-button" id="oven-address-info" aria-label="Ejemplos de direcciones y puertos" aria-controls="oven-address-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
+          </div>
+          <input id="oven-add-address" maxlength="512" placeholder="192.168.1.50" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="oven-address-help" required>
+          <div id="oven-address-help" class="curve-help-content" hidden><p>Con solo la IP se usa el puerto 8080. Para el simulador indica el puerto 8090, por ejemplo 192.168.1.50:8090.</p></div>
           <p id="oven-add-error" class="inline-error" role="alert" hidden></p>
           <div class="dialog-actions">
             <button id="oven-add-cancel" class="button secondary" type="button">Cancelar</button>
@@ -675,5 +689,24 @@
   </div>
 </dialog>
 <dialog id="load-dialog" aria-labelledby="load-title" aria-describedby="load-warning"><form id="load-form"><div class="eyebrow">CARGAR CURVA</div><h2 id="load-title">Memoria de destino</h2><p id="load-warning" class="warning-box">Esta operación sustituye el contenido de la memoria que elijas.</p><div id="load-choices" class="memory-grid"></div><div id="load-summary" class="summary-strip"></div><div class="dialog-actions"><button id="cancel-load" type="button" class="button secondary">Cancelar</button><button id="confirm-load" type="submit" class="button accent">↑ Cargar curva</button></div></form></dialog>
-<dialog id="mqtt-dialog"><form method="dialog"><h2>Conexión MQTT con Home Assistant</h2><p id="mqtt-detail-status"></p><dl class="connection-details"><dt>Broker</dt><dd id="mqtt-detail-broker"></dd><dt>Temas MQTT</dt><dd id="mqtt-detail-prefix"></dd><dt>Historial pendiente de entrega</dt><dd id="mqtt-detail-pending"></dd></dl><div class="dialog-actions"><button class="button secondary" value="close">Cerrar</button></div></form></dialog><dialog id="auth-dialog"><form id="auth-form"><h2>Acceso al panel</h2><p>Introduce la clave configurada en el servicio.</p><label for="access-token">Clave de acceso</label><input id="access-token" type="password" required autocomplete="current-password"><button class="button accent full">Entrar</button></form></dialog><input type="file" id="csv-file" accept=".csv,text/csv" hidden>
+<dialog id="transport-dialog" aria-labelledby="transport-title">
+  <form method="dialog">
+    <h2 id="transport-title">Comunicación con el programador</h2>
+    <p id="transport-status"></p>
+    <p id="transport-detail"></p>
+    <p id="transport-causes"></p>
+    <p class="connection-last-reading" id="transport-last-reading"></p>
+    <p id="transport-retry" hidden>El panel seguirá intentando conectar. Hasta recibir una lectura válida, los mandos permanecerán bloqueados.</p>
+    <div class="dialog-actions"><button class="button secondary" value="close">Cerrar</button></div>
+  </form>
+</dialog>
+<dialog id="panel-connection-dialog" aria-labelledby="panel-connection-title">
+  <form method="dialog">
+    <h2 id="panel-connection-title">Comunicación con el panel</h2>
+    <p id="panel-connection-status"></p>
+    <p id="panel-last-contact"></p>
+    <div class="dialog-actions"><button class="button secondary" value="close">Cerrar</button></div>
+  </form>
+</dialog>
+<dialog id="mqtt-dialog" aria-labelledby="mqtt-connection-title"><form method="dialog"><h2 id="mqtt-connection-title">Conexión MQTT con Home Assistant</h2><p id="mqtt-detail-status"></p><dl class="connection-details"><dt>Broker</dt><dd id="mqtt-detail-broker"></dd><dt>Temas MQTT</dt><dd id="mqtt-detail-prefix"></dd><dt>Historial pendiente de entrega</dt><dd id="mqtt-detail-pending"></dd></dl><div class="dialog-actions"><button class="button secondary" value="close">Cerrar</button></div></form></dialog><dialog id="auth-dialog"><form id="auth-form"><h2>Acceso al panel</h2><p>Introduce la clave configurada en el servicio.</p><label for="access-token">Clave de acceso</label><input id="access-token" type="password" required autocomplete="current-password"><button class="button accent full">Entrar</button></form></dialog><input type="file" id="csv-file" accept=".csv,text/csv" hidden>
 </body></html>

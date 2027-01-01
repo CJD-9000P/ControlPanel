@@ -105,7 +105,7 @@ MQTT es opcional. El servidor guarda el historial de cocciones en SQLite. Si hab
 
 Si cambias de horno con una curva, observaciones o parámetros del CJD sin guardar, elige **Cancelar** para seguir editando o **Descartar y cambiar** para salir. Guarda primero los cambios si quieres actualizar el panel o importar una copia de seguridad.
 
-**Mis hornos** consulta los paneles mientras está abierto. Cada tarjeta muestra el estado, PV, SV y los iconos de red y Modbus o simulador. Si MQTT está habilitado, muestra también su estado. Las temperaturas se muestran cuando hay una lectura confirmada.
+**Mis hornos** consulta los paneles mientras está abierto. Cada tarjeta muestra el estado, PV, SV y los iconos de red y Modbus o simulador. Si MQTT está habilitado, muestra también su estado. Con Modbus sin lectura se muestran la última PV y SV conocidas junto a la fecha y hora de **Última lectura**. El navegador conserva esos datos para esa conexión. Si todavía no hay una lectura confirmada disponible, la tarjeta indica **Sin lecturas previas**.
 
 En **Ajustes → Actualizaciones**, cada panel enlazado tiene su propia tarjeta. Pulsa **Actualizar** en una tarjeta o **Actualizar paneles disponibles** para aprobar una tanda. La tanda revisa cada panel otra vez antes de instalar. Si la página se cierra, los turnos pendientes se interrumpen. Cuando participa el panel abierto, se actualiza al final. Las actualizaciones sin Modbus se confirman individualmente.
 
@@ -113,13 +113,13 @@ Para consultar un panel enlazado desde este menú, ambos necesitan una versión 
 
 Cada horno tiene su propia instalación, base SQLite y URL. En ubicaciones distintas, configura una instalación en cada equipo y usa desde Android una URL que sea accesible en cada red.
 
-Pulsa **☰** para abrir **Mis hornos**. La marca verde indica el horno actual. Al elegir otro se conserva la pestaña abierta. Pulsa **Añadir horno** al pie del menú y escribe el nombre y la IP o URL de su panel. Si todavía no has dado nombre al horno actual, aparecerá como **Este horno** y podrás renombrarlo en Ajustes. Al guardar, el menú vuelve a abrirse para que elijas cuándo cambiar de horno.
+Pulsa **☰** para abrir **Mis hornos**. La marca verde indica el horno actual. Al elegir otro se conserva la pestaña abierta. Para añadir un horno, abre el engranaje y entra en **Gestión de hornos**. Si todavía no has dado nombre al horno actual, aparecerá como **Este horno** y podrás renombrarlo desde su ficha.
 
 Con una IP como `192.168.1.50` se usa el puerto 8080. Para el simulador indica `192.168.1.50:8090`. También se admiten direcciones completas como `https://horno.example`. Para ver la lista con los nombres y direcciones, pulsa el engranaje y abre **Gestión de hornos**.
 
-Cada horno tiene su propia ficha. Despliega **Añadir horno** para incorporar otro o pulsa **Editar** para abrir el formulario de la ficha elegida dentro de Gestión de hornos. El horno físico y el simulador se gestionan por separado aunque usen la misma IP. En un panel independiente, la dirección del horno actual corresponde a la del navegador y solo puedes cambiar su nombre.
+Cada horno tiene su propia ficha. Pulsa su nombre para abrir el formulario dentro de la misma ficha o despliega **Añadir horno** para incorporar otro. La **i** junto a **IP o URL del panel** explica cómo indicar el puerto. El horno físico y el simulador se gestionan por separado aunque usen la misma IP. En un panel independiente, la dirección del horno actual corresponde a la del navegador y solo puedes cambiar su nombre.
 
-Para quitar un horno, pulsa **Eliminar** y confirma su nombre. Si es el que aparece marcado como **Actual**, cambia primero a otro horno. Se conservan las curvas, las cocciones y los ajustes del equipo. Los paneles que comparten la lista reciben el cambio automáticamente. Las listas independientes solo cambian en el panel donde haces la operación.
+Para quitar un horno, abre su ficha, pulsa **Eliminar horno** y confirma su nombre. Si es el que aparece marcado como **Actual**, cambia primero a otro horno. Se conservan las curvas, las cocciones y los ajustes del equipo. Los paneles que comparten la lista reciben el cambio automáticamente. Las listas independientes solo cambian en el panel donde haces la operación.
 
 Si ambos paneles ya son accesibles desde el navegador del servidor en `localhost:8080` y `localhost:8090`, puedes habilitar el cambio local con la variable `CJD_LOCAL_OVEN_SWITCH=1` en los dos servicios. En el catálogo, sus dos direcciones deben tener el mismo nombre de servidor o IP y usar los puertos 8080 y 8090. Los enlaces a otros equipos y los accesos remotos mantienen las direcciones del catálogo.
 

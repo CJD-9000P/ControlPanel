@@ -88,7 +88,8 @@ async function runModeMemoryUITests(source) {
  check($('control-empty-library').hidden&&!$('run').disabled,'Un simulador dedicado permite iniciar al tener una curva');
  await receiveState({...awaitingUSB,dedicated_oven:true});
  check($('run').disabled,'Sin lectura física confirmada, Iniciar permanece bloqueado');
- await receiveState({...physical,dedicated_oven:true});
+ check($('modbus-last-reading').textContent==='Sin lecturas previas','El aviso distingue un horno que todavía no ha comunicado');
+ await receiveState({...physical,dedicated_oven:true,timestamp:'2027-01-01T10:00:00Z'});
  check(!$('run').disabled,'Iniciar se habilita cuando se recupera la lectura física');
  page='curves';
  profiles=[simProfile,physicalProfile];state=simulator;renderProfileList();renderCurveSelect();
@@ -197,6 +198,10 @@ async function runModeMemoryUITests(source) {
  check($('connection-message').textContent==='Sin comunicación con el programador'&&$('modbus-causes').textContent.includes('RS485'),
   'Si cambia la causa se actualiza solo el detalle');
  check($('pv').textContent==='—','La referencia no se muestra como lectura de PV');
+ await receiveState({...physical,online:false,timestamp:'2027-01-01T10:00:00Z'});
+ check($('modbus-last-reading').textContent.includes('PV 88 °C · SV 88 °C · Tramo 1')&&
+       $('modbus-last-reading').textContent===$('transport-last-reading').textContent,
+  'El icono y el aviso comparten la última lectura válida, separada de los datos en directo');
  await receiveState({...physical,pv:0,sv:0});
  check($('connection-error').hidden&&$('modbus-help').hidden,'La reconexión cierra el aviso y el detalle');
  check(startsAt('program-chart',0)&&startsAt('mini-sim',0),'Una lectura confirmada de 0 °C sustituye la referencia');
@@ -366,13 +371,15 @@ async function runModeMemoryUITests(source) {
  broken.reject(new TypeError('conexión interrumpida'));
  brokenRetry.reject(new TypeError('conexión interrumpida'));
  await brokenPoll;
- check($('connection').className==='connection unknown'&&$('mqtt-connection').className==='connection unknown'
-  &&$('run').disabled,'Un fallo HTTP deja ambos indicadores sin confirmar y bloquea los mandos');
+ check($('connection').className==='header-connection unknown'&&$('mqtt-connection').className==='header-connection unknown'
+  &&$('panel-connection').className==='header-connection offline'&&$('panel-last-contact').textContent.startsWith('Última comunicación:')
+  &&$('run').disabled,'Un fallo HTTP deja ambos transportes sin confirmar, señala la caída del panel y bloquea los mandos');
  await receiveState({...physical,online:false,communication_status:'offline',mqtt:{enabled:true,connected:true,subscribed:true}});
- check($('connection').className==='connection offline'&&$('mqtt-connection').className==='connection online',
+ check($('connection').className==='header-connection offline'&&$('mqtt-connection').className==='header-connection online'
+  &&$('panel-connection').className==='header-connection online',
   'Una pérdida Modbus confirmada se muestra independientemente de MQTT');
  await receiveState({...physical,mqtt:{enabled:true,connected:true,subscribed:true}});
- check($('connection').className==='connection online'&&$('mqtt-connection').className==='connection online',
+ check($('connection').className==='header-connection online'&&$('mqtt-connection').className==='header-connection online',
   'Los indicadores se recuperan con una lectura válida');
  check(!calls.some(path=>path.startsWith('/api/access/')),'Una conexión local del navegador no genera accesos');
  window.crypto={getRandomValues:bytes=>bytes.fill(10)};
@@ -390,6 +397,8 @@ async function runModeMemoryUITests(source) {
  await refresh({events:false});
  check(calls.filter(path=>path==='/api/access/browser').length===1&&accessBodies[1].session===window.cjdAndroidSession,
   'Android registra solo el acceso de la app');
+ check(['connection','mqtt-connection','panel-connection'].every(id=>$(id).hidden),
+  'El WebView conserva los indicadores de conexión nativos');
  const interrupted=request('/api/state?view=web'),retryFailed=request('/api/state?view=web');
  const lost=refresh({events:false});
  interrupted.reject(new TypeError('sin red'));
@@ -535,14 +544,14 @@ async function runModeMemoryUITests(source) {
  await $('oven-add-cancel').onclick();
  await $('settings-close').onclick();
  await receiveState({...awaitingUSB,dedicated_oven:true,communication_status:'offline'});
- check($('connection-mode-label').hidden&&$('connection').textContent==='MODBUS · Sin comunicación',
+ check($('connection-mode-label').hidden&&$('connection').title==='Modbus · Sin comunicación',
    'Un horno físico dedicado sin respuesta no permite cambiar a simulador');
  await receiveState({...simulator,dedicated_oven:true});
- check($('connection-mode-label').hidden&&$('connection').textContent==='SIMULADOR · Activo',
+ check($('connection-mode-label').hidden&&$('connection').title==='Simulador · Activo',
    'Un simulador dedicado responde sin mostrar conexión Modbus');
  check($('mqtt-connection').hidden&&$('mqtt-connection').textContent==='','MQTT desactivado no añade texto a la cabecera');
  await receiveState({...physical,mqtt:{enabled:true,connected:false,subscribed:false}});
- check(!$('mqtt-connection').hidden&&$('mqtt-connection').textContent.includes('Desconectado'),
+ check(!$('mqtt-connection').hidden&&$('mqtt-connection').title.includes('Desconectado'),
    'Si MQTT está habilitado, una desconexión sigue apareciendo');
  const sharedEntries=[
   {id:'a',name:'Horno casa',url:'http://192.168.1.50:8080/'},
@@ -570,6 +579,9 @@ async function runModeMemoryUITests(source) {
    &&$('oven-list').innerHTML.includes('Personalizado'),'El alta conserva la revisión y las identidades del catálogo');
  openOvenOption();
  check(($('oven-settings-list').innerHTML.match(/data-edit=/g)||[]).length===5,'Hay una ficha independiente por horno');
+ check($('oven-settings-list').innerHTML.includes('<article class="oven-item">')
+   &&$('oven-settings-list').innerHTML.includes('class="settings-entry oven-item-toggle"'),
+   'La cabecera de la propia ficha es el control para desplegarla');
  await ovenAction({edit:'1'});
  check($('oven-add-form').parentElement===$('oven-edit-1')&&!$('oven-settings-editor').open,
   'El formulario está justo debajo del horno seleccionado');
@@ -670,6 +682,9 @@ async function runModeMemoryUITests(source) {
    registers:{C2:2110,B7:4,AF:20,C3:712},presets:[],limits:{C2:['run',0,4212],B7:['AL4',0,9999],AF:['P',1,9999]},
    digits:{C2:[4,2,1,2]}};
   renderConfiguration(cachedSettings);
+  check($('configuration-values').innerHTML.includes('<details class="card" id="configuration-transfer"')
+    &&$('configuration-values').innerHTML.includes('<details class="card" id="configuration-profile-group"'),
+   'La transferencia y los perfiles se muestran en secciones desplegables independientes');
   check(!$('configuration-unconfirmed').hidden&&$('configuration-apply').hidden&&$('configuration-backup').disabled,
    'La copia sin lectura nunca se envía al CJD');
   $('setting-al4').value='8';

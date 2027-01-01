@@ -1,5 +1,11 @@
 # Cambios del producto
 
+## 0.7.144
+
+- La cabecera web integra los indicadores de conexión junto al nombre del horno y permite abrir su diagnóstico.
+- El menú de hornos muestra los colores de estado y conserva la última lectura disponible cuando falla Modbus.
+- Ajustes distingue los niveles de gestión de hornos, configuración del CJD y copias. Transferencia y perfiles tienen desplegables independientes.
+
 ## 0.7.143
 
 - **Ajustes** distingue los niveles de los desplegables y reduce la altura de sus controles. **Copias de seguridad** permite seleccionar todos los archivos y **Notificaciones** incluye los avisos de voz.

@@ -45,11 +45,21 @@
  function linkIcon(kind, label, available) {
   return `<span class="oven-link ${available == null ? 'unknown' : available ? 'online' : 'offline'}" role="img" aria-label="${escapeHTML(label)}" title="${escapeHTML(label)}"><svg aria-hidden="true" viewBox="0 0 24 24">${paths[kind]}</svg></span>`;
  }
- function ovenStatus(reading) {
-  if (reading.finish_pending) return 'Finalizado';
-  if (!reading.online) return 'Sin lectura Modbus';
-  if (reading.scheduled || reading.scheduled_start) return 'Inicio programado';
-  return ({0:'Parado',1:'Funcionando',2:'Pausado'})[reading.state] || 'Sin estado';
+ function ovenStatus(reading, error) {
+  if (error === 'auth') return ['Requiere contraseña',''];
+  if (error) return ['Panel sin confirmar',''];
+  if (!reading?.version) return ['Consultando…',''];
+  if (!reading.online) return ['Sin lectura Modbus','stopped'];
+  if (reading.finish_pending) return ['Finalizado','finished'];
+  if (reading.scheduled || reading.scheduled_start) return ['Cocción programada','scheduled'];
+  return ({0:['Parado','stopped'],1:['Funcionando','running'],2:['Pausado','paused']})[reading.state] || ['Sin estado',''];
+ }
+ function ovenReadingMarkup(current, saved) {
+  const data = current || saved;
+  if (!data) return '<span class="oven-drawer-last-reading">Sin lecturas previas</span>';
+  const values = `<span class="oven-drawer-values">PV ${fmt(data.pv)} °C · SV ${fmt(data.sv)} °C</span>`;
+  if (current) return values;
+  return `<span class="oven-drawer-last-reading">Última lectura: <time datetime="${escapeHTML(saved.timestamp)}">${escapeHTML(date(saved.timestamp))}</time></span>${values}`;
  }
  function renderDrawer() {
   if (!drawer.open) return;
@@ -59,20 +69,24 @@
    const reading = item?.data, error = item?.error;
    const details = card.querySelector('.oven-drawer-summary'), links = card.querySelector('.oven-drawer-links');
    if (!details || !links) continue;
+   const connected = !!reading?.version && !error;
    const network = linkIcon('network', error === 'auth' ? 'Red disponible · requiere contraseña' :
-    reading && !error ? 'Panel accesible' : error ? 'Panel sin confirmar' : 'Consultando el panel',
-    error === 'auth' || (reading && !error) ? true : error ? false : null);
-   const transport = reading && !error && (reading.mode === 'simulator'
+    connected ? 'Panel accesible' : error ? 'Panel sin confirmar' : 'Consultando el panel',
+    error === 'auth' || connected ? true : error ? false : null);
+   const transport = connected && (reading.mode === 'simulator'
     ? linkIcon('simulator', 'Simulador', reading.online)
-    : linkIcon('modbus', reading.online ? 'Modbus conectado' : 'Sin lectura Modbus', reading.online));
-   const mqtt = reading && !error && reading.mqtt?.enabled && linkIcon('mqtt',
+    : reading.mode === 'physical' && linkIcon('modbus', reading.online ? 'Modbus conectado' : 'Sin lectura Modbus', reading.online));
+   const mqtt = connected && reading.mqtt?.enabled && linkIcon('mqtt',
     reading.mqtt.connected && reading.mqtt.subscribed ? 'MQTT conectado' : 'MQTT sin conexión',
     reading.mqtt.connected && reading.mqtt.subscribed);
-   const value = n => !error && reading?.online && Number.isFinite(n) ? fmt(n) + ' °C' : '—';
-   const label = error === 'auth' ? 'Requiere contraseña' : error ? 'Panel sin confirmar' :
-    reading ? ovenStatus(reading) : 'Consultando…';
+   const [label, status] = ovenStatus(reading, error);
+   const current = connected && reading.online && Number.isFinite(reading.pv) && Number.isFinite(reading.sv) ? reading : null;
+   const dataMarkup = error === 'auth' || (!error && !connected) ? '' :
+    ovenReadingMarkup(current, lastConfirmedOvenReading(origin || location.origin, reading));
+   const scheduled = connected && !reading.online && (reading.scheduled || reading.scheduled_start)
+    ? '<span class="oven-drawer-state scheduled">Cocción programada</span>' : '';
    const icons = network+(transport||'')+(mqtt||'');
-   const markup = `<span>${label}</span><span class="oven-drawer-values">PV ${value(reading?.pv)} · SV ${value(reading?.sv)}</span>`;
+   const markup = `<span class="oven-drawer-state ${status}">${label}</span>${scheduled}${dataMarkup}`;
    for (const [container, content] of [[links,icons],[details,markup]]) {
     if (container.dataset.markup === content) continue;
     container.dataset.markup = content;
@@ -288,6 +302,7 @@
  setInterval(() => { if (drawer.open) void refreshDrawer(); },10000);
 
  window.cjdOvenToolsState = () => {
+  if (!window.cjdAndroidSession && state.version) lastConfirmedOvenReading(location.origin,state);
   renderDrawer();
   if (updates.open && settings.open) controls();
   alertObservation(state);

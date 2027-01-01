@@ -157,7 +157,7 @@ async function runHistoryUITests(source) {
  check(!$('activity-content').hidden&&$('toggle-activity')['aria-expanded']==='true','Vuelve a mostrar los eventos');
  check(countActivityRequests()===1,'Consulta los eventos en cuanto se abre la actividad');
  check(state.online,'fallo de eventos no falsea conexión RTU');
- check($('connection').textContent.includes('SIMULADOR'),'modo simulado explícito');
+ check($('connection').title.includes('Simulador'),'modo simulado explícito');
  $('toggle-activity').onclick();
  check($('activity-content').hidden&&$('toggle-activity')['aria-expanded']==='false','Oculta el contenido y deja el botón disponible');
  await refresh();
@@ -205,6 +205,7 @@ async function runHistoryUITests(source) {
  check(!$('deviation-section').open,'Una nueva comparación restablece los desplegables');
  return 'Comprobaciones del historial, escala registrada y ancho adaptable superadas';`;
  const stubs={document,window,sessionStorage,AbortController,fetch,delayHistoryResponse,
+  location:{origin:'http://127.0.0.1:8080'},
   ResizeObserver:class{constructor(callback){this.callback=callback;}observe(el){resizes.set(el.id,this.callback);}},
   Option:class{constructor(text,value){this.text=text;this.value=value;}},
   getComputedStyle:()=>({paddingLeft:'12px',paddingRight:'12px'}),

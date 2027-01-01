@@ -494,6 +494,7 @@ class Application:
         if path == "/api/oven-summary" and method == "GET":
             state = self.worker.snapshot(compact=True)
             summary = {key: state.get(key) for key in ("mode", "online", "pv", "sv", "state",
+                       "timestamp", "step", "memory", "minutes", "port",
                        "finish_pending", "communication_status", "update_idle")}
             summary["scheduled"] = bool(state.get("scheduled_start"))
             summary["version"] = __version__
