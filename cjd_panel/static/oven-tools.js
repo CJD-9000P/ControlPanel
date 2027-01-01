@@ -39,11 +39,12 @@
  const paths = {
   network: '<path d="M3 9a14 14 0 0 1 18 0 M6 13a9 9 0 0 1 12 0 M9 17a4 4 0 0 1 6 0 M12 21h.01"/>',
   modbus: '<path d="M2 12h5m10 0h5M7 8h10v8H7z M10 8v8"/>',
-  simulator: '<path d="M3 4h18v16H3z M5 15h4l3-6h7"/>',
-  mqtt: '<path d="M4 20a16 16 0 0 0 16-16 M4 14a10 10 0 0 0 10-10 M4 8a4 4 0 0 0 4-4 M4 4h.01"/>'
+  simulator: '<path d="M6 2.5H18Q21.5 2.5 21.5 6V18Q21.5 21.5 18 21.5H6Q2.5 21.5 2.5 18V6Q2.5 2.5 6 2.5ZM3 16H7l4-5h3l3-3h4"/>',
+  mqtt: '<path d="M4 20a16 16 0 0 0 16-16 M4 14a10 10 0 0 0 10-10 M4 8a4 4 0 0 0 4-4 M4 4h.01"/>',
+  update: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>'
  };
  function linkIcon(kind, label, available) {
-  return `<span class="oven-link ${available == null ? 'unknown' : available ? 'online' : 'offline'}" role="img" aria-label="${escapeHTML(label)}" title="${escapeHTML(label)}"><svg aria-hidden="true" viewBox="0 0 24 24">${paths[kind]}</svg></span>`;
+  return `<span class="oven-link oven-link-${kind} ${available == null ? 'unknown' : available ? 'online' : 'offline'}" role="img" aria-label="${escapeHTML(label)}" title="${escapeHTML(label)}"><svg aria-hidden="true" viewBox="0 0 24 24">${paths[kind]}</svg></span>`;
  }
  function ovenStatus(reading, error) {
   if (error === 'auth') return ['Requiere contraseña',''];
@@ -74,18 +75,22 @@
     connected ? 'Panel accesible' : error ? 'Panel sin confirmar' : 'Consultando el panel',
     error === 'auth' || connected ? true : error ? false : null);
    const transport = connected && (reading.mode === 'simulator'
-    ? linkIcon('simulator', 'Simulador', reading.online)
+    ? linkIcon('simulator', 'Simulador', reading.online || null)
     : reading.mode === 'physical' && linkIcon('modbus', reading.online ? 'Modbus conectado' : 'Sin lectura Modbus', reading.online));
    const mqtt = connected && reading.mqtt?.enabled && linkIcon('mqtt',
     reading.mqtt.connected && reading.mqtt.subscribed ? 'MQTT conectado' : 'MQTT sin conexión',
     reading.mqtt.connected && reading.mqtt.subscribed);
+   const update = reading?.update;
+   const version = update?.available_version || update?.version;
+   const release = connected && version && !update.running &&
+    linkIcon('update', `Actualización disponible · ${version}`, true);
    const [label, status] = ovenStatus(reading, error);
    const current = connected && reading.online && Number.isFinite(reading.pv) && Number.isFinite(reading.sv) ? reading : null;
    const dataMarkup = error === 'auth' || (!error && !connected) ? '' :
     ovenReadingMarkup(current, lastConfirmedOvenReading(origin || location.origin, reading));
    const scheduled = connected && !reading.online && (reading.scheduled || reading.scheduled_start)
     ? '<span class="oven-drawer-state scheduled">Cocción programada</span>' : '';
-   const icons = network+(transport||'')+(mqtt||'');
+   const icons = network+(transport||'')+(mqtt||'')+(release||'');
    const markup = `<span class="oven-drawer-state ${status}">${label}</span>${scheduled}${dataMarkup}`;
    for (const [container, content] of [[links,icons],[details,markup]]) {
     if (container.dataset.markup === content) continue;
@@ -223,7 +228,7 @@
  const checkLocal = $('settings-check').onclick;
  $('settings-check').onclick = safe(() => checkUpdates(true));
  updates.addEventListener('toggle', () => {
-  if (updates.open && settings.open) {
+  if (updates.open && $('settings-app-group').open && settings.open) {
    $('update-local-name').textContent = state.oven?.name || 'Este panel';
    void checkUpdates(true);
   }
@@ -304,7 +309,7 @@
  window.cjdOvenToolsState = () => {
   if (!window.cjdAndroidSession && state.version) lastConfirmedOvenReading(location.origin,state);
   renderDrawer();
-  if (updates.open && settings.open) controls();
+  if (updates.open && $('settings-app-group').open && settings.open) controls();
   alertObservation(state);
  };
 
@@ -422,7 +427,9 @@
 
  function audioStatus(message) {
   $('alert-audio-status').textContent = message;
-  $('alert-audio').textContent = audioEnabled ? 'Silenciar sonido' : 'Activar sonido';
+  const toggle = $('alert-audio');
+  toggle.setAttribute('aria-pressed',String(audioEnabled));
+  toggle.title = audioEnabled ? 'Silenciar sonido' : 'Activar sonido';
  }
  function stopSound() {
   pendingSounds.length = 0;
@@ -458,7 +465,7 @@
    }
    stopSound();
    audioEnabled = false;
-   audioStatus('No se pudo reproducir el sonido. Pulsa Probar aviso y revisa el audio del navegador.');
+   audioStatus('No se pudo reproducir el sonido. Pulsa el altavoz de la cabecera y revisa el audio del navegador.');
   };
   audio.onended = () => {
    if (request !== playback) return;
@@ -477,12 +484,17 @@
    }
   } catch (error) { failed(error); }
  }
- function testSound(kind) {
+ function toggleNotificationSound() {
+  if (!audioEnabled) {
+   stopSound();
+   return sound('notice');
+  }
+  audioEnabled = false;
   stopSound();
-  return sound(kind);
+  audioStatus('Sonido desactivado en esta pestaña.');
  }
  alertForm.addEventListener('toggle', () => {
-  if (!settings.open || !alertForm.open) return;
+  if (!settings.open || !$('settings-oven-group').open || !alertForm.open) return;
   if (!alertDraftReady) {
    for (const key of switches) $('alert-'+key).checked = preferences[key] === true;
    $('alert-limit').value = preferences.limit;
@@ -492,14 +504,8 @@
   }
  });
  settings.addEventListener('close', () => { alertDraftReady = false; });
- $('alert-audio').onclick = () => {
-  if (!audioEnabled) { void testSound('notice'); return; }
-  audioEnabled = false;
-  stopSound();
-  audioStatus('Sonido desactivado en esta pestaña.');
- };
- $('alert-test-high').onclick = () => testSound('high');
- $('alert-test-notice').onclick = () => testSound('power');
+ $('alert-audio').hidden = !!window.cjdAndroidSession;
+ $('alert-audio').onclick = toggleNotificationSound;
  $('alert-save').onclick = safe(() => {
   const values = {};
   for (const key of switches) values[key] = $('alert-'+key).checked;
@@ -511,7 +517,7 @@
   }
   localStorage.setItem(alertKey,JSON.stringify(values));
   preferences = values;
-  audioStatus('Preferencias guardadas.' + (audioEnabled ? '' : ' Pulsa Activar sonido si quieres oír las notificaciones.'));
+  audioStatus('Preferencias guardadas.' + (audioEnabled ? '' : ' Usa el altavoz de la cabecera para activar el sonido.'));
   alertObservation(state);
  });
  $('web-alert-dismiss').onclick = () => {

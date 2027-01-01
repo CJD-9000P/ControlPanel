@@ -54,15 +54,16 @@ async function runNotificationSoundTests(source, check) {
   return {ok:true,headers:{get:()=> 'audio/mpeg'},blob:async()=>path};
  };
  const URL = {createObjectURL:path=>'blob:'+path};
- const $ = id => controls[id] ||= {};
+ const $ = id => controls[id] ||= {setAttribute(name,value) { this[name]=value; }};
  const player = new Function('$','audio','fetch','URL',`
   let audioEnabled = false, playing = null, playback = 0;
   ${code}
-  return {testSound,enqueueSounds,stopSound,clips:clipURLs};
+  return {toggleNotificationSound,enqueueSounds,stopSound,clips:clipURLs};
  `)($,audio,fetch,URL);
  player.enqueueSounds(['server']);
  check(played.length===0,'Requiere activar el sonido');
- await player.testSound('notice');
+ await player.toggleNotificationSound();
+ check(controls['alert-audio']['aria-pressed']==='true','El altavoz de la cabecera refleja el sonido activo');
  await Promise.resolve();
  await Promise.resolve();
  check(reads.includes('/cjd-voice-panel.mp3')&&player.clips.has('server'),

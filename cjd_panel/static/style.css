@@ -213,22 +213,23 @@ main {padding-top:10px}
 .oven-identity {display:flex;align-items:center;min-width:0}
 .oven-identity:not(:has(> :not([hidden]))) {display:none}
 .oven-identity:has(:is(#current-oven-name,.header-connection):not([hidden])) {
-  height:40px;max-width:min(100%,340px);color:#b9e8ca;background:#1a2c23;
-  border:1px solid #41604d;border-radius:9px;
+  height:40px;max-width:min(100%,340px);color:#b9e8ca;background:var(--bg);
+  border:1px solid var(--line);border-radius:9px;
 }
 .oven-identity:has(:is(#current-oven-name,.header-connection):not([hidden])) #configuration-link,
 .oven-identity .header-connection {
-  align-self:stretch;border:0;border-inline-start:1px solid #41604d;background:transparent;
+  align-self:stretch;border:0;border-inline-start:1px solid var(--line);background:transparent;
 }
 .oven-identity:has(:is(#current-oven-name,.header-connection):not([hidden])) #configuration-link {border-radius:0 8px 8px 0;color:inherit}
-.oven-identity :is(.header-connection,#configuration-link):hover {background:#294637}
+.oven-identity :is(.header-connection,#configuration-link):hover {background:var(--raised)}
 .oven-identity .header-connection {display:grid;place-items:center;flex:0 0 38px;min-width:0;min-height:0;padding:0;border-radius:0;color:var(--muted)}
-.oven-identity .header-connection.online {color:#8ee0a9}
+.oven-identity .header-connection.online,.oven-identity #alert-audio[aria-pressed="true"] {color:#8ee0a9}
 .oven-identity .header-connection.offline {color:#ffaaa2}
 .oven-identity .header-connection.pending {color:var(--orange)}
 .oven-identity .header-connection.simulated {color:#81b5ff}
 .header-connection svg {width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.header-connection:not(.offline) svg .disconnected,.header-connection.offline svg .connected {display:none}
+.header-connection:not(.offline,[aria-pressed="false"]) svg .disconnected,
+.header-connection:is(.offline,[aria-pressed="false"]) svg .connected {display:none}
 #connection[data-mode="simulator"] .transport-physical,#connection:not([data-mode="simulator"]) .transport-simulator {display:none}
 .connection-last-reading {white-space:normal;overflow-wrap:anywhere}
 .topbar .connection-statuses {
@@ -654,7 +655,7 @@ footer > a {
 .oven-item-info span {display:inline-block;font-size:11px;font-weight:650;color:var(--green);background:var(--green-dark);border-radius:12px;margin-left:6px;padding:1px 8px;vertical-align:1px}
 .oven-edit-fields:not([hidden]) {display:flex;flex-direction:column;padding:0 8px 8px}
 .oven-edit-fields > form {order:-1}
-.oven-item-remove {align-self:flex-start;color:#ff9992;margin-top:3px}
+.oven-item-remove {margin-inline-end:auto}
 #oven-settings-add {color:var(--green)}
 #oven-add-form .curve-help-heading {gap:5px}
 #oven-add-form .curve-help-heading > label {margin:0}
@@ -769,8 +770,9 @@ footer > a {
 #backup-management .tool-buttons {gap:6px}
 #backup-files-status:empty {display:none}
 #backup-files {display:grid;gap:3px;max-height:15rem;overflow:auto;margin:5px 0}
-.backup-file-row {display:flex;align-items:center;gap:7px;padding:4px 7px;background:var(--surface);border:1px solid var(--line);border-radius:6px;font-size:12px;line-height:1.25}
+.backup-file-row {display:flex;align-items:center;gap:7px;margin:0;padding:2px 6px;background:var(--surface);border:1px solid var(--line);border-radius:6px;font-size:12px;line-height:1.15}
 .backup-file-row input,.alert-settings input[type=checkbox] {width:18px;height:18px;min-height:0;flex:none;accent-color:var(--green)}
+.backup-file-row input {margin:0;padding:0}
 .backup-file-row small {display:block;color:var(--muted);overflow-wrap:anywhere}
 .oven-drawer-card>span {min-width:0;flex:1}
 .oven-drawer-card::after {display:none}
@@ -787,6 +789,7 @@ footer > a {
 .oven-drawer-links svg {width:16px;height:16px;stroke:currentColor}
 .oven-link.online {color:var(--green)}
 .oven-link.offline {color:var(--red)}
+.oven-link-simulator.online {color:#81b5ff}
 .update-card {margin:5px 0;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .update-card p {margin:2px 0;font-size:13px}
 .update-card button {margin-top:4px}
@@ -903,3 +906,7 @@ footer > a {
 #photo-viewport {flex:1;min-height:0;overflow:hidden;touch-action:none;user-select:none;cursor:grab}
 #photo-viewport:active {cursor:grabbing}
 #photo-image {display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
+
+.history-compare-icon {display:grid;place-items:center;min-width:40px;padding-inline:8px}
+.history-compare-icon svg {width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#oven-add-form .dialog-actions {flex-wrap:wrap}

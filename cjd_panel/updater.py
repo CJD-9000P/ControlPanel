@@ -195,7 +195,8 @@ class ProgramUpdater:
             except (OSError, ValueError):
                 error = self.error
             initial = offline if offline and offline.get('kind') == 'unconnected' else None
-            result = {'version': available, 'running': self.running or state['update_pending'], 'error': error,
+            result = {'version': available, 'available_version': self.version,
+                      'running': self.running or state['update_pending'], 'error': error,
                       'offline_update': None if initial else offline}
             if initial:
                 result['unconnected_update'] = initial

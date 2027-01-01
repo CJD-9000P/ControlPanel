@@ -21,6 +21,9 @@
   <button type="button" class="header-connection unknown" id="panel-connection" aria-label="Comunicación con el panel sin confirmar" aria-haspopup="dialog" aria-controls="panel-connection-dialog" hidden>
     <svg aria-hidden="true" viewBox="0 0 24 24"><path class="connected" d="M2.5 8.5a15 15 0 0 1 19 0M6 12a9.5 9.5 0 0 1 12 0m-9 3.3a4.8 4.8 0 0 1 6 0M12 19h.01"/><path class="disconnected" d="M2.5 8.5a15 15 0 0 1 2.4-1.6m4.2-1.35a15 15 0 0 1 12.4 2.95M6 12a9.5 9.5 0 0 1 2.15-1.25m4.7-.78A9.5 9.5 0 0 1 18 12m-9 3.3a4.8 4.8 0 0 1 3.7-1.05M12 19h.01M3 3l18 18"/></svg>
   </button>
+  <button type="button" class="header-connection" id="alert-audio" aria-label="Sonido de notificaciones" aria-pressed="false" title="Activar sonido" hidden>
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path class="connected" d="M3 9h4l5-4v14l-5-4H3z M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="disconnected" d="M3 9h4l1-1m2-2 2-1v6m0 5v3l-5-4H3z M3 3l18 18"/></svg>
+  </button>
   <button class="nav" id="configuration-link" aria-label="Ajustes" title="Ajustes" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2.2 1.3 2.5-.8 2 3.5-2 1.8v3.2l2 1.8-2 3.5-2.5-.8-2.2 1.3L14 22h-4l-.5-2.6-2.2-1.3-2.5.8-2-3.5 2-1.8v-3.2l-2-1.8 2-3.5 2.5.8 2.2-1.3Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
 </div>
 <div class="connection-statuses" role="group" aria-label="Conexión y actualizaciones"><label class="connection-selector" id="connection-mode-label" for="connection-mode"><span>Conexión</span><select id="connection-mode" disabled><option value="simulator">Simulador</option></select></label><button id="update-program" type="button" class="button secondary" hidden>Actualizar programa</button></div></header>
@@ -222,7 +225,7 @@
  <option value="name-asc">Nombre · A–Z</option><option value="name-desc">Nombre · Z–A</option>
  <option value="temperature-desc">Temperatura máxima · de mayor a menor</option><option value="temperature-asc">Temperatura máxima · de menor a mayor</option>
 </select></label>
-<div class="section-actions"><div class="curve-help-heading"><strong id="history-count"></strong><button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre las cocciones" aria-controls="history-list-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button></div><div class="tool-buttons"><button id="refresh-history" class="button secondary">↻ Actualizar</button><button id="import-firing" class="button accent" title="Importa un CSV del panel o del comunicador CJD">↑ Importar cocción</button></div></div>
+<div class="section-actions"><div class="curve-help-heading"><strong id="history-count"></strong><button type="button" class="button secondary curve-help-button" aria-label="Ayuda sobre las cocciones" aria-controls="history-list-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button></div><div class="tool-buttons"><button id="refresh-history" class="button secondary">↻ Actualizar</button><button id="import-firing" class="button accent" title="Importa un CSV del panel o del comunicador CJD">↑ Importar cocción</button><button type="button" class="button secondary history-compare-icon" id="compare-top" aria-label="Ver gráfica" title="Ver gráfica" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v16h16M7 15l4-5 3 2 5-6"/></svg></button></div></div>
 <div id="history-list-help" class="curve-help-content" hidden><p>Usa los filtros para localizar una cocción. Pulsa Ver detalle para examinarla o selecciona varias y pulsa Comparar gráficas. Pulsa cada cabecera para abrirla y vuelve con «Mis cocciones» para conservar los filtros y la selección. Importar cocción añade un CSV compatible al historial.</p></div><div id="history-loading" class="history-loading" role="status" hidden>
   <progress aria-label="Cargando cocciones"></progress><span>Cargando cocciones…</span>
 </div>
@@ -384,136 +387,148 @@
     <h2 id="panel-settings-title">Ajustes</h2>
     <button class="text-button" type="button" id="settings-close">Cerrar</button>
   </div>
-  <p id="settings-oven-name"></p>
-  <details id="oven-settings-dialog">
-    <summary class="settings-entry" id="settings-ovens">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 9h18 M7 6.5h1 M11 6.5h1 M7 13h10v4H7z"/></svg>
-      Gestión de hornos
-    </summary>
-    <div id="oven-settings-list"></div>
-    <p id="oven-settings-error" class="inline-error" role="alert" hidden></p>
-    <details id="oven-settings-editor">
-      <summary class="settings-entry" id="oven-settings-add">Añadir horno</summary>
-      <div id="oven-settings-fields">
-        <form id="oven-add-form">
-          <label>Nombre del horno<input id="oven-add-name" maxlength="48" autocomplete="off" required></label>
-          <div class="curve-help-heading">
-            <label for="oven-add-address">IP o URL del panel</label>
-            <button type="button" class="button secondary curve-help-button" id="oven-address-info" aria-label="Ejemplos de direcciones y puertos" aria-controls="oven-address-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
-          </div>
-          <input id="oven-add-address" maxlength="512" placeholder="192.168.1.50" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="oven-address-help" required>
-          <div id="oven-address-help" class="curve-help-content" hidden><p>Con solo la IP se usa el puerto 8080. Para el simulador indica el puerto 8090, por ejemplo 192.168.1.50:8090.</p></div>
-          <p id="oven-add-error" class="inline-error" role="alert" hidden></p>
-          <div class="dialog-actions">
-            <button id="oven-add-cancel" class="button secondary" type="button">Cancelar</button>
-            <button id="oven-add-save" class="button accent" type="submit">Añadir horno</button>
-          </div>
-        </form>
+  <details class="settings-group" id="settings-oven-group" name="settings-root">
+    <summary class="settings-entry" id="settings-oven-name">Este panel</summary>
+    <details id="settings-controller-group" name="settings-oven">
+      <summary class="settings-entry" id="settings-controller">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3z M7 12l3-4 3 2 4-4 M7 17h2 M15 17h2"/></svg>
+        Configuración del programador
+      </summary>
+      <div id="settings-controller-fields"></div>
+    </details>
+    <details id="settings-backups-group" name="settings-oven">
+     <summary class="settings-entry" id="settings-backups">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5 M4 12a8 3 0 0 0 16 0"/></svg>
+      Copias de seguridad
+     </summary>
+     <div id="backup-dialog" aria-labelledby="settings-backups">
+       <p id="backup-loading" role="status">Consultando espacio disponible…</p>
+       <section id="backup-storage" hidden>
+         <h3>Espacio en el servidor</h3>
+         <dl id="backup-sizes">
+           <dt>Disponible</dt><dd id="disk-free"></dd>
+           <dt>Base de datos</dt><dd id="database-size"></dd>
+           <dt id="photo-count">Fotos incluidas</dt><dd id="photos-size"></dd>
+           <dt>Copias periódicas</dt><dd id="periodic-size"></dd>
+           <dt>Antes de actualizar</dt><dd id="updates-size"></dd>
+           <dt>Copias de seguridad del panel</dt><dd id="other-size"></dd>
+         </dl>
+         <p id="backup-low-space" hidden>Queda poco espacio. Guarda una copia fuera de este equipo y revisa el almacenamiento del servidor.</p>
+         <button id="backup-latest" type="button" class="footer-link" hidden></button>
+         <details id="backup-options">
+           <summary class="settings-entry">Copias automáticas</summary>
+           <label>Frecuencia
+             <select id="backup-days">
+               <option value="0">Desactivadas</option>
+               <option value="1">Cada día</option>
+               <option value="7">Cada semana</option>
+             </select>
+           </label>
+           <label id="periodic-limit">Conservar periódicas<select id="backup-keep"></select></label>
+           <label>Conservar de actualización<select id="backup-updates"></select></label>
+           <p>Los límites se aplican por separado después de verificar una copia nueva del mismo tipo. Las copias se guardan en este servidor.</p>
+           <button id="backup-save" class="button accent" type="button">Guardar ajustes</button>
+           <p id="backup-result" role="status" hidden></p>
+         </details>
+         <details id="backup-management">
+           <summary class="settings-entry">Gestionar copias de seguridad</summary>
+           <p id="backup-files-status" role="status"></p>
+           <div id="backup-files"></div>
+           <div class="tool-buttons">
+             <button type="button" id="backup-select-all" class="button secondary" disabled>Seleccionar todas</button>
+             <button type="button" id="backup-delete" class="button danger" disabled>Eliminar</button>
+           </div>
+         </details>
+       </section>
+         <p id="backup-help">Exporta una copia SQLite para guardarla fuera del servidor.</p>
+         <p id="backup-unavailable" hidden>Para importar, el programador debe estar parado, comunicado y sin cocciones programadas.</p>
+         <div class="dialog-actions">
+           <button id="import-backup" type="button" class="button secondary">Importar copia</button>
+           <button id="export-backup" type="button" class="button accent">Exportar copia</button>
+         </div>
+     </div>
+    </details>
+    <details id="web-alerts" name="settings-oven">
+      <summary class="settings-entry" id="settings-alerts">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z M10 20h4"/></svg>
+        Notificaciones
+      </summary>
+      <div class="alert-settings">
+        <label><input id="alert-high" type="checkbox"> Temperatura elevada</label>
+        <label>Límite de PV · °C <input id="alert-limit" type="number" min="1" max="9999" step="1"></label>
+        <label><input id="alert-deviation" type="checkbox"> Desviación PV–SV en subida</label>
+        <label>Diferencia · °C <input id="alert-difference" type="number" min="1" max="9999" step="1"></label>
+        <label><input id="alert-server" type="checkbox"> Pérdida de acceso al panel</label>
+        <label><input id="alert-modbus" type="checkbox"> Pérdida de comunicación Modbus</label>
+        <label><input id="alert-mqtt" type="checkbox"> Pérdida de MQTT</label>
+        <label><input id="alert-scheduled" type="checkbox"> Inicio programado fallido</label>
+        <label><input id="alert-finished" type="checkbox"> Cocción finalizada</label>
+        <label><input id="alert-power" type="checkbox"> Pérdida de alimentación</label>
+        <label><input id="alert-incident" type="checkbox"> Interrupción o posible reinicio de la cocción</label>
       </div>
+      <p class="helper">Los ajustes se guardan en este navegador para este horno. El sonido requiere que el panel siga abierto.</p>
+      <div class="tool-buttons">
+        <button type="button" class="button accent" id="alert-save">Guardar</button>
+      </div>
+      <p id="alert-audio-status" class="helper" role="status"></p>
     </details>
   </details>
-  <details id="settings-controller-group">
-    <summary class="settings-entry" id="settings-controller">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3z M7 12l3-4 3 2 4-4 M7 17h2 M15 17h2"/></svg>
-      Programador CJD-9000P
-    </summary>
-    <div id="settings-controller-fields"></div>
-  </details>
-  <details id="settings-backups-group">
-   <summary class="settings-entry" id="settings-backups">
-    <svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5 M4 12a8 3 0 0 0 16 0"/></svg>
-    Copias de seguridad
-   </summary>
-   <div id="backup-dialog" aria-labelledby="settings-backups">
-     <p id="backup-loading" role="status">Consultando espacio disponible…</p>
-     <section id="backup-storage" hidden>
-       <h3>Espacio en el servidor</h3>
-       <dl id="backup-sizes">
-         <dt>Disponible</dt><dd id="disk-free"></dd>
-         <dt>Base de datos</dt><dd id="database-size"></dd>
-         <dt id="photo-count">Fotos incluidas</dt><dd id="photos-size"></dd>
-         <dt>Copias periódicas</dt><dd id="periodic-size"></dd>
-         <dt>Antes de actualizar</dt><dd id="updates-size"></dd>
-         <dt>Copias de seguridad del panel</dt><dd id="other-size"></dd>
-       </dl>
-       <p id="backup-low-space" hidden>Queda poco espacio. Guarda una copia fuera de este equipo y revisa el almacenamiento del servidor.</p>
-       <button id="backup-latest" type="button" class="footer-link" hidden></button>
-       <details id="backup-options">
-         <summary class="settings-entry">Copias automáticas</summary>
-         <label>Frecuencia
-           <select id="backup-days">
-             <option value="0">Desactivadas</option>
-             <option value="1">Cada día</option>
-             <option value="7">Cada semana</option>
-           </select>
-         </label>
-         <label id="periodic-limit">Conservar periódicas<select id="backup-keep"></select></label>
-         <label>Conservar de actualización<select id="backup-updates"></select></label>
-         <p>Los límites se aplican por separado después de verificar una copia nueva del mismo tipo. Las copias se guardan en este servidor.</p>
-         <button id="backup-save" class="button accent" type="button">Guardar ajustes</button>
-         <p id="backup-result" role="status" hidden></p>
-       </details>
-       <details id="backup-management">
-         <summary class="settings-entry">Gestionar copias de seguridad</summary>
-         <p id="backup-files-status" role="status"></p>
-         <div id="backup-files"></div>
-         <div class="tool-buttons">
-           <button type="button" id="backup-select-all" class="button secondary" disabled>Seleccionar todas</button>
-           <button type="button" id="backup-delete" class="button danger" disabled>Eliminar selección</button>
-         </div>
-       </details>
-     </section>
-       <p id="backup-help">Exporta una copia SQLite para guardarla fuera del servidor.</p>
-       <p id="backup-unavailable" hidden>Para importar, el programador debe estar parado, comunicado y sin cocciones programadas.</p>
-       <div class="dialog-actions">
-         <button id="import-backup" type="button" class="button secondary">Importar copia</button>
-         <button id="export-backup" type="button" class="button accent">Exportar copia</button>
-       </div>
-   </div>
-  </details>
-  <details id="web-alerts">
-    <summary class="settings-entry" id="settings-alerts">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z M10 20h4"/></svg>
-      Notificaciones
-    </summary>
-    <div class="alert-settings">
-      <label><input id="alert-high" type="checkbox"> Temperatura elevada</label>
-      <label>Límite de PV · °C <input id="alert-limit" type="number" min="1" max="9999" step="1"></label>
-      <label><input id="alert-deviation" type="checkbox"> Desviación PV–SV en subida</label>
-      <label>Diferencia · °C <input id="alert-difference" type="number" min="1" max="9999" step="1"></label>
-      <label><input id="alert-server" type="checkbox"> Pérdida de acceso al panel</label>
-      <label><input id="alert-modbus" type="checkbox"> Pérdida de comunicación Modbus</label>
-      <label><input id="alert-mqtt" type="checkbox"> Pérdida de MQTT</label>
-      <label><input id="alert-scheduled" type="checkbox"> Inicio programado fallido</label>
-      <label><input id="alert-finished" type="checkbox"> Cocción finalizada</label>
-      <label><input id="alert-power" type="checkbox"> Pérdida de alimentación</label>
-      <label><input id="alert-incident" type="checkbox"> Interrupción o posible reinicio de la cocción</label>
-    </div>
-    <p class="helper">Los ajustes se guardan en este navegador para este horno. El sonido requiere que el panel siga abierto.</p>
-    <div class="tool-buttons">
-      <button type="button" class="button secondary" id="alert-audio">Activar sonido</button>
-      <button type="button" class="button secondary" id="alert-test-high">Probar temperatura</button>
-      <button type="button" class="button secondary" id="alert-test-notice">Probar aviso</button>
-      <button type="button" class="button accent" id="alert-save">Guardar</button>
-    </div>
-    <p id="alert-audio-status" class="helper" role="status"></p>
-  </details>
-  <details id="settings-updates">
-    <summary class="settings-entry">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6 M4 19v-6h6 M20 11a8 8 0 0 0-15-3 M4 13a8 8 0 0 0 15 3"/></svg>
-      Actualizaciones
-    </summary>
-    <div class="tool-buttons">
-      <button id="settings-check" type="button" class="button secondary">Buscar actualizaciones</button>
-      <button id="update-batch" type="button" class="button release-action" hidden>Actualizar paneles disponibles</button>
-    </div>
-    <div class="update-card">
-      <strong id="update-local-name">Este panel</strong>
-      <p id="settings-version" class="helper"></p>
-      <p id="settings-update-result" class="helper" role="status"></p>
-      <button id="settings-install" type="button" class="button release-action" hidden>Actualizar</button>
-    </div>
-    <div id="update-peers"></div>
+  <details class="settings-group" id="settings-app-group" name="settings-root">
+    <summary class="settings-entry">Aplicación</summary>
+    <details id="oven-settings-dialog" name="settings-app">
+      <summary class="settings-entry" id="settings-ovens">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 9h18 M7 6.5h1 M11 6.5h1 M7 13h10v4H7z"/></svg>
+        Gestión de hornos
+      </summary>
+      <div id="oven-settings-list"></div>
+      <p id="oven-settings-error" class="inline-error" role="alert" hidden></p>
+      <details id="oven-settings-editor">
+        <summary class="settings-entry" id="oven-settings-add">Añadir horno</summary>
+        <div id="oven-settings-fields">
+          <form id="oven-add-form">
+            <label>Nombre del horno<input id="oven-add-name" maxlength="48" autocomplete="off" required></label>
+            <div class="curve-help-heading">
+              <label for="oven-add-address">IP o URL del panel</label>
+              <button type="button" class="button secondary curve-help-button" id="oven-address-info" aria-label="Ejemplos de direcciones y puertos" aria-controls="oven-address-help" aria-expanded="false" data-curve-help><span class="help-icon" aria-hidden="true"></span></button>
+            </div>
+            <input id="oven-add-address" maxlength="512" placeholder="192.168.1.50" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="oven-address-help" required>
+            <div id="oven-address-help" class="curve-help-content" hidden><p>Con solo la IP se usa el puerto 8080. Para el simulador indica el puerto 8090, por ejemplo 192.168.1.50:8090.</p></div>
+            <p id="oven-add-error" class="inline-error" role="alert" hidden></p>
+            <div class="dialog-actions">
+              <button id="oven-add-remove" class="button danger oven-item-remove" type="button" hidden>Eliminar horno</button>
+              <button id="oven-add-cancel" class="button secondary" type="button">Cancelar</button>
+              <button id="oven-add-save" class="button accent" type="submit">Añadir horno</button>
+            </div>
+          </form>
+        </div>
+      </details>
+    </details>
+    <details id="settings-updates" name="settings-app">
+      <summary class="settings-entry">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6 M4 19v-6h6 M20 11a8 8 0 0 0-15-3 M4 13a8 8 0 0 0 15 3"/></svg>
+        Actualizaciones
+      </summary>
+      <div class="tool-buttons">
+        <button id="settings-check" type="button" class="button secondary">Buscar actualizaciones</button>
+        <button id="update-batch" type="button" class="button release-action" hidden>Actualizar paneles disponibles</button>
+      </div>
+      <div class="update-card">
+        <strong id="update-local-name">Este panel</strong>
+        <p id="settings-version" class="helper"></p>
+        <p id="settings-update-result" class="helper" role="status"></p>
+        <button id="settings-install" type="button" class="button release-action" hidden>Actualizar</button>
+      </div>
+      <div id="update-peers"></div>
+    </details>
+    <details id="settings-help" name="settings-app">
+      <summary class="settings-entry">Ayuda</summary>
+      <p><a id="settings-help-link" href="#ayuda-control">Abrir la ayuda del panel</a></p>
+    </details>
+    <details id="settings-about" name="settings-app">
+      <summary class="settings-entry">Acerca de</summary>
+      <p>CJD Control Panel <span id="settings-about-version"></span></p>
+      <p><a href="https://github.com/CJD-9000P/ControlPanel" target="_blank" rel="noopener noreferrer">Proyecto en GitHub</a></p>
+    </details>
   </details>
 </dialog>
 <dialog id="peer-auth-dialog" aria-labelledby="peer-auth-title">

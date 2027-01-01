@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import sqlite3
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
@@ -64,6 +65,16 @@ class DownloadTests(unittest.TestCase):
 
 
 class UpdateWorkerTests(unittest.TestCase):
+    def test_snapshot_reports_available_version_during_firing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            updater = ProgramUpdater(None, Path(folder), 8080, SimpleNamespace())
+            updater.version = '1.0.0'
+            updater.next_check = time.monotonic() + 300
+            state = {'update_idle': False, 'update_pending': False, 'communication_status': 'online'}
+            snapshot = updater.snapshot(state)
+            self.assertEqual(snapshot['available_version'], '1.0.0')
+            self.assertIsNone(snapshot['version'])
+
     def test_explicit_check_refreshes_cached_version_and_respects_idle(self):
         idle = False
         worker = SimpleNamespace(snapshot=lambda **_: {'update_idle': idle}, store=Mock())

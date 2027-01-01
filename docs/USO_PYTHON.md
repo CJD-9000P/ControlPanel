@@ -4,7 +4,7 @@ Abre la dirección que indique el instalador. En el equipo Linux suele ser `http
 
 ## Ajustes del panel
 
-Pulsa el engranaje junto al nombre del horno. Comprueba el nombre del horno antes de entrar en **Gestión de hornos**, **Programador CJD-9000P**, **Copias de seguridad** o **Actualizaciones**. Para cambiar de horno o añadirlo, abre **☰ → Mis hornos** a la izquierda del logotipo. En la [aplicación Android](ANDROID.md#ajustes-del-horno-seleccionado) se accede desde **⋮ → Ajustes**.
+Pulsa el engranaje junto al nombre del horno. Los ajustes del horno seleccionado incluyen **Configuración del programador**, **Copias de seguridad** y **Notificaciones**. En **Aplicación** están **Gestión de hornos**, **Actualizaciones**, **Ayuda** y **Acerca de**. Usa **☰ → Mis hornos** para cambiar de horno y **Aplicación → Gestión de hornos** para añadirlo. En la [aplicación Android](ANDROID.md#ajustes-del-horno-seleccionado) se accede desde **⋮ → Ajustes**.
 
 ## Primer recorrido
 
@@ -90,9 +90,9 @@ En **Copia de seguridad** puedes consultar el espacio libre, ver cuánto ocupan 
 
 ## Alertas del navegador
 
-En **Ajustes → Notificaciones**, elige los avisos y los límites para este horno. Se guardan en el navegador. La temperatura elevada se comprueba con la PV confirmada, incluso tras parar el horno. La desviación se comprueba durante rampas de subida. Puedes activar también los avisos de comunicación, fallo de inicio programado, fin de cocción y pérdida de alimentación.
+En **Ajustes → nombre del horno → Notificaciones**, elige los avisos y los límites para este horno. Se guardan en el navegador. La temperatura elevada se comprueba con la PV confirmada, incluso tras parar el horno. La desviación se comprueba durante rampas de subida. Puedes activar también los avisos de comunicación, fallo de inicio programado, fin de cocción y pérdida de alimentación.
 
-Pulsa **Activar sonido** o usa uno de los botones de prueba para habilitar el audio de la pestaña. **Probar aviso** reproduce la locución de pérdida de alimentación. Hay locuciones para los fallos de comunicación, el inicio programado fallido, la finalización, la pérdida de alimentación y la interrupción. Los demás avisos usan el sonido general. La temperatura elevada tiene un sonido propio y prioridad sobre las locuciones. Mantén el panel abierto para recibir avisos y comprueba el sonido después de recargar. Si vas a cerrar el panel, usa los avisos de Android o de Home Assistant.
+Pulsa el **altavoz** junto al engranaje para activar o silenciar el sonido de la pestaña. El icono tachado indica que el sonido está desactivado. Hay locuciones para los fallos de comunicación, el inicio programado fallido, la finalización, la pérdida de alimentación y la interrupción. Los demás avisos usan el sonido general. La temperatura elevada tiene un sonido propio y prioridad sobre las locuciones. Mantén el panel abierto para recibir avisos y comprueba el sonido después de recargar. Si vas a cerrar el panel, usa los avisos de Android o de Home Assistant.
 
 ## Acceso desde fuera y MQTT
 
@@ -162,7 +162,7 @@ Inicializa `oven-directory.json` en la carpeta de datos de cada miembro con una 
 
 ## Configuración del programador
 
-Abre **Ajustes → Programador CJD-9000P** para consultar los parámetros. Con comunicación, al desplegar los ajustes por primera vez se lee el bloque A0H–C3H una vez. Puedes plegar la sección y volver a abrirla sin perder el borrador. Si la conexión se interrumpe, el panel reintenta la lectura una vez al recibir un estado válido. Si vuelve a fallar, pulsa **Reintentar lectura**. Los valores son los códigos numéricos de los registros, sin convertir a unidades físicas. Por ejemplo, bAud muestra el código de velocidad. Se omiten los parámetros de reserva.
+Abre **Ajustes → nombre del horno → Configuración del programador** para consultar los parámetros. Con comunicación, al desplegar los ajustes por primera vez se lee el bloque A0H–C3H una vez. Puedes plegar la sección y volver a abrirla sin perder el borrador. Si la conexión se interrumpe, el panel reintenta la lectura una vez al recibir un estado válido. Si vuelve a fallar, pulsa **Reintentar lectura**. Los valores son los códigos numéricos de los registros, sin convertir a unidades físicas. Por ejemplo, bAud muestra el código de velocidad. Se omiten los parámetros de reserva.
 
 Abre **RUN y AL4 · Inicio y preparación**. El aviso bajo AL4 se adapta a la edición. Con RUN 0110 o 1110 la preparación está desactivada. Con 4110 solo interviene en el primer tramo. AL4 requiere control por curva (CtrL 2). También hay avisos junto a CYC, los términos PID, dFct y los límites de potencia según CtrL y CF. Los avisos no sustituyen la revisión de los ajustes y no cambian valores por sí solos.
 
@@ -177,7 +177,7 @@ Referencias de los códigos y rangos en las [tablas de funciones del CJD-9000P](
 El servidor del panel debe estar accesible. Si falta comunicación Modbus, verás **Sin lectura confirmada** junto a una **i** roja. Comprueba la fecha. La referencia guardada para ese puerto puede diferir de los ajustes del equipo. Si el panel recuperó una copia de una versión anterior, lo indica y tiene en cuenta los cambios verificados del mismo envío. Si todavía no hay una referencia completa, espera a la primera lectura.
 
 1. Edita los parámetros y pulsa **Guardar pendiente**. Confirma la propuesta. El panel guarda los cambios por separado en SQLite y los conserva aunque reinicies el servidor. Puedes modificar la propuesta o descartarla. También puedes dejar ajustes pendientes mientras el horno está ocupado.
-2. Al recuperar la comunicación, consulta **Ajustes pendientes** desde **Control del horno** o abre **Ajustes → Programador CJD-9000P**. Si sigues editando, guarda primero el borrador y pulsa **Leer y comparar con el CJD**. Compara **Anterior**, **CJD** y **Propuesta**. El naranja señala cambios en el equipo. Los ajustes sin propuesta conservarán el valor del CJD.
+2. Al recuperar la comunicación, consulta **Ajustes pendientes** desde **Control del horno** o abre **Ajustes → nombre del horno → Configuración del programador**. Si sigues editando, guarda primero el borrador y pulsa **Leer y comparar con el CJD**. Compara **Anterior**, **CJD** y **Propuesta**. El naranja señala cambios en el equipo. Los ajustes sin propuesta conservarán el valor del CJD.
 3. Pulsa **Descartar propuesta** para conservar la configuración actual del equipo. Si todos los valores propuestos ya coinciden, el panel retira el aviso automáticamente sin escribir.
 4. Para aplicar cambios, espera a que el horno esté comunicado, parado, sin programación y sin un fin pendiente de confirmar. Pulsa **Revisar y enviar**, comprueba los valores y autoriza el envío con la clave del panel. Si los ajustes han vuelto a cambiar, tendrás que leerlos de nuevo.
 
@@ -185,8 +185,8 @@ La copia de seguridad SQLite incluye las referencias y las propuestas. Restaurar
 
 ### Pasar los ajustes de un horno a otro
 
-1. Abre el panel del **horno de origen** y entra en **Ajustes → Programador CJD-9000P**. En **Transferir configuración**, pulsa **Exportar CSV**. Se guarda un archivo en el dispositivo desde el que abres el panel. Comprueba el nombre del horno y la fecha de la lectura.
-2. Cambia al **horno de destino**. Abre **Ajustes → Programador CJD-9000P** y pulsa **Importar CSV** en la misma sección. Elige el archivo, revisa el origen, el destino, RUN y AL4, y confirma. El panel guarda un perfil independiente. Puedes hacerlo con ambos CJD apagados. Si importas dos veces la misma referencia, el perfil se conserva una sola vez.
+1. Abre el panel del **horno de origen** y entra en **Ajustes → nombre del horno → Configuración del programador**. En **Transferir configuración**, pulsa **Exportar CSV**. Se guarda un archivo en el dispositivo desde el que abres el panel. Comprueba el nombre del horno y la fecha de la lectura.
+2. Cambia al **horno de destino**. Abre **Ajustes → nombre del horno → Configuración del programador** y pulsa **Importar CSV** en la misma sección. Elige el archivo, revisa el origen, el destino, RUN y AL4, y confirma. El panel guarda un perfil independiente. Puedes hacerlo con ambos CJD apagados. Si importas dos veces la misma referencia, el perfil se conserva una sola vez.
 3. Si el destino nunca se ha comunicado con su programador, usa **Ver valores importados** para consultar el perfil. La primera lectura propia del destino habilitará **Comparar**. La columna **Destino** muestra la referencia local y **Origen** los ajustes importados. Una referencia reconstruida o sin confirmar puede estar desactualizada.
 4. Marca las diferencias que quieras revisar y pulsa **Preparar selección**. Al principio todas están desmarcadas. Si ya hay una propuesta pendiente, resuélvela antes de preparar otra. Prepara Sn, CtrL, oPt, CF y Loc individualmente. Comprueba que coinciden la sonda, las salidas y las características de ambos hornos.
 5. Comprueba el borrador. Puedes deshacerlo, guardarlo pendiente si el horno está desconectado u ocupado, o usar **Revisar y enviar** cuando se cumplan las condiciones de envío. La importación por sí sola nunca escribe en el programador.

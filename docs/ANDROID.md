@@ -10,9 +10,9 @@ La app funciona con el **CJD‑9000P**, un adaptador **RS485–USB** y el [servi
 
 ## Avisos y archivos
 
-Activa los avisos que quieras en **Ajustes** y permite las notificaciones en Android. La vigilancia consulta el panel en segundo plano. El recordatorio silencioso es el estado del servicio. Los permisos y la vigilancia en segundo plano deben estar activos para recibir avisos.
+Activa los avisos que quieras en **Ajustes → nombre del horno → Notificaciones** y permite las notificaciones en Android. La vigilancia consulta el panel en segundo plano. El recordatorio silencioso es el estado del servicio. Los permisos y la vigilancia en segundo plano deben estar activos para recibir avisos.
 
-Las alertas del horno tienen un sonido propio de CJD. Puedes cambiarlo desde **Ajustes de Android → Notificaciones**. Si ya habías silenciado el canal o elegido un sonido personalizado en un Android que permite consultarlo, se conserva esa elección.
+Los avisos de comunicación, inicio programado fallido, final de cocción, pérdida de alimentación e interrupción pueden reproducirse con voz. La temperatura elevada conserva su alarma propia. En **Ajustes de Android → Notificaciones** puedes cambiar el sonido y la vibración. Si habías silenciado el canal general o elegido un sonido personalizado, la app conserva esa elección.
 
 ### Avisos de programación
 
@@ -22,13 +22,13 @@ Con **Android 0.4.30 y panel 0.7.125** o posteriores, activa el aviso de inicio 
 - **Inicio programado cancelado** indica el motivo, por ejemplo una memoria modificada o la falta de Modbus a la hora prevista. Si tú cancelas desde el panel, normalmente no se genera otro aviso.
 - **No se ha podido confirmar el inicio** aparece si el móvil conocía la programación y sigue sin recibir datos del servidor 30 segundos después de la hora prevista. Al reconectar consulta el resultado. Si el propio servidor tampoco pudo verificar el arranque, verás **Inicio sin confirmar**. Comprueba el programador antes de actuar. El móvil nunca repite la orden de inicio.
 
-Si la última lectura indicaba una cocción en marcha, Android avisa después de dos minutos sin datos válidos del panel. Una contraseña rechazada, un error del servidor o una respuesta incompleta mantienen el contador en marcha. Un panel que informa de una pérdida de Modbus sigue accesible. Puedes consultar los avisos guardados en **⋮ → Historial local**.
+Si la última lectura indicaba una cocción en marcha, Android avisa después de dos minutos sin datos válidos del panel. Una contraseña rechazada, un error del servidor o una respuesta incompleta mantienen el contador en marcha. Un panel que informa de una pérdida de Modbus sigue accesible. Puedes consultar los avisos guardados en **⋮ → Ajustes → Aplicación Android → Historial local**.
 
 El teléfono tiene que seguir teniendo acceso al panel para recibir sus cambios. Las notificaciones pueden retrasarse o perderse. Comprueba el estado del horno directamente en su programador. Los botones de importación y exportación de CSV abren el selector de archivos de Android.
 
 ## Ayuda y actualizaciones
 
-**⋮ → Ayuda** resume los requisitos y la conexión. En **⋮ → Acerca de** puedes consultar la versión. En **⋮ → Actualizaciones** se revisan Android y los paneles de todos los perfiles.
+Dentro de **⋮ → Ajustes → Aplicación Android**, **Ayuda** resume los requisitos y la conexión, **Acerca de** muestra la versión y **Actualizaciones** revisa Android y los paneles de todos los perfiles.
 
 - **Android** descarga el APK de GitHub, comprueba su integridad y firma y abre la confirmación de instalación. Puede pedir permiso la primera vez. Si Play Protect bloquea la instalación, detente y comprueba el origen del APK.
 - Para un solo panel pulsa **Actualizar** en su tarjeta. Con **Actualizar paneles disponibles** puedes revisar la lista y actualizar por turnos. Deja abierto el centro hasta que acabe. Cada panel debe estar comunicado, parado y sin programación pendiente. Si cambia su estado o versión, la app lo omite. Si el servidor comunica un fallo, verás su mensaje. Cuando el reinicio quede sin confirmar, pulsa **Buscar actualizaciones** antes de reintentarlo.
@@ -39,19 +39,17 @@ Si pierdes la conexión con el panel abierto, el icono de red se pone rojo. Ver�
 
 ## Perfiles y solución de problemas
 
-Pulsa el logotipo CJD o el nombre verde del horno para abrir **Mis hornos**. También puedes deslizar desde el borde izquierdo. Toca una tarjeta para cambiar de horno. Al pie del menú, **＋ Añadir horno** crea un perfil y lo selecciona al guardar. El catálogo compartido en la web y los perfiles de avisos del móvil se gestionan por separado.
+Pulsa el logotipo CJD o el nombre verde del horno para abrir **Mis hornos**. También puedes deslizar desde el borde izquierdo. Toca una tarjeta para cambiar de horno. Cada tarjeta muestra el estado, los iconos de conexión y la lectura del horno. Si se pierde Modbus, la última lectura guardada aparece con fecha y hora. Añade o edita perfiles en **Ajustes → Aplicación Android → Gestión de hornos**. El catálogo compartido en la web y los perfiles de avisos del móvil se gestionan por separado.
 
 ## Ajustes del horno seleccionado
 
-En **⋮ → Ajustes** puedes gestionar los perfiles del móvil. El nombre superior indica el horno al que se aplican los avisos y los ajustes del programador.
+En **⋮ → Ajustes**, el nombre superior identifica el horno al que se aplican los avisos y los ajustes del programador.
 
-- En **Gestión de hornos** puedes editar el nombre, el alias de Actividad reciente, la dirección y la contraseña. Pulsa **Guardar** para aplicar los cambios. Si hay varios, **Quitar este horno** elimina el perfil del móvil y sus avisos tras pedir confirmación. El historial del servidor se conserva.
-- **Límites de aviso** permite definir la temperatura máxima y la diferencia entre PV y SV en rampas de subida. Guarda los límites por separado.
-- **Notificaciones** permite elegir qué avisos recibir de ese horno. Pulsa **Guardar**. El sonido y la vibración se ajustan en los canales de notificaciones de Android.
-- En **Copias de seguridad → Abrir copias del panel** abre las copias del panel seleccionado para importar, exportar o gestionar las existentes.
-- **Programador CJD-9000P** abre los parámetros, perfiles y copias del programador del horno seleccionado. Abrir **Ajustes** por sí solo no solicita una lectura al CJD.
+- **Configuración del programador** abre sus parámetros, perfiles y copias. Abrir **Ajustes** por sí solo no solicita una lectura al CJD.
+- **Copias de seguridad** abre las copias del panel seleccionado y permite importar, exportar o gestionar las existentes.
+- **Notificaciones** permite elegir avisos y definir la temperatura máxima y la diferencia entre PV y SV. La **ⓘ** junto a la diferencia explica cuándo se comprueba la desviación. **Guardar** aplica los límites y los avisos juntos.
 
-**Importar hornos del panel** añade solo los perfiles seleccionados y conserva los perfiles y contraseñas existentes. **Conexiones** muestra MQTT y permite cambiar entre USB y simulador cuando la instalación admite ambos modos. **Notificaciones** incluye una prueba para cada canal. Puedes consultar los ajustes del móvil aunque el servidor esté desconectado. Si el servidor responde y el programador está apagado, el panel puede mostrar la última lectura guardada con su aviso de lectura sin confirmar.
+En **Aplicación Android** están **Gestión de hornos**, **Historial local**, **Actualizaciones**, **Ayuda** y **Acerca de**. En Gestión puedes añadir, editar o quitar perfiles. El editor se abre debajo del horno elegido. **Importar hornos del panel** añade los perfiles seleccionados y conserva los perfiles y contraseñas existentes. Puedes consultar los ajustes locales si se corta la conexión.
 
 | Mensaje o síntoma | Comprobación |
 |---|---|

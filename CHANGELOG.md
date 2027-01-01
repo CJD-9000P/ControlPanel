@@ -1,5 +1,11 @@
 # Cambios del producto
 
+## 0.7.145
+
+- El control de sonido web pasa a la cabecera. El menú lateral indica las actualizaciones disponibles y distingue el simulador en azul.
+- Mis cocciones permite abrir o comparar gráficas desde la parte superior de la lista. Se compactan las copias de seguridad y se unifican los botones del editor de hornos.
+- Ajustes agrupa la configuración del horno seleccionado y las opciones de la aplicación.
+
 ## 0.7.144
 
 - La cabecera web integra los indicadores de conexión junto al nombre del horno y permite abrir su diagnóstico.

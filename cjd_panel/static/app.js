@@ -512,9 +512,7 @@ function renderOvenSettings(oven){
      <span class="oven-item-info"><strong>${label}</strong>${i===0?'<span>Actual</span>':''}
       <small>${escapeHTML(ovenOrigin(url)||url)}</small></span>
     </button>
-    <div id="oven-edit-${i}" class="oven-edit-fields" hidden>
-     ${i?`<button type="button" class="text-button oven-item-remove" data-remove="${i}" aria-label="Eliminar ${label}">Eliminar horno</button>`:''}
-    </div>
+    <div id="oven-edit-${i}" class="oven-edit-fields" hidden></div>
    </article>`;
  }).join('');
  ovenSettingsEditor.hidden=rows.length>=33&&!ovenSettingsEditor.open;
@@ -522,6 +520,7 @@ function renderOvenSettings(oven){
 function openOvenSettings(oven){
  renderOvenSettings(oven);
  $('oven-settings-error').hidden=true;
+ $('settings-app-group').open=true;
  ovenSettingsDialog.open=true;
 }
 function editOven(oven,index,prefill){
@@ -532,6 +531,10 @@ function editOven(oven,index,prefill){
  editingOven={oven,index,name:item.name,url:item.url};
  const ownAddress=index===0&&!oven.shared;
  $('oven-add-save').textContent=index===-1?'Añadir horno':'Guardar';
+ const remove=$('oven-add-remove');
+ remove.hidden=index<=0;
+ remove.dataset.remove=String(index);
+ remove.setAttribute('aria-label','Eliminar '+item.name);
  $('oven-add-name').value=item.name;
  $('oven-add-address').value=item.url;
  $('oven-add-address').readOnly=ownAddress;
@@ -847,7 +850,7 @@ function renderState(){
   $('memory-unconfirmed-help').hidden=true;
   memoryInfo.setAttribute('aria-expanded','false');
  }
- $('version').textContent=state.version?'v'+state.version:'';
+ $('settings-about-version').textContent=$('version').textContent=state.version?'v'+state.version:'';
  for(const id of ['pv','sv'])$(id).textContent=online?state[id]:'—';
  const scheduled=state.scheduled_start;
  const pendingStart=online&&state.state===0&&!!scheduled;
@@ -1319,7 +1322,7 @@ const controllerGroup=$('settings-controller-group');
 let configurationInSettings=false,configurationSettingsStarted=false;
 function configurationContext(){return page==='configuration'||configurationInSettings;}
 function configurationVisible(){
- return page==='configuration'||(configurationInSettings&&$('panel-settings').open&&controllerGroup.open);
+ return page==='configuration'||(configurationInSettings&&$('panel-settings').open&&$('settings-oven-group').open&&controllerGroup.open);
 }
 let checkingPanelVersion=false,checkedPanelVersion='',settingsCheckError='';
 function manualUpdateOffer(update){return update?.offline_update||update?.unconnected_update;}
@@ -1361,6 +1364,8 @@ $('configuration-link').hidden=!!window.cjdAndroidSettings;
 function openPanelSettings(){
  if(settingsDialog.open)return;
  for(const section of settingsSections)section.open=false;
+ $('settings-app-group').open=false;
+ $('settings-oven-group').open=true;
  $('backup-management').open=false;
  $('backup-storage').hidden=true;
  if(!checkingPanelVersion){checkedPanelVersion='';settingsCheckError='';}
@@ -1379,12 +1384,18 @@ $('settings-close').onclick=safe(async()=>{
  $('panel-settings').close();
 });
 const settingsDialog=$('panel-settings');
-const settingsSections=settingsDialog.querySelectorAll(':scope > details');
-for(const section of settingsSections){
+const settingsGroups=settingsDialog.querySelectorAll(':scope > details.settings-group');
+const settingsSections=settingsDialog.querySelectorAll(':scope > .settings-group > details');
+for(const section of [...settingsGroups,...settingsSections]){
  section.addEventListener('toggle',()=>{
-  if(!section.open)return;
-  for(const other of settingsSections){
-   if(other!==section)other.open=false;
+  if(section.open){
+   if(!('name' in section)){
+    for(const other of section.parentElement.children){
+     if(other!==section&&other.tagName==='DETAILS')other.open=false;
+    }
+   }
+  }else if(section.classList.contains('settings-group')){
+   for(const child of section.querySelectorAll(':scope > details'))child.open=false;
   }
  });
 }
@@ -1400,9 +1411,14 @@ settingsDialog.addEventListener('pointerdown',event=>{
 settingsDialog.addEventListener('pointercancel',()=>{settingsBackdropPressed=false;});
 settingsDialog.addEventListener('click',safe(async event=>{
  const summary=event.target.closest('summary'),section=summary?.parentElement;
- if(!editingOven||section?.parentElement!==settingsDialog||section===ovenSettingsDialog||section.open)return;
+ if(!editingOven||!section||section===ovenSettingsDialog)return;
+ const appGroup=$('settings-app-group');
+ const closesEditor=section===appGroup&&section.open||
+  section===$('settings-oven-group')&&!section.open||
+  section.parentElement===appGroup&&!section.open;
+ if(!closesEditor)return;
  event.preventDefault();
- if(await finishOvenEditing())section.open=true;
+ if(await finishOvenEditing())section.open=!section.open;
 }));
 settingsDialog.addEventListener('click',event=>{
  const dismiss=settingsBackdropPressed&&isSettingsBackdrop(event);
@@ -1424,6 +1440,7 @@ $('panel-settings').addEventListener('close',()=>{
 });
 function openControllerSettings(){
  openPanelSettings();
+ $('settings-oven-group').open=true;
  controllerGroup.open=true;
 }
 controllerGroup.addEventListener('toggle',safe(async()=>{
@@ -1448,6 +1465,12 @@ $('settings-ovens').onclick=safe(async event=>{
   if(editingOven&&!await finishOvenEditing())return;
   ovenSettingsDialog.open=false;
  }else openOvenSettings(state.oven||{});
+});
+$('settings-help-link').onclick=safe(async event=>{
+ event.preventDefault();
+ if(editingOven&&!await finishOvenEditing())return;
+ settingsDialog.close();
+ await navigate('ayuda-control');
 });
 $('settings-check').onclick=async()=>{
  if(checkingPanelVersion||requestedUpdate)return;
@@ -2370,7 +2393,7 @@ function filteredHistory(){const search=$('history-search').value.toLocaleLowerC
  return compareHistory(a,b,field,order==='asc'?1:-1);
  });}
 function historyRow(f){const elapsed=firingElapsed(f);return`<div class="history-item ${selectedFirings.has(f.id)?'selected':''}" data-select-firing="${f.id}"><input type="checkbox" data-compare="${f.id}" ${selectedFirings.has(f.id)?'checked':''} aria-label="Seleccionar ${escapeHTML(f.name)}"><div class="history-main"><strong>${escapeHTML(f.name)}${f.notes?' <span title="Observaciones guardadas" aria-label="Con observaciones">📝</span>':''}</strong><small>${date(f.started_at)} · ${states[f.status]||escapeHTML(f.status)}${f.status==='imported'?'':f.mode==='physical'?' · Horno físico':' · Simulación'}</small></div><div class="history-item-metric"><small>Máxima PV</small><strong>${fmt(f.pv_max)} °C</strong></div><div class="history-item-metric"><small>Duración entre lecturas</small><strong>${duration(elapsed)}</strong></div><button class="button secondary" data-firing="${f.id}">Ver detalle</button></div>`;}
-function renderHistory(){if(!historyLoaded)return;const rows=filteredHistory();$('history-count').textContent=`Mostrando ${rows.length} de ${firings.length} cocciones`;let html='';if($('history-group').checked){const groups=new Map();for(const f of rows){const key=f.curve_key||'unknown';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(f);}html=[...groups].map(([key,items])=>`<section class="history-group"><h3>${key==='unknown'?'Sin snapshot de curva':escapeHTML(items[0].curve_name||'Programa registrado')} · ${items.length}</h3>${items.map(historyRow).join('')}</section>`).join('');}else html=rows.map(historyRow).join('');$('firings').innerHTML=html||'<div class="empty">No hay cocciones para estos filtros.</div>';$('selection-count').textContent=selectedFirings.size+' seleccionadas';$('compare').textContent=selectedFirings.size>1?'Comparar gráficas':'Ver gráfica';$('compare').disabled=!selectedFirings.size;$('delete-selected').disabled=!selectedFirings.size||[...selectedFirings].some(id=>!firings.find(f=>f.id===id)?.ended_at);}
+function renderHistory(){if(!historyLoaded)return;const rows=filteredHistory();$('history-count').textContent=`Mostrando ${rows.length} de ${firings.length} cocciones`;let html='';if($('history-group').checked){const groups=new Map();for(const f of rows){const key=f.curve_key||'unknown';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(f);}html=[...groups].map(([key,items])=>`<section class="history-group"><h3>${key==='unknown'?'Sin snapshot de curva':escapeHTML(items[0].curve_name||'Programa registrado')} · ${items.length}</h3>${items.map(historyRow).join('')}</section>`).join('');}else html=rows.map(historyRow).join('');$('firings').innerHTML=html||'<div class="empty">No hay cocciones para estos filtros.</div>';$('selection-count').textContent=selectedFirings.size+' seleccionadas';const compareLabel=selectedFirings.size>1?'Comparar gráficas':'Ver gráfica';$('compare').textContent=compareLabel;$('compare-top').title=compareLabel;$('compare-top').setAttribute('aria-label',compareLabel);$('compare').disabled=$('compare-top').disabled=!selectedFirings.size;$('delete-selected').disabled=!selectedFirings.size||[...selectedFirings].some(id=>!firings.find(f=>f.id===id)?.ended_at);}
 let historyLoaded=false,historyListRequest=0;
 function setHistoryLoading(loading){
  $('history-loading').hidden=!loading;
@@ -3372,7 +3395,7 @@ for(const id of ['history-search','history-state','history-from','history-to','h
 $('refresh-history').onclick=safe(loadHistory);
 $('firings').onchange=safe(async e=>{const id=e.target.dataset.compare;if(!id)return;if(e.target.checked){if(selectedFirings.size>=7){e.target.checked=false;throw Error('La comparación admite hasta 7 cocciones.');}selectedFirings.add(id);}else selectedFirings.delete(id);renderHistory();});
 $('firings').onclick=safe(async e=>{const b=e.target.closest('[data-firing]');if(b){await showFiring([b.dataset.firing]);return;}if(e.target.closest('input,button,a'))return;const row=e.target.closest('[data-select-firing]');if(row)toggleFiringSelection(row.dataset.selectFiring);});
-$('compare').onclick=safe(async()=>{if(!selectedFirings.size||selectedFirings.size>7)throw Error('Selecciona entre 1 y 7 cocciones.');if(selectedFirings.size>1&&[...selectedFirings].some(id=>!firings.find(f=>f.id===id)?.ended_at))throw Error('Para comparar, elige cocciones que ya hayan terminado.');await showFiring([...selectedFirings]);});
+$('compare-top').onclick=$('compare').onclick=safe(async()=>{if(!selectedFirings.size||selectedFirings.size>7)throw Error('Selecciona entre 1 y 7 cocciones.');if(selectedFirings.size>1&&[...selectedFirings].some(id=>!firings.find(f=>f.id===id)?.ended_at))throw Error('Para comparar, elige cocciones que ya hayan terminado.');await showFiring([...selectedFirings]);});
 function toggleFiringSelection(id){if(selectedFirings.has(id))selectedFirings.delete(id);else{if(selectedFirings.size>=7)throw Error('La selección admite hasta 7 cocciones.');selectedFirings.add(id);}renderHistory();}
 $('delete-selected').onclick=safe(async()=>{
  const ids=[...selectedFirings];if(!ids.length)return;
@@ -3469,7 +3492,7 @@ $('backup-save').onclick=safe(async()=>{
  }finally{$('backup-save').disabled=false;}
 });
 function backupsVisible(){
- return $('panel-settings').open&&$('settings-backups-group').open;
+ return $('panel-settings').open&&$('settings-oven-group').open&&$('settings-backups-group').open;
 }
 function renderBackupAccess(){
  const allowed=!!state.update_idle&&!restoringBackup;
@@ -3486,6 +3509,7 @@ $('import-backup').onclick=()=>{
 };
 $('backup').onclick=()=>{
  openPanelSettings();
+ $('settings-oven-group').open=true;
  $('settings-backups-group').open=true;
  $('settings-backups').focus();
 };
