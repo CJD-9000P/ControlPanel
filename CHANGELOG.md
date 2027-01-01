@@ -1,5 +1,10 @@
 # Cambios del producto
 
+## 0.7.146
+
+- El icono de silencio muestra una × junto al altavoz. Ajustes conserva el nombre del horno como se escribió y añade iconos a Ayuda y Acerca de.
+- Acerca de incorpora el texto de la aplicación Android y mantiene el enlace al proyecto.
+
 ## 0.7.145
 
 - El control de sonido web pasa a la cabecera. El menú lateral indica las actualizaciones disponibles y distingue el simulador en azul.
